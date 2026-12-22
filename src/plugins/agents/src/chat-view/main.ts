@@ -46,6 +46,7 @@ import {
   menuAdapters,
 } from "#adapters/composer.ts";
 import { appAdapters } from "#adapters/app.ts";
+import { focusSource, paneAdapters, paneReading } from "#adapters/own-pane.ts";
 import { conversationAdapters, linkSession, loopReports, sessionSource } from "#adapters/session.ts";
 import {
   initialComposer,
@@ -109,7 +110,7 @@ import { LaterActions, startLooking, type LookTask, type Observed } from "./look
 import { isHostCopy } from "./host.ts";
 import { sessionKey, type PendingMessage, type Shown } from "./pending.ts";
 import { ConversationRows, Disclosure, type ChatRows } from "./rows.ts";
-import { AreaWatch } from "./scroll.ts";
+import { AreaWatch, FocusWatch } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
 import { shownTerminalOf } from "./shown.ts";
 import { MAIN_ENTRY, type ListKey } from "./subagent-keys.ts";
@@ -137,7 +138,6 @@ import {
 import { updateSubAgent } from "#ui/sub-agent/update.ts";
 import { subAgentAdapters } from "#adapters/sub-agent.ts";
 import type { Lent, LentParts } from "#ui/conversation/view.ts";
-import { claimsOf, claimsWith, focusArrived, ownPaneAfter, sameClaims, type PaneProof } from "./own-pane.ts";
 import { pinnedStep, SUB_AGENT_MISSING } from "#ui/sub-agent/pinned.ts";
 import { listedSubAgents, promptOf, viewingPlaceholder } from "./subagent-lines.ts";
 import {
@@ -166,18 +166,14 @@ const FINDING_SUB_AGENT = "Finding the sub-agent…";
 /** A sub-agent's turns are drawn in place, with no entrance. */
 const NOTHING_ENTERS: ReadonlySet<string> = new Set();
 const FINDING_HEADLINE = "Finding the conversation…";
-/** What a pane opened for a sub-agent says once the main conversation, read from its start, does not name it. */
-/** The shared value in which each copy of the chat view claims its pane (own-pane.ts). */
-const PANE_CLAIMS = "chat-view-panes";
-/** How long a click or a first draw counts as proof that the focused pane is this copy's, for the focus to follow it. */
-const PROOF_MS = 1500;
 const EMPTY_CONVERSATION = "No messages yet";
 const OWN_PLACEHOLDER = "Type your own answer, then Enter";
 
 type Unlinked = Extract<ChatState, { kind: "unlinked" }>;
 
 /**
- * A name part that no other fetch of an image uses, in this chat view or in another: the time and a random number.
+ * A name that no other call gives, in this chat view or in another: the time and a random number. It names each fetch of
+ * an image and is each copy's token in the claims of the panes.
  *
  * @returns {string} Letters and digits.
  */
@@ -376,6 +372,8 @@ type ScreenParts = {
   readonly field: ComposerFieldHandle;
   /** Whether the window runs on macOS. */
   readonly macOS: boolean;
+  /** Where a click and the first layout are noted for the next look at the focus. */
+  readonly focusWatch: FocusWatch;
 };
 
 /**
@@ -400,6 +398,8 @@ class ChatScreen {
   private readonly areaWatch = new AreaWatch();
   /** Which of the scrolls asked of a sub-agent's view a draw of it has made. */
   private readonly subAreaWatch = new AreaWatch();
+  /** Where a click and the first layout are noted for the next look at the focus. */
+  private readonly focusWatch: FocusWatch;
   /** Whether the last draw drew the main scroll area, rather than a sub-agent's view or a message. */
   private mainDrawn = false;
   /** The scroll's part of the program's model as the last draw was lent it. */
@@ -438,14 +438,6 @@ class ChatScreen {
   private drawnSubAgent: SubAgentModel = initialSubAgent;
   /** Sends a message of the sub-agent's part to the root program; lent at each draw. */
   private sendSubAgent: ((msg: SubAgentMsg) => void) | undefined;
-  /** This copy's token in the shared pane claims, and the pane it learned it holds (own-pane.ts). */
-  private readonly token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-  private ownPane: string | undefined;
-  /** The pane focused on the last tick, to see the focus arrive at this copy's pane. */
-  private lastFocused: string | null | undefined;
-  /** How sure this copy is, until `proofUntil`, that the focused pane is its own. */
-  private proof: PaneProof = "none";
-  private proofUntil = 0;
   /** The rows of the sub-agent shown, kept apart from the main conversation's so neither redraws the other's. */
   private readonly subRows = new ConversationRows();
   private subScroll: ScrollHandle | undefined;
@@ -480,6 +472,7 @@ class ChatScreen {
     this.subScroll = ScrollHandle.new();
     this.scroll = ScrollHandle.new();
     this.fieldHandle = parts.field;
+    this.focusWatch = parts.focusWatch;
     this.composer = sharedComposer().composer;
     const { clock } = parts;
     this.session = parts.session;
@@ -504,12 +497,11 @@ class ChatScreen {
       sendKeyBound = true;
       cx.bind_keys([sendOtherBinding(parts.macOS)]);
     }
-    this.hearFocus(cx);
   }
 
   /**
    * What the tick of the scroll's watch reads of the chat. The tick is the chat's one look that repeats, so before it
-   * reads the area it settles the small views of the clocks and follows Herdr's focus.
+   * reads the area it settles the small views of the clocks.
    *
    * @returns {ScrollLook} The area now, untracked while the chat is not laid out or draws something else in its place,
    *   the messages not yet shown, and whether the session's recheck is due: 30 s on one turn, or 3 s after a send the
@@ -518,7 +510,6 @@ class ChatScreen {
   scrollLook(): ScrollLook {
     const cx = this.asyncContext;
     if (cx !== undefined) this.settleClocks(cx);
-    this.watchFocus();
     const state = this.session?.state();
     const kindAndEpoch = state?.kind === "conversation" ? `${state.kind} ${state.epoch}` : String(state?.kind);
     const drawn = !this.hidden && this.mainDrawn;
@@ -529,56 +520,6 @@ class ChatScreen {
       recheckDue: dueKey !== undefined,
       dueBefore: this.areaWatch.dueBefore(dueKey),
     };
-  }
-
-  /**
-   * Counts the pane focused now as likely or surely this copy's for a moment, so the next ticks learn its pane.
-   *
-   * @param {PaneProof} proof - Sure after a "focus" command; likely after a click in the chat or its first draw.
-   */
-  private proveFocus(proof: PaneProof): void {
-    if (proof === "likely" && this.proof === "sure" && Date.now() < this.proofUntil) return;
-    this.proof = proof;
-    this.proofUntil = Date.now() + PROOF_MS;
-  }
-
-  /**
-   * Learns which pane is this copy's (own-pane.ts) and gives the field the keyboard when the focus arrives there, however
-   * it moved: pane.focus, pane.go or a click.
-   */
-  private watchFocus(): void {
-    const focusedPane = focused()?.pane;
-    const chatPanes = panes()
-      .filter((row) => row.mod === "chat-view")
-      .map((row) => row.pane);
-    const claims = claimsOf(sharedValue(PANE_CLAIMS));
-    const proof = Date.now() < this.proofUntil ? this.proof : "none";
-    const own = ownPaneAfter({ own: this.ownPane, token: this.token, claims, chatPanes, focusedPane, proof });
-    if (own !== undefined && own === focusedPane) this.proofUntil = 0;
-    if (focusArrived(own, this.lastFocused, focusedPane)) this.wantKeyboard();
-    this.ownPane = own;
-    this.lastFocused = focusedPane;
-    const next = claimsWith(claims, this.token, own, chatPanes);
-    if (!sameClaims(claims, next)) setShared(PANE_CLAIMS, next);
-  }
-
-  /**
-   * The pane is focusable: the host sends "focus" when pane.go moves onto it or a popup over it closes, and the field takes
-   * it on the next poll, so typing and Esc reach this chat whichever element held the keyboard before.
-   */
-  private hearFocus(cx: AsyncContext): void {
-    cx.spawn(async (cx) => {
-      try {
-        for (;;) {
-          if ((await nextCommand()) !== "focus") continue;
-          this.focusPending = true;
-          this.proveFocus("sure");
-          cx.notify();
-        }
-      } catch {
-        // The host ends the stream when this copy closes.
-      }
-    });
   }
 
   /** Releases what the screen holds: the session, the clocks and the host handles. */
@@ -680,7 +621,7 @@ class ChatScreen {
   }
 
   /** Asks for the field to take the keyboard when the chat is next drawn. */
-  private wantKeyboard(): void {
+  wantKeyboard(): void {
     this.focusPending = true;
     this.asyncContext?.notify();
   }
@@ -872,7 +813,7 @@ class ChatScreen {
     if (this.hidden) {
       this.hidden = false;
       // The pane focused at the first draw is likely this copy's: Herdr focuses a pane it just split.
-      this.proveFocus("likely");
+      this.focusWatch.noteLikely(Date.now());
     }
     laidOut();
   }
@@ -1039,7 +980,7 @@ class ChatScreen {
         // A click anywhere in the chat gives the field the keyboard, so Esc then reaches it; the pane it lands on is likely this copy's.
         .on_mouse_down("left", () => {
           this.wantKeyboard();
-          this.proveFocus("likely");
+          this.focusWatch.noteLikely(Date.now());
         })
         .child(
           v_flex()
@@ -1846,7 +1787,8 @@ export default class ChatView extends View {
     const images = linkImages({ runners, exec, writeTextFile, appHome, token: uniqueName, sleep: clock.sleep });
     const field = makeComposerField(fieldPlaceholder({ switchable: false, mode: "steer" }, "", ""), FIELD_MAX_ROWS);
     const macOS = window()?.platform === "macos";
-    const screen = new ChatScreen(cx, given, { session: link.session, clock, field, macOS });
+    const focusWatch = new FocusWatch();
+    const screen = new ChatScreen(cx, given, { session: link.session, clock, field, macOS, focusWatch });
     const store = sharedComposer();
     const program = conversationProgram(
       {
@@ -1862,6 +1804,8 @@ export default class ChatView extends View {
         pinnedLook: (callId) => screen.pinnedLook(callId),
         framePictures: (state, shown) => screen.framePictures(state, shown),
         scroll: { look: () => screen.scrollLook() },
+        pane: paneReading({ focused, panes, shared: sharedValue, now: clock.now }, uniqueName(), focusWatch),
+        focusCommands: focusSource(nextCommand, clock.now),
         pending: (state) => screen.pendingOf(state),
         images: images.source,
         session: sessionSource(link, () => screen.sessionArrived()),
@@ -1876,8 +1820,8 @@ export default class ChatView extends View {
     );
     const log = new LogWriter({ appHome, readTextFile: (path) => readTextFile(path), writeTextFile }, "agents.log");
     this.screen = screen;
-    // Armed after what can throw above, so a failed start leaves no timer, and before the program starts, so a queued
-    // message can go out before the first draw.
+    // Armed after what can throw above, so a screen that fails to build leaves no timer, and before the program starts, so
+    // a queued message can go out before the first draw.
     this.queueLook = lookAtQueue(cx);
     this.mounted = startProgram(
       program,
@@ -1921,6 +1865,12 @@ export default class ChatView extends View {
             session: link.session,
             run,
             screen: { terminal: () => screen.namedTerminal() },
+            report: (message) => log.write("chat-view", message),
+          }),
+          ...paneAdapters({
+            shared: sharedValue,
+            setShared,
+            askKeyboard: () => screen.wantKeyboard(),
             report: (message) => log.write("chat-view", message),
           }),
           ...scrollAdapters({

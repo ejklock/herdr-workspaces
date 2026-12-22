@@ -1,0 +1,126 @@
+// The pane a copy of the chat view holds, as the root program reaches the host: what a tick's look reads of the focus, the
+// panes and the shared claims, the claim written to that shared value, the ask for the keyboard and the source of the
+// host's "focus" commands. No adapter throws. It imports nothing from Herdr or the kit, so a node test runs it against a
+// shared value, a list of panes and a command stream that are fakes.
+import type { Adapters, SourceSub } from "@herdr-ade/view-program";
+import type { FocusWatch } from "#chat-view/scroll.ts";
+import type { Msg } from "#ui/conversation/model.ts";
+import type { OwnPaneCommand, OwnPaneMsg, PaneLook } from "#ui/own-pane/model.ts";
+import { claimsOf, claimsWith, sameClaims } from "#ui/own-pane/update.ts";
+
+/** The shared value in which each copy of the chat view claims its pane. */
+const PANE_CLAIMS = "chat-view-panes";
+
+/** The key of the source that carries the host's commands, the same for every model, so one wait stands at a time. */
+const FOCUS_SOURCE = "focusCommands";
+
+/** What a look reads of the host. */
+export type PaneHost = {
+  readonly focused: () => { readonly pane: string | null } | null | undefined;
+  readonly panes: () => readonly { readonly pane: string; readonly mod?: string }[];
+  readonly shared: (key: string) => unknown;
+  readonly now: () => number;
+};
+
+/** What the commands of the pane's part need of the host. */
+export type PaneDeps = {
+  readonly shared: (key: string) => unknown;
+  readonly setShared: (key: string, value: unknown) => unknown;
+  /** Asks for the field to take the keyboard when the chat is next drawn. */
+  readonly askKeyboard: () => void;
+  /** Where the line about a command that threw is written. */
+  readonly report: (message: string) => void;
+};
+
+const toPane = (msg: OwnPaneMsg): Msg => ({ type: "pane", msg });
+
+/**
+ * The reading of the host that a tick's look carries to the pane's part.
+ *
+ * @param {PaneHost} host - The focused pane, the panes, the shared values and the time.
+ * @param {string} token - This copy's token in the claims.
+ * @param {Pick<FocusWatch, "look">} watch - What the copy keeps between looks.
+ * @returns {() => PaneLook} Reads the host once: the focused pane, the panes of the chat view and the claims.
+ */
+export function paneReading(host: PaneHost, token: string, watch: Pick<FocusWatch, "look">): () => PaneLook {
+  return () => ({
+    token,
+    ...watch.look(host.focused()?.pane ?? undefined),
+    chatPanes: host
+      .panes()
+      .filter((row) => row.mod === "chat-view")
+      .map((row) => row.pane),
+    claims: claimsOf(host.shared(PANE_CLAIMS)),
+    now: host.now(),
+  });
+}
+
+/**
+ * The adapters of the pane's commands. A claim carries one copy's change: the claims are read afresh and written only when
+ * that change alters them, in one synchronous turn, so a claim another copy wrote since the look stays, also on a pane
+ * opened since, and on the same pane unless this claim takes it over. Of the claims of panes no longer listed, only the
+ * ones the look saw are dropped. A failure is written only when its reason is not the one written last for that command.
+ *
+ * @param {PaneDeps} deps - The shared values, the screen's ask and where a failure is written.
+ * @returns {Adapters<OwnPaneCommand, Msg>} One adapter for each command of the pane's part; the claim answers whether
+ *   the shared value could be read and, where needed, written, and then whether the copy holds the pane in it.
+ */
+export function paneAdapters(deps: PaneDeps): Adapters<OwnPaneCommand, Msg> {
+  const { shared, setShared, askKeyboard, report } = deps;
+  const failures = new Map<OwnPaneCommand["type"], string>();
+  const attempt = (command: OwnPaneCommand["type"], act: () => void): boolean => {
+    try {
+      act();
+      return true;
+    } catch (error) {
+      const reason = String(error);
+      if (failures.get(command) !== reason) report(`The command "${command}" failed: ${reason}`);
+      failures.set(command, reason);
+      return false;
+    }
+  };
+  return {
+    "pane.claim": ({ type, token, own, closed, takes }) => {
+      let held = false;
+      const ok = attempt(type, () => {
+        const claims = claimsOf(shared(PANE_CLAIMS));
+        const holder = own === undefined ? undefined : claims[own];
+        const kept = takes || holder === undefined || holder === token ? own : undefined;
+        const listed = Object.keys(claims).filter((pane) => !closed.includes(pane));
+        const next = claimsWith(claims, token, kept, listed);
+        if (!sameClaims(claims, next)) setShared(PANE_CLAIMS, next);
+        held = kept !== undefined;
+      });
+      return toPane(ok ? { type: "claimed", ok, pane: own, held } : { type: "claimed", ok });
+    },
+    "pane.askKeyboard": ({ type }) => void attempt(type, askKeyboard),
+  };
+}
+
+/**
+ * The host's commands as a source of the program: each "focus" command, which the host sends when pane.go moves onto the
+ * copy's pane or a popup over it closes, is one message. Any other command is not the chat's.
+ *
+ * @param {() => PromiseLike<string>} nextCommand - Herdr's `nextCommand`, which rejects once the host ends the stream.
+ * @param {() => number} now - The time a command arrived is read from.
+ * @returns {SourceSub<Msg>} The subscription to want for as long as the view lives.
+ */
+export function focusSource(nextCommand: () => PromiseLike<string>, now: () => number): SourceSub<Msg> {
+  return {
+    key: FOCUS_SOURCE,
+    kind: "source",
+    start: (send, host) => {
+      host.spawn(async () => {
+        try {
+          for (;;) {
+            // oxlint-disable-next-line eslint/no-await-in-loop -- the host hands over one command at a time
+            if ((await nextCommand()) === "focus") send(toPane({ type: "focusCommanded", at: now() }));
+          }
+        } catch {
+          // The host ends the stream when this copy closes.
+        }
+      });
+      return () => undefined;
+    },
+  };
+}

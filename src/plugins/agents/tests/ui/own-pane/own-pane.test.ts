@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { claimsOf, claimsWith, focusArrived, ownPaneAfter } from "../../src/chat-view/own-pane.ts";
+import { claimsOf, claimsWith, focusArrived, ownPaneAfter } from "#ui/own-pane/update.ts";
 
 // Which pane a copy of the chat view is: Herdr does not tell a mod copy its pane, so the copy learns it from the focus
 // (a "focus" command, a click in it, its first draw) and claims it in a value every copy reads, so two copies never

@@ -1,11 +1,12 @@
 // The chat view's root program: the session's changes arrive as the source `session`, the shared composer's as the source
 // `composer` and the composer's text field's events as the source `field`; the store of the pictures' source is kept as a
-// source of its own. Ticks of their own look at the main scroll area, have the completion menu follow the field's caret,
-// watch for an agent that waits on the request card, watch the agent's status for the running pill and, in a pane opened
-// for a sub-agent, look for it. Read at each draw: what the chat sees, what its field holds, the rows of the messages not
-// yet shown, what the view of a sub-agent and the pictures of a frame are about to show, and what the drawing shows of the
-// app, which is also read as the pane opens. The agent programs Herdr knows and the local machines are asked for as the
-// pane opens. The screen lent to the program draws the state the session last reported.
+// source of its own, and the host's "focus" commands are a source too. Ticks of their own look at the main scroll area,
+// the focus and the panes, have the completion menu follow the field's caret, watch for an agent that waits on the request
+// card, watch the agent's status for the running pill and, in a pane opened for a sub-agent, look for it. Read at each
+// draw: what the chat sees, what its field holds, the rows of the messages not yet shown, what the view of a sub-agent and
+// the pictures of a frame are about to show, and what the drawing shows of the app, which is also read as the pane opens.
+// The agent programs Herdr knows and the local machines are asked for as the pane opens. The screen lent to the program
+// draws the state the session last reported.
 import { reading, type Program, type SourceSub, type Sub, type TickSub } from "@herdr-ade/view-program";
 import type { ImageSource } from "#chat-view/images.ts";
 import type { PendingMessage } from "#chat-view/pending.ts";
@@ -15,12 +16,16 @@ import { initialModel, type AppSeen, type Command, type Model, type Msg, type Se
 import { update } from "#ui/conversation/update.ts";
 import { conversationView, type ScreenHandles } from "#ui/conversation/view.ts";
 import type { FramedPictures } from "#ui/images/model.ts";
+import type { PaneLook } from "#ui/own-pane/model.ts";
 import type { PillLook } from "#ui/pill/model.ts";
 import type { WaitingAgent } from "#ui/request/model.ts";
 import type { ScrollLook } from "#ui/scroll/model.ts";
 import type { PinnedLook, SubAgentDrawn } from "#ui/sub-agent/model.ts";
 
-/** How often the scroll area is looked at, to pin it to the newest row and to see when the top is reached. */
+/**
+ * How often the scroll area is looked at, to pin it to the newest row and to see when the top is reached, and with it the
+ * focus and the panes, from which the copy learns its pane.
+ */
 export const SCROLL_POLL_MS = 100;
 
 /** Names the tick of that look among the program's subscriptions. */
@@ -46,9 +51,10 @@ export const PINNED_WATCH_MS = 100;
 
 /**
  * What the host lends the program: a way to look at what the chat sees, at what its field holds, at what the drawing shows
- * of the app, at the main scroll area, at the machines last listed, at the agent that waits for the person, at the status the running pill follows, at the sub-agent shown and
- * at the pictures a frame shows, the sources of the session's, the composer's and the field's messages, the source of the
- * pictures' store, and the platform the window runs on.
+ * of the app, at the main scroll area, at the focus and the panes, at the machines last listed, at the agent that waits for
+ * the person, at the status the running pill follows, at the sub-agent shown and at the pictures a frame shows, the sources
+ * of the session's, the composer's, the field's and the host commands' messages, the source of the pictures' store, and the
+ * platform the window runs on.
  */
 export type ConversationHost = {
   /** Reads the terminal shown, the terminals open and whether the session is due, from Herdr, now. */
@@ -63,6 +69,8 @@ export type ConversationHost = {
   readonly fieldSeen: () => FieldSeen;
   /** The main scroll area, looked at on each tick of the scroll's watch, which first does what the host does as often. */
   readonly scroll: { readonly look: () => ScrollLook };
+  /** Reads the focused pane, the chat panes and the shared claims, at each tick of the scroll's watch. */
+  readonly pane: () => PaneLook;
   /** Reads the messages sent that the conversation of this state does not show yet, as the clock judges them now. */
   readonly pending: (session: SessionState) => readonly PendingMessage[];
   /** Reads what the completion menu follows, with the time, at each tick of the follow. */
@@ -85,6 +93,7 @@ export type ConversationHost = {
   readonly session: SourceSub<Msg>;
   readonly composer: SourceSub<Msg>;
   readonly field: SourceSub<Msg>;
+  readonly focusCommands: SourceSub<Msg>;
 };
 
 /** A prop that names something: a text that is not empty. */
@@ -143,7 +152,7 @@ export function conversationProgram(
     key: SCROLL_TICK,
     kind: "tick",
     ms: SCROLL_POLL_MS,
-    toMsg: (): Msg => ({ type: "scroll", msg: { type: "look", look: host.scroll.look() } }),
+    toMsg: (): Msg => ({ type: "look", scroll: host.scroll.look(), pane: host.pane() }),
   };
   let draws = 0;
   // Numbered, so that every draw is told, also one that shows what the last did: the update knows what was drawn before.
@@ -195,6 +204,7 @@ export function conversationProgram(
       host.session,
       host.composer,
       host.field,
+      host.focusCommands,
       watchScroll,
       followMenu,
       watchRequest,

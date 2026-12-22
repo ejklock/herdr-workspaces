@@ -1,7 +1,9 @@
 // What the chat keeps beside a scroll area's handle, outside the root program's model. For the main area: where the look
 // before found it, so that a look during a scroll or a stream changes the model only when the model has to know, which of
 // the scrolls the model asks a draw has made, and the key of the due period of the session's recheck that the look before
-// found. A sub-agent's view keeps only which of its scrolls a draw has made.
+// found. A sub-agent's view keeps only which of its scrolls a draw has made. For the focus: the pane the look before found
+// focused, and when the chat was clicked or first laid out since that look.
+import type { PaneLook } from "#ui/own-pane/model.ts";
 import type { AreaLook, AreaStanding, ScrollIntent } from "#ui/scroll/model.ts";
 
 /** The part of a scroll handle a look reads. */
@@ -10,6 +12,34 @@ export type WatchedArea = {
   viewport_size(): { height: number };
   content_size(): { height: number };
 };
+
+/**
+ * Remembers the pane the last look found focused, so that the focus moving between other panes changes no model, and the
+ * time of a click or a first layout until a look takes it.
+ */
+export class FocusWatch {
+  private focused: string | undefined;
+  private likelyAt: number | undefined;
+
+  /**
+   * @param {number} at - When the chat was clicked or first laid out, which makes the focused pane likely this copy's.
+   */
+  noteLikely(at: number): void {
+    this.likelyAt = at;
+  }
+
+  /**
+   * @param {string | undefined} focused - The pane focused now; undefined while none is.
+   * @returns {Pick<PaneLook, "focused" | "before" | "likelyAt">} That pane, the one the look before found, and the time
+   *   noted since that look, which no later look is given again.
+   */
+  look(focused: string | undefined): Pick<PaneLook, "focused" | "before" | "likelyAt"> {
+    const taken = { focused, before: this.focused, likelyAt: this.likelyAt };
+    this.focused = focused;
+    this.likelyAt = undefined;
+    return taken;
+  }
+}
 
 /** Remembers the last sample of an area, for one state of the session, and the last scroll asked of it that was made. */
 export class AreaWatch {

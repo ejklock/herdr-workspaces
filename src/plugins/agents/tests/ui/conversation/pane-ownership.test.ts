@@ -16,6 +16,7 @@ import {
   resetBench,
   start,
 } from "./bench-mounted.ts";
+import { endDraw, keyboard, takeKeyboard, type KeyboardHolder } from "./bench-events.ts";
 import { begin, freshTerminal, handlerOf, idOf, type Chat } from "./card-driver.ts";
 
 const { focus, forgetCommandWaits, sendCommand, sharedValues, sharedWrites } = await import("./bench-herdr.ts");
@@ -201,6 +202,102 @@ describe("the pane each copy of the chat claims", () => {
     await drawnFor(view, cx, 40);
     assert.deepEqual(written(), []);
   });
+});
+
+/** How long after a copy asks for a draw the host of these cases draws it. */
+const DRAW_AFTER_MS = 16;
+
+const wait = (ms: number): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Draws the copy a moment after each time it asks for a draw, as the host does, until the test ends. */
+function drawnWhenAsked(chat: Chat, stops: (() => void)[]): void {
+  let seen = chat.cx.notifies;
+  let due: NodeJS.Timeout | undefined;
+  const watch = setInterval(() => {
+    if (due !== undefined || chat.cx.notifies === seen) return;
+    due = setTimeout(() => {
+      due = undefined;
+      seen = chat.cx.notifies;
+      chat.view.render(chat.cx);
+      endDraw();
+    }, DRAW_AFTER_MS);
+  }, 1);
+  stops.push(() => {
+    clearInterval(watch);
+    clearTimeout(due);
+  });
+}
+
+describe("the keyboard when two copies are laid out together with one pane focused", () => {
+  const stops: (() => void)[] = [];
+  afterEach(() => {
+    for (const stop of stops.splice(0)) stop();
+  });
+
+  for (const apart of [0, 2, 4, 6, 8]) {
+    it(`is held by the copy that claims the pane, the copies started ${apart} ms apart`, async () => {
+      const copy = twoCopies("p1");
+      focus.pane = "p1";
+      const opened = (at: 0 | 1): void => {
+        const chat = copy(at);
+        drawnWhenAsked(chat, stops);
+        layOut(chat.view, chat.cx);
+      };
+      opened(0);
+      await wait(apart);
+      opened(1);
+      await wait(700);
+      const atOpen = keyboard.holder;
+
+      // The copy that holds the pane takes the keyboard back as the focus returns to it.
+      focus.pane = "elsewhere";
+      await wait(300);
+      const elsewhere: KeyboardHolder = {};
+      takeKeyboard(elsewhere);
+      focus.pane = "p1";
+      await wait(300);
+
+      assert.notEqual(keyboard.holder, elsewhere, "no copy took the keyboard back");
+      assert.equal(atOpen, keyboard.holder, "the keyboard went to a copy that does not hold the pane");
+    });
+  }
+
+  for (const apart of [0, 2, 4, 6, 8]) {
+    it(`leaves the other copy to claim the pane focused next, the copies started ${apart} ms apart`, async () => {
+      const copy = twoCopies("p1", "p2");
+      focus.pane = "p1";
+      const opened = (at: 0 | 1): void => {
+        const chat = copy(at);
+        drawnWhenAsked(chat, stops);
+        layOut(chat.view, chat.cx);
+      };
+      opened(0);
+      await wait(apart);
+      opened(1);
+      await wait(500);
+      const one = holder("p1");
+      const onFirst = keyboard.holder;
+
+      focus.pane = "p2";
+      await wait(1500);
+
+      assert.notEqual(holder("p2"), one);
+      assert.equal(holder("p1"), one);
+      assert.notEqual(keyboard.holder, onFirst, "the keyboard stayed with the copy of the other pane");
+      const onSecond = keyboard.holder;
+
+      // Each pane's copy takes the keyboard back as the focus returns to its pane.
+      for (const [pane, expected] of [
+        ["p1", onFirst],
+        ["p2", onSecond],
+      ] as const) {
+        focus.pane = pane;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- the focus moves only after the looks at the one before
+        await wait(300);
+        assert.equal(keyboard.holder, expected, `the keyboard on ${pane}`);
+      }
+    });
+  }
 });
 
 /** What gives a copy a proof that the focused pane is its own. */

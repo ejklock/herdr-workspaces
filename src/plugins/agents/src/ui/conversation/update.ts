@@ -1,7 +1,8 @@
 // The chat view's root program: the session's reports become the model, a change of what the chat sees asks the session
 // to look again, the input card's messages go to the composer's part of the program, the request card's to its own, the
 // looks of the running pill's watch to the pill's, what moves the sub-agent shown to the sub-agent's, what moves the
-// pictures to theirs and what moves the scroll to the scroll's, which also takes each change the session reports.
+// pictures to theirs and what moves the scroll to the scroll's, which also takes each change the session reports. A tick's
+// look goes to the pane's part, with what it read of the focus and the panes, and to the scroll's, with the main area.
 // A reading of what the drawing shows of the app changes the model only when a fact of it changed, and it alone writes
 // the local machines. The chat is laid out once and enters once, the agent programs read change the model only when their
 // set did, and the running pill takes no look before the chat is laid out.
@@ -12,6 +13,8 @@ import { updateComposer } from "#ui/composer/update.ts";
 import type { AppMsg, AppSeen, Command, Model, Msg, Seen, SeenAgent, SeenRow } from "#ui/conversation/model.ts";
 import type { ImagesMsg } from "#ui/images/model.ts";
 import { updateImages } from "#ui/images/update.ts";
+import type { OwnPaneMsg } from "#ui/own-pane/model.ts";
+import { updateOwnPane } from "#ui/own-pane/update.ts";
 import type { PillLook } from "#ui/pill/model.ts";
 import { updatePill } from "#ui/pill/update.ts";
 import type { RequestMsg } from "#ui/request/model.ts";
@@ -219,14 +222,33 @@ function scrollStep(model: Model, msg: ScrollMsg): Step {
   return [scroll === model.scroll ? model : { ...model, scroll }, commands];
 }
 
+/** The pane's part of the program takes the message. */
+function paneStep(model: Model, msg: OwnPaneMsg): Step {
+  const [ownPane, commands] = updateOwnPane(model.ownPane, msg);
+  return [ownPane === model.ownPane ? model : { ...model, ownPane }, commands];
+}
+
+/** A tick's look: the pane's part takes what it read of the focus and the panes first, then the scroll's part the area. */
+function lookStep(model: Model, { pane, scroll }: Extract<Msg, { type: "look" }>): Step {
+  const [held, asked] = paneStep(model, { type: "look", look: pane });
+  const [next, commands] = scrollStep(held, { type: "look", look: scroll });
+  return [next, [...asked, ...commands]];
+}
+
 /** A change the session reports, which the scroll's part takes too, before the draw that shows it. */
 function sessionChangedStep(model: Model, state: SessionState): Step {
   const [scroll, commands] = arrived(model.scroll, state, model.laidOut);
   return [{ ...model, session: state, scroll }, commands];
 }
 
-/** What is sent to one part of the program: the input card's, the request card's, the pill's, the sub-agent's, the pictures' or the scroll's. */
-type PartMsg = Extract<Msg, { type: "composer" | "request" | "pill" | "subAgent" | "images" | "scroll" }>;
+/**
+ * What is sent to parts of the program: the input card's, the request card's, the pill's, the sub-agent's, the pictures',
+ * the scroll's or the pane's, and a tick's look, which is the pane's and the scroll's.
+ */
+type PartMsg = Extract<
+  Msg,
+  { type: "composer" | "request" | "pill" | "subAgent" | "images" | "scroll" | "pane" | "look" }
+>;
 
 function partStep(model: Model, msg: PartMsg): Step {
   switch (msg.type) {
@@ -242,6 +264,10 @@ function partStep(model: Model, msg: PartMsg): Step {
       return imagesStep(model, msg.msg);
     case "scroll":
       return scrollStep(model, msg.msg);
+    case "pane":
+      return paneStep(model, msg.msg);
+    case "look":
+      return lookStep(model, msg);
   }
 }
 

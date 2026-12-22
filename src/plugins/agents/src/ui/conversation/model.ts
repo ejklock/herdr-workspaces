@@ -13,9 +13,22 @@ import {
   type MenuCommand,
 } from "#ui/composer/model.ts";
 import { initialImages, type ImagesCommand, type ImagesModel, type ImagesMsg } from "#ui/images/model.ts";
+import {
+  initialOwnPane,
+  type OwnPaneCommand,
+  type OwnPaneModel,
+  type OwnPaneMsg,
+  type PaneLook,
+} from "#ui/own-pane/model.ts";
 import { initialPill, type PillLook, type PillModel } from "#ui/pill/model.ts";
 import { initialRequest, type RequestHostCommand, type RequestModel, type RequestMsg } from "#ui/request/model.ts";
-import { initialScroll, type ScrollCommand, type ScrollModel, type ScrollMsg } from "#ui/scroll/model.ts";
+import {
+  initialScroll,
+  type ScrollCommand,
+  type ScrollLook,
+  type ScrollModel,
+  type ScrollMsg,
+} from "#ui/scroll/model.ts";
 import { initialSubAgent, type SubAgentCommand, type SubAgentModel, type SubAgentMsg } from "#ui/sub-agent/model.ts";
 
 /**
@@ -69,8 +82,9 @@ export type AppSeen = {
 
 /**
  * The state the session last reported, the last reading of the app that the session was told about, the input card's part,
- * the request card's, the running pill's, the sub-agent's, the pictures' and the scroll's, what the drawing shows of the
- * app, whether the chat is laid out and has entered, and the agent programs and local machines the app was asked for.
+ * the request card's, the running pill's, the sub-agent's, the pictures', the scroll's and the pane's, what the drawing
+ * shows of the app, whether the chat is laid out and has entered, and the agent programs and local machines the app was
+ * asked for.
  */
 export type Model = {
   readonly session: SessionState;
@@ -83,6 +97,8 @@ export type Model = {
   readonly images: ImagesModel;
   /** How the main scroll area is followed, and which turns wait for their entrance. */
   readonly scroll: ScrollModel;
+  /** Which pane this copy of the chat holds. */
+  readonly ownPane: OwnPaneModel;
   /** The terminal the pane's props name; undefined for a pane that names none. */
   readonly terminal: string | undefined;
   /** The last reading of what the drawing shows of the app, without the branch and the machines, which are held apart. */
@@ -139,8 +155,12 @@ export type Msg =
   | { readonly type: "subAgent"; readonly msg: SubAgentMsg | undefined }
   /** What the pictures' part of the program is sent; undefined for a reading of a frame that shows none. */
   | { readonly type: "images"; readonly msg: ImagesMsg | undefined }
-  /** What the scroll's part of the program is sent: the look of its tick, a press of its button and what its commands answered. */
+  /** What the scroll's part of the program is sent: the rows read before a draw, a press of its button and what its commands answered. */
   | { readonly type: "scroll"; readonly msg: ScrollMsg }
+  /** What a tick of the scroll's watch read: the main area for the scroll's part, the focus and the panes for the pane's. */
+  | { readonly type: "look"; readonly scroll: ScrollLook; readonly pane: PaneLook }
+  /** What the pane's part of the program is sent: a "focus" command of the host and what its commands answered. */
+  | { readonly type: "pane"; readonly msg: OwnPaneMsg }
   /** The reading of what the drawing shows of the app, taken at each draw and sent when it differs from the last. */
   | { readonly type: "app"; readonly seen: AppSeen }
   /** What happened to the chat's place in the app, or what one of the app's commands answered. */
@@ -158,7 +178,7 @@ export type ObserveCommand = {
  * What the program asks of the host: the session's look, a method of the shared composer, something done to the composer's
  * field, a read or a pick of the completion menu, a recall or a caret of the sent messages' arrows, the showing of a
  * sub-agent's conversation by the list, what the request card asks of the screen, what the sub-agent's part asks, what
- * the pictures' part asks, what the scroll's part asks or what the program asks of the app.
+ * the pictures' part asks, what the scroll's part asks, what the pane's part asks or what the program asks of the app.
  */
 export type Command =
   | ObserveCommand
@@ -171,6 +191,7 @@ export type Command =
   | SubAgentCommand
   | ImagesCommand
   | ScrollCommand
+  | OwnPaneCommand
   | AppCommand;
 
 /** The model before the session has said anything. */
@@ -183,6 +204,7 @@ export const initialModel: Model = {
   subAgent: initialSubAgent,
   images: initialImages,
   scroll: initialScroll,
+  ownPane: initialOwnPane,
   terminal: undefined,
   app: { options: {}, theme: {}, zoom: 1, mono: "", row: undefined, agent: undefined, status: undefined },
   branch: null,

@@ -12,6 +12,7 @@ import {
   type FieldScreen,
 } from "#adapters/composer.ts";
 import { appAdapters } from "#adapters/app.ts";
+import { paneAdapters } from "#adapters/own-pane.ts";
 import { linkImages, type ImageDeps } from "#adapters/images.ts";
 import { requestAdapters, type RequestScreen } from "#adapters/request.ts";
 import { scrollAdapters } from "#adapters/scroll.ts";
@@ -28,6 +29,7 @@ import type {
 } from "#ui/composer/model.ts";
 import { initialModel, type AppCommand, type AppSeen, type Msg } from "#ui/conversation/model.ts";
 import type { ImagesCommand } from "#ui/images/model.ts";
+import type { OwnPaneCommand, PaneLook } from "#ui/own-pane/model.ts";
 import type { RequestHostCommand } from "#ui/request/model.ts";
 import type { ScrollCommand, ScrollLook } from "#ui/scroll/model.ts";
 import type { SubAgentCommand } from "#ui/sub-agent/model.ts";
@@ -63,12 +65,28 @@ const restingScroll = (): ScrollLook => ({
   dueBefore: false,
 });
 
-/** What the drawing shows of the app, the scroll's watch, the request card, the running pill and the sub-agent's part watch in a chat that is not laid out, shows no terminal and no sub-agent and where no agent waits for the person. */
+/** A look that finds no chat pane and no focus, so the pane's part changes nothing. */
+const restingPane = (): PaneLook => ({
+  token: "resting",
+  focused: undefined,
+  before: undefined,
+  likelyAt: undefined,
+  chatPanes: [],
+  claims: {},
+  now: 0,
+});
+
+/** The source of the host's commands for a test that sends none. */
+const restingCommands: SourceSub<Msg> = { key: "focusCommands", kind: "source", start: () => () => undefined };
+
+/** What the drawing shows of the app, the scroll's watch with its look at the focus and the panes, the request card, the running pill and the sub-agent's part watch in a chat that is not laid out, shows no terminal and no sub-agent and where no agent waits for the person. */
 export const restingAgent = {
   app: (): AppSeen => ({ ...initialModel.app, branch: undefined, local: undefined }),
   local: (): undefined => undefined,
   macOS: false,
   scroll: { look: restingScroll },
+  pane: restingPane,
+  focusCommands: restingCommands,
   pending: (): readonly never[] => [],
   waiting: (): undefined => undefined,
   pillLook: (): undefined => undefined,
@@ -81,7 +99,7 @@ export const restingAgent = {
 /** An app's answer that never comes, so the commands the program asks as it starts change nothing of the model. */
 const unanswered = <T>(): Promise<T> => new Promise<T>(() => undefined);
 
-/** The adapters of the field's commands, of the menu's, of the sent messages', of the request card's, of the sub-agent's, of the pictures', of the scroll's and of the app's, over a field, a store, a screen, a desk, a session and a computer that nothing calls, and an app that never answers. */
+/** The adapters of the field's commands, of the menu's, of the sent messages', of the request card's, of the sub-agent's, of the pictures', of the scroll's, of the pane's and of the app's, over a field, a store, a screen, a desk, a session and a computer that nothing calls, and an app that never answers. */
 export const restingFieldAdapters = (): Adapters<
   | FieldCommand
   | MenuCommand
@@ -91,6 +109,7 @@ export const restingFieldAdapters = (): Adapters<
   | SubAgentCommand
   | ImagesCommand
   | ScrollCommand
+  | OwnPaneCommand
   | AppCommand,
   Msg
 > => ({
@@ -107,6 +126,12 @@ export const restingFieldAdapters = (): Adapters<
     session: { loadEarlier: () => undefined, awaitSent: () => undefined },
     screen: { askRecheckDraw: () => undefined },
     sleep: unanswered,
+    report: () => undefined,
+  }),
+  ...paneAdapters({
+    shared: () => undefined,
+    setShared: () => undefined,
+    askKeyboard: () => undefined,
     report: () => undefined,
   }),
   ...requestAdapters({

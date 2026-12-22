@@ -168,8 +168,11 @@ export function start(props: Record<string, unknown>) {
   const view = madeByHost(() => new ChatView());
   starting.view = view;
   // As the host starts a view: its `init` is a call of the host, so a view that script code constructs there is started by Herdr's `View`.
-  inHostCall(cx as never, () => view.init({}, cx));
-  starting.view = undefined;
+  try {
+    inHostCall(cx as never, () => view.init({}, cx));
+  } finally {
+    starting.view = undefined;
+  }
   // Closed last, so that no timer the loop armed after the others were cancelled keeps the process alive.
   afterTest(() => view.close(cx));
   return { view, cx };

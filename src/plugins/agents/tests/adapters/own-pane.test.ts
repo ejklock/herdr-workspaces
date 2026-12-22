@@ -1,0 +1,352 @@
+// What reaches the host for the pane a copy holds, over a shared value, a list of panes and a command stream that are
+// fakes: what a tick's look reads, what a claim writes, when the keyboard is asked for, and the "focus" commands as
+// messages. A host that throws ends in no throw.
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { mountOnScriptedHost } from "@herdr-ade/view-program/testing";
+import type { Program } from "@herdr-ade/view-program";
+import { focusSource, paneAdapters, paneReading, type PaneHost } from "#adapters/own-pane.ts";
+import type { Msg } from "#ui/conversation/model.ts";
+import { initialOwnPane, type OwnPaneCommand, type OwnPaneMsg, type PaneLook } from "#ui/own-pane/model.ts";
+import { claimsOf, updateOwnPane } from "#ui/own-pane/update.ts";
+
+const CLAIMS = "chat-view-panes";
+
+/** A shared value as Herdr keeps it, with each write made to it; `broken` makes a read or a write throw. */
+function fakeShared(held: unknown = undefined) {
+  const writes: unknown[] = [];
+  const state: { value: unknown; broken: { read?: string; write?: string } } = { value: held, broken: {} };
+  return {
+    writes,
+    state,
+    shared: (key: string): unknown => {
+      assert.equal(key, CLAIMS);
+      if (state.broken.read !== undefined) throw new Error(state.broken.read);
+      return state.value;
+    },
+    setShared: (key: string, value: unknown): void => {
+      assert.equal(key, CLAIMS);
+      if (state.broken.write !== undefined) throw new Error(state.broken.write);
+      writes.push(value);
+      state.value = value;
+    },
+  };
+}
+
+function mounted(held?: unknown) {
+  const store = fakeShared(held);
+  const lines: string[] = [];
+  const asked: string[] = [];
+  const host: { closed: boolean } = { closed: false };
+  const adapters = paneAdapters({
+    shared: store.shared,
+    setShared: store.setShared,
+    askKeyboard: () => {
+      if (host.closed) throw new Error("closed");
+      asked.push("keyboard");
+    },
+    report: (line) => void lines.push(line),
+  });
+  return { adapters, store, lines, asked, host };
+}
+
+const claim = (own: string | undefined, closed: readonly string[] = [], takes = false) =>
+  ({ type: "pane.claim", token: "me", own, closed, takes }) as const;
+
+const answered = (held: boolean, pane: string | undefined = "p1"): Msg => ({
+  type: "pane",
+  msg: { type: "claimed", ok: true, pane, held },
+});
+
+const failed: Msg = { type: "pane", msg: { type: "claimed", ok: false } };
+
+describe("a claim", () => {
+  it("is written over the claims read when it is made, and answered", () => {
+    const { adapters, store } = mounted({ p2: "other" });
+    assert.deepEqual(adapters["pane.claim"](claim("p1")), answered(true));
+    assert.deepEqual(store.writes, [{ p2: "other", p1: "me" }]);
+  });
+
+  it("keeps the claim of a pane opened after it was asked", () => {
+    const { adapters, store } = mounted({ p9: "gone" });
+    const command = claim("p1", ["p9"]);
+    store.state.value = { p9: "gone", p3: "other" };
+    adapters["pane.claim"](command);
+    assert.deepEqual(store.writes, [{ p3: "other", p1: "me" }]);
+  });
+
+  it("keeps the claim another copy wrote after it was asked", () => {
+    const { adapters, store } = mounted({});
+    const command = claim("p1");
+    store.state.value = { p2: "other" };
+    adapters["pane.claim"](command);
+    assert.deepEqual(store.writes, [{ p2: "other", p1: "me" }]);
+  });
+
+  it("leaves a pane another copy claimed after it was asked, unless it takes the pane over", () => {
+    const left = mounted({ p1: "other" });
+    assert.deepEqual(left.adapters["pane.claim"](claim("p1")), answered(false));
+    assert.deepEqual(left.store.writes, []);
+
+    const taken = mounted({ p1: "other" });
+    assert.deepEqual(taken.adapters["pane.claim"](claim("p1", [], true)), answered(true));
+    assert.deepEqual(taken.store.writes, [{ p1: "me" }]);
+  });
+
+  it("still drops this copy's earlier claim when another copy claimed the pane it moves to", () => {
+    const { adapters, store } = mounted({ p1: "other", p2: "me" });
+    adapters["pane.claim"](claim("p1"));
+    assert.deepEqual(store.writes, [{ p1: "other" }]);
+  });
+
+  it("writes nothing when the claims already say it", () => {
+    const { adapters, store } = mounted({ p1: "me", p2: "other" });
+    assert.deepEqual(adapters["pane.claim"](claim("p1")), answered(true));
+    assert.deepEqual(store.writes, []);
+  });
+
+  it("drops this copy's claim when it holds no pane, and the claims of panes no longer listed", () => {
+    const { adapters, store } = mounted({ p1: "me", p2: "other", p9: "gone" });
+    const nothingClaimed: Msg = { type: "pane", msg: { type: "claimed", ok: true, pane: undefined, held: false } };
+    assert.deepEqual(adapters["pane.claim"](claim(undefined, ["p9"])), nothingClaimed);
+    assert.deepEqual(store.writes, [{ p2: "other" }]);
+  });
+
+  for (const side of ["read", "write"] as const) {
+    it(`is answered as failed and reported when the shared value cannot be ${side === "read" ? "read" : "written"}`, () => {
+      const { adapters, store, lines } = mounted({});
+      store.state.broken[side] = "released";
+      assert.deepEqual(adapters["pane.claim"](claim("p1")), failed);
+      assert.deepEqual(adapters["pane.claim"](claim("p1")), failed);
+      assert.deepEqual(store.writes, []);
+      assert.deepEqual(lines, ['The command "pane.claim" failed: Error: released']);
+      store.state.broken[side] = "gone";
+      adapters["pane.claim"](claim("p1"));
+      assert.equal(lines.length, 2);
+    });
+  }
+});
+
+/**
+ * Copies of the pane's part over one shared value, run by hand, so a test chooses what happens between a copy's look and
+ * the write of its claim.
+ */
+function copies(held: Record<string, string>) {
+  const store = fakeShared(held);
+  const adapters = paneAdapters({
+    shared: store.shared,
+    setShared: store.setShared,
+    askKeyboard: () => undefined,
+    report: () => undefined,
+  });
+  const copy = (token: string) => {
+    let model = initialOwnPane;
+    const commands: OwnPaneCommand[] = [];
+    const step = (msg: OwnPaneMsg): void => {
+      const [next, asked] = updateOwnPane(model, msg);
+      model = next;
+      commands.push(...asked);
+    };
+    return {
+      get own() {
+        return model.own;
+      },
+      command: () => step({ type: "focusCommanded", at: 1000 }),
+      look: (given: Partial<PaneLook> = {}) =>
+        step({
+          type: "look",
+          look: {
+            token,
+            focused: "p1",
+            before: "p1",
+            likelyAt: undefined,
+            chatPanes: ["p1", "p2"],
+            claims: claimsOf(store.state.value),
+            now: 1000,
+            ...given,
+          },
+        }),
+      /** Runs the claims asked so far, each answered to the copy. */
+      write: () => {
+        for (const command of commands.splice(0)) {
+          if (command.type !== "pane.claim") continue;
+          const answer = adapters["pane.claim"](command) as Msg;
+          assert.equal(answer.type, "pane");
+          if (answer.type === "pane") step(answer.msg);
+        }
+      },
+    };
+  };
+  return { store, copy };
+}
+
+describe("two copies over one shared value", () => {
+  for (const order of ["before", "after"] as const) {
+    it(`leave two focus commands on one pane to the last one, the other copy looking ${order} the first claim is written`, () => {
+      const { store, copy } = copies({ p1: "a", p2: "b" });
+      const [a, b] = [copy("a"), copy("b")];
+      a.look({ likelyAt: 1000 });
+      b.look({ focused: "p2", before: "p2", likelyAt: 1000 });
+      assert.deepEqual(store.writes, []);
+
+      // The focus goes to the second copy's pane and back before either copy looks.
+      b.command();
+      a.command();
+      b.look();
+      if (order === "before") a.look();
+      b.write();
+      if (order === "after") a.look();
+      a.write();
+      for (let tick = 0; tick < 10; tick += 1) {
+        b.look();
+        a.look();
+        b.write();
+        a.write();
+      }
+
+      assert.ok(store.writes.length <= 2, `${store.writes.length} writes`);
+      assert.deepEqual(store.state.value, { p1: "a" });
+      assert.deepEqual([a.own, b.own], ["p1", undefined]);
+    });
+  }
+
+  it("keep the claim of a pane opened while the other copy's claim waits to be written", () => {
+    const { store, copy } = copies({});
+    const [a, b] = [copy("a"), copy("b")];
+    a.look({ chatPanes: ["p1"], likelyAt: 1000 });
+    b.look({ focused: "p2", before: "p2", likelyAt: 1000 });
+    b.write();
+    a.write();
+    b.look({ focused: "p2", before: "p2" });
+    a.look();
+    b.write();
+    a.write();
+
+    assert.equal(store.writes.length, 2);
+    assert.deepEqual(store.state.value, { p1: "a", p2: "b" });
+  });
+});
+
+describe("the ask for the keyboard", () => {
+  it("reaches the screen once and answers nothing", () => {
+    const { adapters, asked } = mounted();
+    assert.equal(adapters["pane.askKeyboard"]({ type: "pane.askKeyboard" }), undefined);
+    assert.deepEqual(asked, ["keyboard"]);
+  });
+
+  it("throws nothing when the screen cannot be asked, and writes why", () => {
+    const { adapters, lines, host } = mounted();
+    host.closed = true;
+    assert.equal(adapters["pane.askKeyboard"]({ type: "pane.askKeyboard" }), undefined);
+    assert.deepEqual(lines, ['The command "pane.askKeyboard" failed: Error: closed']);
+  });
+});
+
+describe("what a look reads", () => {
+  const host = (given: Partial<PaneHost> = {}): PaneHost => ({
+    focused: () => ({ pane: "p1" }),
+    panes: () => [
+      { pane: "p1", mod: "chat-view" },
+      { pane: "t1" },
+      { pane: "f1", mod: "files" },
+      { pane: "p2", mod: "chat-view" },
+    ],
+    shared: () => ({ p2: "other", p3: 4 }),
+    now: () => 1000,
+    ...given,
+  });
+  const watch = { look: (focused: string | undefined) => ({ focused, before: "p2", likelyAt: 900 }) };
+
+  it("is the focused pane, the chat view's panes, the claims and the time, with what the watch keeps", () => {
+    assert.deepEqual(paneReading(host(), "me", watch)(), {
+      token: "me",
+      focused: "p1",
+      before: "p2",
+      likelyAt: 900,
+      chatPanes: ["p1", "p2"],
+      claims: { p2: "other" },
+      now: 1000,
+    });
+  });
+
+  it("has no focused pane while the app has none, or none in a pane", () => {
+    for (const focused of [() => null, () => ({ pane: null })])
+      assert.equal(paneReading(host({ focused }), "me", watch)().focused, undefined);
+  });
+});
+
+/** A stream of the host's commands, which the test sends one at a time and ends. */
+function commandStream() {
+  const waiting: { send: (command: string) => void; end: (error: Error) => void }[] = [];
+  const next = (): Promise<string> => new Promise((send, end) => void waiting.push({ send, end }));
+  return {
+    next,
+    get waits() {
+      return waiting.length;
+    },
+    send: (command: string) => waiting.shift()?.send(command),
+    end: () => waiting.shift()?.end(new Error("the view closed")),
+  };
+}
+
+/** A program that only listens for the commands, and draws the messages it got; each message asks for its own draw. */
+function listening(stream: ReturnType<typeof commandStream>) {
+  const got: Msg[] = [];
+  const source = focusSource(stream.next, () => 5000);
+  const program: Program<number, Msg, never> = {
+    init: () => [0, []],
+    update: (count, msg) => {
+      got.push(msg);
+      return [count + 1, []];
+    },
+    view: (count) => String(count) as never,
+    subscriptions: () => [source],
+  };
+  const host = mountOnScriptedHost(program, {
+    adapters: {},
+    commandFailed: (cmd) => cmd,
+  });
+  const settled = async (): Promise<void> => {
+    host.settle();
+    await host.idle();
+  };
+  return { got, host, settled };
+}
+
+describe("the focus commands as a source", () => {
+  const commanded: Msg = { type: "pane", msg: { type: "focusCommanded", at: 5000 } };
+
+  it("sends one message for each focus command, with its time, and none for another command", async () => {
+    const stream = commandStream();
+    const { got, settled } = listening(stream);
+    await settled();
+    for (const command of ["focus", "open", "focus"]) {
+      stream.send(command);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- the next command is waited for once this one is heard
+      await settled();
+    }
+    assert.deepEqual(got, [commanded, commanded]);
+  });
+
+  it("is started once however often the program is drawn, so one wait stands for the next command", async () => {
+    const stream = commandStream();
+    const { settled } = listening(stream);
+    await settled();
+    for (let at = 0; at < 3; at += 1) {
+      stream.send("focus");
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each command changes the model before the next
+      await settled();
+      assert.equal(stream.waits, 1);
+    }
+  });
+
+  it("ends quietly when the stream ends", async () => {
+    const stream = commandStream();
+    const { got, settled } = listening(stream);
+    await settled();
+    stream.end();
+    await settled();
+    assert.equal(stream.waits, 0);
+    assert.deepEqual(got, []);
+  });
+});
