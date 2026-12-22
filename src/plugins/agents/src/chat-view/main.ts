@@ -895,9 +895,16 @@ class ChatScreen {
     this.session?.openSubAgent(this.drawnSubAgent.shown);
   }
 
-  /** What the pending messages are judged against: the loaded turns and which session they belong to, by its value. */
+  /**
+   * What the pending messages are judged against: the loaded turns, which session they belong to, by its value, and when
+   * this copy asked for the reading that told it that session.
+   */
   private shownOf(state: Extract<SessionState, { kind: "conversation" }>): Shown {
-    return { session: sessionKey(state.source), turns: state.turns };
+    return {
+      session: sessionKey(state.source),
+      turns: state.turns,
+      ...(state.askedAt === undefined ? {} : { askedAt: state.askedAt }),
+    };
   }
 
   /**
@@ -914,13 +921,13 @@ class ChatScreen {
   }
 
   /**
-   * Forgets the terminal's messages that the conversation drawn holds, and those sent in a session it has left. Only the
-   * draw of the main conversation does it: the messages are shared by every copy of the chat on the terminal, and a copy
-   * that only reads them may still show a session the others have left.
+   * Forgets the terminal's messages that the conversation drawn holds, and those of a session this copy saw left after
+   * they were sent. Only the draw of the main conversation does it: the messages are shared by every copy of the chat on
+   * the terminal, and a copy that only reads them may still show a session the others have left.
    */
   private settlePending(view: Extract<SessionState, { kind: "conversation" }>): void {
     const terminal = this.targetTerminal();
-    if (terminal !== undefined) this.composer?.pending(terminal, this.shownOf(view));
+    if (terminal !== undefined) this.composer?.forgetAndClaimPending(terminal, this.shownOf(view));
   }
 
   /** Asks Herdr for a draw of the chat, whose readings then take what changed outside the program. */

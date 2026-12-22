@@ -27,6 +27,7 @@ const SENDS: ReadonlySet<ComposerMsg["type"]> = new Set(["press", "sendAnyway", 
 const shownOf = (conversation: Conversation): Shown => ({
   session: sessionKey(conversation.source),
   turns: conversation.turns,
+  ...(conversation.askedAt === undefined ? {} : { askedAt: conversation.askedAt }),
 });
 
 /** The command of an action that sends the draft: the terminal, status, text and button at the press, and the session's shell prefix and shown turns. */

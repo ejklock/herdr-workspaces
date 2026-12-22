@@ -367,8 +367,9 @@ export class SharedComposer {
 
   /**
    * Looks at the agents' statuses (see `Composer.observe`), with what an open pane for each terminal shows, when one is
-   * open, so a message sent from here is kept as pending in that pane; with a pane open for another terminal only, the
-   * message goes out without. An open pane's timer calls it (see `startLooking`).
+   * open (the one that learned its session last), so a message sent from here is kept as pending in that pane; with a
+   * pane open for another terminal only, the message goes out without. An open pane's timer calls it (see
+   * `startLooking`).
    *
    * @param {Iterable<readonly [string, Status | undefined]>} observed - Each terminal's address and its agent's status now.
    * @returns {Promise<void>} Settles when every look has ended; never rejects.
@@ -380,9 +381,21 @@ export class SharedComposer {
     await Promise.all(looks);
   }
 
+  /**
+   * What a send with no press of its own is kept against: a pane that stayed on a left session shows the older reading,
+   * so the panes of the terminal are asked which learned its session last.
+   *
+   * @param {string} terminal - The terminal's address.
+   * @returns {Shown | undefined} What that pane shows, the first opened of those that learned theirs at the same time;
+   *   undefined when no pane open for the terminal shows a conversation.
+   */
   private shownFor(terminal: string): Shown | undefined {
-    for (const view of this.views) if (view.terminal() === terminal) return view.shown();
-    return undefined;
+    let latest: Shown | undefined;
+    for (const view of this.views) {
+      const shown = view.terminal() === terminal ? view.shown() : undefined;
+      if (shown !== undefined && (latest === undefined || (shown.askedAt ?? 0) > (latest.askedAt ?? 0))) latest = shown;
+    }
+    return latest;
   }
 
   private changed(): void {
@@ -694,7 +707,7 @@ export class Composer {
    * first copies each file beside a terminal of another machine, one after the other, and sends nothing if a copy fails.
    * A send that worked clears the draft (unless
    * more was typed meanwhile), the files it carried and shell mode; a press that failed keeps the draft and the files and
-   * records why. A message that is not a shell command is kept as pending from the press (see `pending`) and taken back
+   * records why. A message that is not a shell command is kept as pending from the press (see `pendingRows`) and taken back
    * if the copies or the send fail.
    *
    * Before a message that is not a shell command goes out, the terminal's screen is read once when its program has a
@@ -762,28 +775,29 @@ export class Composer {
   }
 
   /**
-   * The messages sent from the card to the terminal that the transcript does not hold yet, to draw at the end of its
-   * conversation, in the order pressed.
+   * Forgets the terminal's pending messages that the conversation drawn holds and those of a session the drawing copy saw
+   * left after they were sent, and claims the person messages they landed on (see `PendingMessages.forgetAndClaim`).
+   * Only the draw of the main conversation calls it; `pendingRows` is the read.
    *
    * @param {string} terminal - The terminal's address.
-   * @param {Shown} shown - What the chat shows now.
-   * @param {number} now - The local time to judge a message's age by. Defaults to the clock's now.
-   * @returns {PendingMessage[]} The messages; none when nothing was sent, the transcript holds them by now, they are 30 s old or the session changed.
+   * @param {Shown} shown - What the drawing copy shows.
    */
-  pending(terminal: string, shown: Shown, now: number = this.deps.now()): PendingMessage[] {
-    return this.awaiting.current(terminal, shown, now);
+  forgetAndClaimPending(terminal: string, shown: Shown): void {
+    this.awaiting.forgetAndClaim(terminal, shown, this.deps.now());
   }
 
   /**
-   * The same messages, read without keeping the list up: `pending` forgets the ones of a session that was left and the
-   * ones the transcript holds, which is for the copy that draws the conversation; this changes nothing.
+   * The messages sent from the card to the terminal that the transcript does not hold yet, to draw at the end of its
+   * conversation, in the order pressed. It changes nothing.
    *
    * @param {string} terminal - The terminal's address.
    * @param {Shown} shown - What the copy that reads shows.
-   * @returns {PendingMessage[]} The messages; none when they were sent in another session than the one shown.
+   * @param {number} now - The local time to judge a message's age by. Defaults to the clock's now.
+   * @returns {PendingMessage[]} The messages; none when nothing was sent, the transcript holds them by now, they are 30 s
+   *   old or they were sent in another session than the one shown.
    */
-  pendingRows(terminal: string, shown: Shown): PendingMessage[] {
-    return this.awaiting.rows(terminal, shown, this.deps.now());
+  pendingRows(terminal: string, shown: Shown, now: number = this.deps.now()): PendingMessage[] {
+    return this.awaiting.rows(terminal, shown, now);
   }
 
   /**

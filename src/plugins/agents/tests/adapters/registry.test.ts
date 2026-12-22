@@ -69,7 +69,13 @@ describe("the adapter the chat view chooses", () => {
     const adapter = adapterChooser(runners, clock, noExec)("claude");
     const foreground = { pid: 4242, name: "claude", argv: ["claude"] };
     const binding = await adapter?.bind({ terminal: "box/t3", machine: "box", local: false, foreground, turn: 1 });
-    assert.deepEqual(binding, { kind: "bound", agent: "claude-code", sessionId: SESSION, transcript: TRANSCRIPT });
+    assert.deepEqual(binding, {
+      kind: "bound",
+      agent: "claude-code",
+      sessionId: SESSION,
+      transcript: TRANSCRIPT,
+      askedAt: 0,
+    });
     assert.deepEqual(runs, [{ target: { terminal: "box/t3", machine: "box", local: false }, args: ["bind", "4242"] }]);
   });
 

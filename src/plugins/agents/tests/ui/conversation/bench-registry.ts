@@ -2,6 +2,7 @@
 // that holds the bench's lines and then stays idle, so the chat shows a long conversation with no helper behind it.
 import { ClaudeCodeConversation } from "@herdr-ade/agent-claude-code";
 import type { FollowLine, ReadPrompt, RequestAdapter } from "@herdr-ade/agent-port";
+import type { Binding } from "#bind/bind.ts";
 import type { SessionAdapter } from "#chat-view/session.ts";
 
 /** What the followers of this stand-in read; the bench sets it before the chat is shown. */
@@ -62,14 +63,22 @@ const agentIds = (): ReadonlyMap<string, string> =>
 /** The session the terminal is bound to; a test names another, as when the terminal's agent starts a new conversation. */
 export const bound: { sessionId: string } = { sessionId: "bench" };
 
-const adapter: SessionAdapter = {
+const bindingNow = (): Binding => ({
+  kind: "bound",
+  agent: "claude-code",
+  sessionId: bound.sessionId,
+  transcript: `/work/projects/-work/${bound.sessionId}.jsonl`,
+  askedAt: Date.now(),
+});
+
+/**
+ * One for each copy of the chat, in the order they started. A test holds a copy to go on answering the binding it last
+ * gave, as a copy that has not asked its helper again since.
+ */
+export const copies: { held: boolean }[] = [];
+
+const adapter: Omit<SessionAdapter, "bind"> = {
   newConversation: () => new ClaudeCodeConversation(),
-  bind: async () => ({
-    kind: "bound",
-    agent: "claude-code",
-    sessionId: bound.sessionId,
-    transcript: `/work/projects/-work/${bound.sessionId}.jsonl`,
-  }),
   forget: () => undefined,
   follow: follower,
   commands: async () => ({ kind: "unknown", reason: "the bench lists none" }),
@@ -84,7 +93,19 @@ const adapter: SessionAdapter = {
   },
 };
 
-export const adapterChooser = () => (): SessionAdapter => adapter;
+export const adapterChooser = () => {
+  const copy = { held: false };
+  copies.push(copy);
+  let last: Binding | undefined;
+  const own: SessionAdapter = {
+    ...adapter,
+    bind: async () => {
+      if (last === undefined || !copy.held) last = bindingNow();
+      return last;
+    },
+  };
+  return (): SessionAdapter => own;
+};
 /** The reading of the terminal's prompt the bench gives the chat; none until a test sets one, as for a program that has no reading. */
 export const prompt: { reader: ReadPrompt | undefined } = { reader: undefined };
 export const promptReaderFor = (): ReadPrompt | undefined => prompt.reader;

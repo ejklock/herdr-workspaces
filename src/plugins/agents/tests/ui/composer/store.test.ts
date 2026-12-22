@@ -15,7 +15,7 @@ import {
   type ComposerView,
   type HcAnswer,
 } from "#ui/composer/store.ts";
-import type { Shown } from "#chat-view/pending.ts";
+import type { PendingMessage, Shown } from "#chat-view/pending.ts";
 import type { Status } from "#chat-view/state.ts";
 import type { ReadPrompt, Turn } from "@herdr-ade/agent-port";
 
@@ -1067,8 +1067,13 @@ const said = (id: string, text: string, startedAt: number | null): Turn => ({
 const SESSION = "session";
 const view = (turns: Turn[], session: string = SESSION): Shown => ({ session, turns });
 const EARLIER = [said("e1", "earlier", 100)];
+/** What the draw of a conversation does: the upkeep of the terminal's pending messages, then the rows the same pane reads. */
+const drawnRows = (composer: Composer, terminal: string, shown: Shown): PendingMessage[] => {
+  composer.forgetAndClaimPending(terminal, shown);
+  return composer.pendingRows(terminal, shown);
+};
 const texts = (composer: Composer, terminal: string, shown: Shown): string[] =>
-  composer.pending(terminal, shown).map((message) => message.text);
+  drawnRows(composer, terminal, shown).map((message) => message.text);
 
 describe("the messages shown as pending after a press", () => {
   it("are the text and the file names of the press, from the press, with the newest transcript time as the baseline", async () => {
@@ -1079,14 +1084,14 @@ describe("the messages shown as pending after a press", () => {
     await composer.attach("t1", ["/home/me/a.png", "/home/me/b.txt"]);
     clock.now = 4000;
     const press = composer.press("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
-    const [message] = composer.pending("t1", view(EARLIER));
+    const [message] = drawnRows(composer, "t1", view(EARLIER));
     assert.deepEqual(
       { text: message?.text, files: message?.files, at: message?.at, baseline: message?.baseline },
       { text: "Compare these", files: ["a.png", "b.txt"], at: 4000, baseline: 100 },
     );
     inFlight.release();
     await press;
-    assert.equal(composer.pending("t1", view(EARLIER)).length, 1);
+    assert.equal(drawnRows(composer, "t1", view(EARLIER)).length, 1);
   });
 
   it("have no line break or space at their end, as the transcript holds the message the agent received", async () => {
@@ -1100,7 +1105,7 @@ describe("the messages shown as pending after a press", () => {
     const { composer } = setup();
     composer.edit("t1", "hi");
     await composer.submit("t1", composer.draft("t1"), "send", "idle", BANG, view([]));
-    assert.equal(composer.pending("t1", view([]))[0]?.baseline, undefined);
+    assert.equal(drawnRows(composer, "t1", view([]))[0]?.baseline, undefined);
   });
 
   it("are gone once the transcript holds a turn that starts after the press with the same text", async () => {
@@ -1108,8 +1113,8 @@ describe("the messages shown as pending after a press", () => {
     composer.edit("t1", "hi");
     await composer.press("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
     const landed = [...EARLIER, said("t2", "hi", 300)];
-    assert.deepEqual(composer.pending("t1", view(landed)), []);
-    assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+    assert.deepEqual(drawnRows(composer, "t1", view(landed)), []);
+    assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
   });
 
   it("stay when a message with other text arrives, as one typed in the terminal", async () => {
@@ -1143,11 +1148,11 @@ describe("the messages shown as pending after a press", () => {
     composer.edit("t1", "ok");
     const press = composer.press("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
     const oneLanded = view([...EARLIER, said("t2", "ok", 300)]);
-    for (let look = 0; look < 3; look += 1) assert.equal(composer.pending("t1", oneLanded).length, 1);
+    for (let look = 0; look < 3; look += 1) assert.equal(drawnRows(composer, "t1", oneLanded).length, 1);
     second.release();
     await press;
-    assert.equal(composer.pending("t1", oneLanded).length, 1);
-    assert.deepEqual(composer.pending("t1", view([...EARLIER, said("t2", "ok", 300), said("t3", "ok", 400)])), []);
+    assert.equal(drawnRows(composer, "t1", oneLanded).length, 1);
+    assert.deepEqual(drawnRows(composer, "t1", view([...EARLIER, said("t2", "ok", 300), said("t3", "ok", 400)])), []);
   });
 
   it("are dropped 30 s after each press by the local clock", async () => {
@@ -1155,9 +1160,9 @@ describe("the messages shown as pending after a press", () => {
     composer.edit("t1", "hi");
     await composer.press("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
     clock.now = 1000 + 29_900;
-    assert.equal(composer.pending("t1", view(EARLIER)).length, 1);
+    assert.equal(drawnRows(composer, "t1", view(EARLIER)).length, 1);
     clock.now = 1000 + 30_000;
-    assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+    assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
   });
 
   it("are judged at the time the view gives, so two looks at one moment agree", async () => {
@@ -1165,16 +1170,16 @@ describe("the messages shown as pending after a press", () => {
     composer.edit("t1", "hi");
     await composer.press("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
     clock.now = 1000 + 31_000;
-    assert.equal(composer.pending("t1", view(EARLIER), 1000 + 29_900).length, 1);
-    assert.deepEqual(composer.pending("t1", view(EARLIER), 1000 + 30_000), []);
+    assert.equal(composer.pendingRows("t1", view(EARLIER), 1000 + 29_900).length, 1);
+    assert.deepEqual(composer.pendingRows("t1", view(EARLIER), 1000 + 30_000), []);
   });
 
   it("are dropped, all of them, when the session changes", async () => {
     const { composer } = setup();
     composer.edit("t1", "hi");
     await composer.press("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
-    assert.deepEqual(composer.pending("t1", view(EARLIER, "after /clear")), []);
-    assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+    assert.deepEqual(drawnRows(composer, "t1", { ...view(EARLIER, "after /clear"), askedAt: 1001 }), []);
+    assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
   });
 
   it("are gone for a send that failed, and the draft stays with its error", async () => {
@@ -1182,7 +1187,7 @@ describe("the messages shown as pending after a press", () => {
     answer.next = { code: 1, stdout: "", stderr: "terminal gone" };
     composer.edit("t1", "hi");
     await composer.press("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
-    assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+    assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
     assert.equal(composer.draft("t1"), "hi");
     assert.equal(composer.card("t1", "idle").error, "terminal gone");
   });
@@ -1193,7 +1198,7 @@ describe("the messages shown as pending after a press", () => {
     composer.edit("t1", "Look");
     await composer.attach("t1", ["/f/a.txt"]);
     await composer.press("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
-    assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+    assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
   });
 
   it("leave an earlier message in place when a later one fails", async () => {
@@ -1209,7 +1214,7 @@ describe("the messages shown as pending after a press", () => {
   it("are none for a Stop press", async () => {
     const { composer } = setup();
     await composer.press("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
-    assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+    assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
   });
 
   it("are none for a shell-mode send, which is a command and not a message", async () => {
@@ -1217,7 +1222,7 @@ describe("the messages shown as pending after a press", () => {
     composer.edit("t1", "!ls");
     await composer.press("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
     assert.deepEqual(calls, [["send", "t1", "--", "!ls"]]);
-    assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+    assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
   });
 
   it("are kept for each terminal apart, and forgotten for a terminal that closed", async () => {
@@ -1229,7 +1234,7 @@ describe("the messages shown as pending after a press", () => {
     assert.deepEqual(texts(composer, "t1", view(EARLIER)), ["one"]);
     assert.deepEqual(texts(composer, "t2", view(EARLIER)), ["two"]);
     composer.forgetClosed(new Set(["t2"]));
-    assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+    assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
     assert.deepEqual(texts(composer, "t2", view(EARLIER)), ["two"]);
   });
 });
@@ -1529,7 +1534,7 @@ describe("a send over text already in the terminal's prompt", () => {
     assert.deepEqual(calls, [["read", "t1"]]);
     assert.equal(composer.draft("t1"), "hi");
     assert.deepEqual(names(composer, "t1"), ["a.txt"]);
-    assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+    assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
   });
 
   it("shows a long draft on one line, cut at 60 characters", async () => {
@@ -1655,7 +1660,7 @@ describe("a send over text already in the terminal's prompt", () => {
         await composer.sendAnyway("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
         assert.deepEqual(calls, [["read", "t1"]]);
         assert.equal(composer.draft("t1"), "hi");
-        assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+        assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
       });
     }
   });
@@ -1710,8 +1715,8 @@ describe("a send over text already in the terminal's prompt", () => {
       await composer.press("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
       await composer.sendAnyway("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
       const landed = [...EARLIER, said("t2", "hello\nhi", 300)];
-      assert.deepEqual(composer.pending("t1", view(landed)), []);
-      assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+      assert.deepEqual(drawnRows(composer, "t1", view(landed)), []);
+      assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
     });
 
     it("sends the files with the message, and clears them once sent", async () => {
@@ -1750,7 +1755,7 @@ describe("a send over text already in the terminal's prompt", () => {
       assert.deepEqual(withoutReads(calls), [CUT]);
       assert.equal(composer.draft("t1"), "hi");
       assert.equal(composer.card("t1", "idle").error, "terminal gone");
-      assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+      assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
       assert.deepEqual(terminal.submitted, []);
       assert.equal(terminal.buffer(), "hello");
     });
@@ -1766,7 +1771,7 @@ describe("a send over text already in the terminal's prompt", () => {
       assert.deepEqual(withoutReads(calls), [CUT, PASTE]);
       assert.equal(composer.draft("t1"), "hi");
       assert.equal(composer.card("t1", "idle").error, "terminal gone");
-      assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+      assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
       assert.deepEqual(terminal.submitted, []);
     });
 
@@ -1783,7 +1788,7 @@ describe("a send over text already in the terminal's prompt", () => {
         composer.card("t1", "idle").error,
         "The terminal's prompt now holds text that a message added to it would change. Send or clear it there.",
       );
-      assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+      assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
     });
 
     it("keeps the draft, takes the pending message back and says why when the send fails", async () => {
@@ -1795,7 +1800,7 @@ describe("a send over text already in the terminal's prompt", () => {
       await composer.sendAnyway("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
       assert.equal(composer.draft("t1"), "hi");
       assert.equal(composer.card("t1", "idle").error, "terminal gone");
-      assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+      assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
       assert.deepEqual(terminal.submitted, []);
       assert.equal(terminal.buffer(), "hello");
     });
@@ -1868,7 +1873,7 @@ describe("Send anyway against a model of Claude Code's prompt", () => {
   function keptWithError(made: Setup, why: string): void {
     assert.equal(made.composer.draft("t1"), "hi");
     assert.equal(made.composer.card("t1", "idle").error, why);
-    assert.deepEqual(made.composer.pending("t1", view(EARLIER)), []);
+    assert.deepEqual(drawnRows(made.composer, "t1", view(EARLIER)), []);
   }
 
   it("submits the draft and the message when the cut is drawn at once and the paste too, reading only until it saw each", async () => {
@@ -2173,7 +2178,7 @@ describe("a message typed while the agent works", () => {
     assert.deepEqual(names(composer, "t1"), []);
     const [row] = composer.card("t1", "working").queued;
     assert.deepEqual({ text: row?.text, files: row?.files }, { text: "later", files: ["a.txt"] });
-    assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+    assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
   });
 
   it("asks the view to redraw when it is queued", async () => {
@@ -2382,7 +2387,7 @@ describe("the queued messages when the turn ends", () => {
     await turnEnds(composer);
     assert.deepEqual(calls, [["send", "t1", "--", "look\n\n/f/a.txt"]]);
     assert.deepEqual(
-      composer.pending("t1", view(EARLIER)).map((message) => message.files),
+      drawnRows(composer, "t1", view(EARLIER)).map((message) => message.files),
       [["a.txt"]],
     );
   });
@@ -2402,7 +2407,7 @@ describe("the queued messages when the turn ends", () => {
     await turnEnds(composer);
     assert.deepEqual(rows(composer, "idle"), ["one", "two"]);
     assert.equal(composer.card("t1", "idle").error, "terminal t1 is gone");
-    assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+    assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
   });
 
   it("tries again at the next look when a send of the person's is in flight at the turn's end", async () => {
@@ -2454,7 +2459,7 @@ describe("a queued message when the terminal's prompt holds text", () => {
     assert.deepEqual(calls, [["read", "t1"]]);
     assert.deepEqual(rows(composer, "idle"), ["one", "two"]);
     assert.deepEqual(heldCard(composer), { message: QUEUED_HELD_MESSAGE, action: "Send anyway" });
-    assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+    assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
   });
 
   it("says the message that waits is a queued one, and that it goes out once the prompt is free, with no way to send over a draft that more text would change", async () => {
@@ -3362,7 +3367,7 @@ describe("a throw during a send from the card", () => {
     assert.equal(card.enabled, true);
     assert.equal(card.error, "reader broke");
     assert.equal(made.composer.draft("t1"), "hi");
-    assert.deepEqual(made.composer.pending("t1", view(EARLIER)), []);
+    assert.deepEqual(drawnRows(made.composer, "t1", view(EARLIER)), []);
     assert.equal(made.composer.busy(), false);
     await made.composer.press("t1", made.composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
     assert.deepEqual(
@@ -3776,5 +3781,45 @@ describe("a paste with no text in the field", () => {
     await made.composer.press("t1", made.composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
     assert.deepEqual(made.terminal.submitted, []);
     assert.equal(heldCard(made.composer)?.action, "Send anyway");
+  });
+});
+
+describe("a queued message sent when the turn ends, with two chat panes open for the terminal", () => {
+  const learned = (session: string, askedAt: number): Shown => ({ session, turns: EARLIER, askedAt });
+
+  /** Queues a message, ends the turn with a pane open for each view, in that order, and counts each view's rows. */
+  async function sentQueued(views: (Shown | undefined)[]): Promise<number[]> {
+    const shared = new SharedComposer({
+      hc: async () => OK,
+      pickFiles: async () => null,
+      sizeOf: async () => 1000,
+      isLocal: () => true,
+      after: (_milliseconds, action) => void setImmediate(action),
+      now: () => 1000,
+      promptReader: () => undefined,
+    });
+    for (const shown of views) shared.open({ terminal: () => "t1", shown: () => shown, changed: () => undefined });
+    shared.composer.edit("t1", "one");
+    await shared.composer.submitOther("t1", shared.composer.draft("t1"), "send", "working", BANG, views[0]);
+    await shared.watch([["t1", "working"]]);
+    await shared.watch([["t1", "idle"]]);
+    return views.flatMap((shown) => (shown === undefined ? [] : [shared.composer.pendingRows("t1", shown).length]));
+  }
+
+  it("is kept in the session of the pane that learned its session last, not of the one opened first", async () => {
+    assert.deepEqual(await sentQueued([learned("left", 100), learned("current", 200)]), [0, 1]);
+    assert.deepEqual(await sentQueued([learned("current", 200), learned("left", 100)]), [1, 0]);
+  });
+
+  it("is kept in the session of a later pane when the one opened first shows no conversation", async () => {
+    assert.deepEqual(await sentQueued([undefined, learned("current", 200)]), [1]);
+  });
+
+  it("is kept in the session of the only pane", async () => {
+    assert.deepEqual(await sentQueued([learned("current", 200)]), [1]);
+  });
+
+  it("is kept in the session of the pane opened first when both learned theirs at the same time", async () => {
+    assert.deepEqual(await sentQueued([learned("first", 200), learned("second", 200)]), [1, 0]);
   });
 });

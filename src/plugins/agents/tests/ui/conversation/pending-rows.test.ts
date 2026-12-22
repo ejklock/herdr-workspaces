@@ -18,7 +18,7 @@ import {
   transcript,
   waitUntil,
 } from "./bench-mounted.ts";
-import { bound } from "./bench-registry.ts";
+import { bound, copies } from "./bench-registry.ts";
 import {
   asksOver,
   begin,
@@ -263,6 +263,18 @@ describe("the row of a message, beside a sub-agent's pane that is still in the s
     await quiet(other);
     await startedAnew(chat);
     assert.equal(await rowsAfterSending(chat, [other]), "111111111111");
+  });
+});
+
+describe("the row of a message, beside a copy of the chat that is still in the session the terminal left", () => {
+  it("stays while that copy is drawn", async () => {
+    const chat = await openChat();
+    const other = await opened(begin(chat.terminal));
+    (copies.at(-1) as (typeof copies)[number]).held = true;
+    await quiet(other);
+    await startedAnew(chat);
+    assert.equal(await rowsAfterSending(chat, [other]), "111111111111");
+    assert.ok(!says(drawn(other.view, other.cx), "No messages yet"), "the other copy left the session it was held in");
   });
 });
 

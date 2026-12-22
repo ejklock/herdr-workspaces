@@ -93,6 +93,11 @@ export type SessionState =
       permissionLabel: string | undefined;
       /** What the agent expects in front of a message to run it as a shell command. */
       shellPrefix: string;
+      /**
+       * The time the binder asked for the reading that started the following of this session; a later reading of the same
+       * session leaves it as it is. Absent when the binder tells none.
+       */
+      askedAt?: number;
     };
 
 /** The first wait after a failed call, doubled with each failure in a row, as the follower's own backoff does. */
@@ -189,6 +194,8 @@ export class ChatSession {
   private follower: TranscriptFollower | undefined;
   private conversation: ConversationSource | undefined;
   private source: ImageSource | undefined;
+  /** The time the binder asked for the reading that started the following of the session. */
+  private askedAt: number | undefined;
   private loaded = false;
   private problem: Extract<SessionState, { text: string }> | undefined;
   private notice: string | undefined;
@@ -408,6 +415,7 @@ export class ChatSession {
         notice: this.notice,
         permissionLabel: conversation.permissionLabel(),
         shellPrefix: conversation.shellPrefix,
+        ...(this.askedAt === undefined ? {} : { askedAt: this.askedAt }),
       };
     }
     if (this.problem !== undefined) return this.problem;
@@ -436,6 +444,7 @@ export class ChatSession {
     this.follower = undefined;
     this.conversation = undefined;
     this.source = undefined;
+    this.askedAt = undefined;
     this.loaded = false;
     this.problem = undefined;
     this.notice = undefined;
@@ -540,6 +549,7 @@ export class ChatSession {
     this.source = { target, transcript: binding.transcript };
     this.sessionId = binding.sessionId;
     this.transcript = binding.transcript;
+    this.askedAt = binding.askedAt;
     this.conversation = adapter.newConversation();
     this.loaded = false;
     this.problem = undefined;
