@@ -23,7 +23,6 @@
 * [0056 — The browser pane becomes a program](0056-the-browser-pane-becomes-a-program.md) - open
 * [0057 — A finished background sub-agent leaves the chat's running list](0057-a-finished-background-sub-agent-leaves-the-chat-s-running-list.md) - open
 * [0058 — Each agent harness becomes its own package](0058-each-agent-harness-becomes-its-own-package.md) - open
-* [0059 — The editor pane saves with a button and edits a file on another machine](0059-the-editor-pane-saves-with-a-button-and-edits-a-file-on-another-machine.md) - open
 * [0060 — The Docker harness writes one report per run and covers the editor mods](0060-the-docker-harness-writes-one-report-per-run-and-covers-the-editor-mods.md) - open
 * [0061 — A paste with no text in the chat reaches an agent on another machine](0061-a-paste-with-no-text-in-the-chat-reaches-an-agent-on-another-machine.md) - open
 * [0062 — A terminal on another machine turned into its chat keeps its card and turns back and forth](0062-a-terminal-on-another-machine-turned-into-its-chat-keeps-its-card-and-turns-back-and-forth.md) - open
@@ -67,3 +66,4 @@
 * [0047 — One command prepares and tags a release](0047-one-command-prepares-and-tags-a-release.md) - closed
 * [0048 — The chat toggle is a Button an accessibility test finds by its name](0048-the-chat-toggle-is-a-button-an-accessibility-test-finds-by-its-name.md) - closed
 * [0049 — Composer completes the agent's commands and files](0049-composer-completes-the-agent-s-commands-and-files.md) - closed
+* [0059 — The editor pane saves with a button and edits a file on another machine](0059-the-editor-pane-saves-with-a-button-and-edits-a-file-on-another-machine.md) - closed

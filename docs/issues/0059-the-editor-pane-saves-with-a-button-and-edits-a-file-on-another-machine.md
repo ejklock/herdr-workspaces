@@ -2,7 +2,7 @@
 type: Issue
 title: The editor pane saves with a button and edits a file on another machine
 description: The editor pane shows Save while a file is unsaved, and a file on another machine unlocks with an Edit button and saves back there.
-status: open
+status: closed
 timestamp: 2026-12-21T10:58:05Z
 ---
 
@@ -44,7 +44,7 @@ The editor pane gets a Save button while a file has unsaved changes, and a file 
 
 ### Plan
 
-- S1: the Save button shown while the text is unsaved, pressing it asks the same save as `cmd-s` | files: src/plugins/editor/src/ui/editor-pane/view/header.ts, src/plugins/editor/src/ui/editor-pane/update.ts, src/plugins/editor/src/ui/editor-pane/model.ts, src/plugins/editor/tests/ui/editor-pane/** | after: issue 0055 S2c
-- S2: the remote write: a document opened from another machine saves there through `exec` with `on`, compare-and-swap on the opened text, atomic replace | files: src/plugins/editor/src/editor/document.ts, src/plugins/editor/src/adapters/local-files.ts, src/plugins/editor/tests/editor/** | after: none
-- S3: the Edit button on a remote read-only file reopens the field editable and lets Save use the remote write; with the remote write's follow-ups from the review of 30e0201 (see Decision) | files: src/plugins/editor/src/ui/editor-pane/**, src/plugins/editor/tests/ui/editor-pane/**, src/plugins/editor/src/editor/remote-write.ts, src/plugins/editor/tests/editor/{remote-write,document}.test.ts | after: S1, S2
-- S4: the review follow-ups of 82cbb94 and S3's hand-back (see Decision): the machine check of `canUnlock` pinned, the cksum test titles, the traps before `mktemp`, a stale failed hand-off clears `handingOff`, the README's opening line | files: src/plugins/editor/src/ui/editor-pane/update.ts, src/plugins/editor/src/editor/remote-write.ts, src/plugins/editor/tests/ui/editor-pane/**, src/plugins/editor/tests/editor/{remote-write,document}.test.ts, src/plugins/editor/README.md | after: S3
+- S1 (done, 5e478b7): the Save button shown while the text is unsaved, pressing it asks the same save as `cmd-s` | files: src/plugins/editor/src/ui/editor-pane/view/header.ts, src/plugins/editor/src/ui/editor-pane/update.ts, src/plugins/editor/src/ui/editor-pane/model.ts, src/plugins/editor/tests/ui/editor-pane/** | after: issue 0055 S2c
+- S2 (done, 30e0201): the remote write: a document opened from another machine saves there through `exec` with `on`, compare-and-swap on the opened text, atomic replace | files: src/plugins/editor/src/editor/document.ts, src/plugins/editor/src/adapters/local-files.ts, src/plugins/editor/tests/editor/** | after: none
+- S3 (done, 82cbb94): the Edit button on a remote read-only file reopens the field editable and lets Save use the remote write; with the remote write's follow-ups from the review of 30e0201 (see Decision) | files: src/plugins/editor/src/ui/editor-pane/**, src/plugins/editor/tests/ui/editor-pane/**, src/plugins/editor/src/editor/remote-write.ts, src/plugins/editor/tests/editor/{remote-write,document}.test.ts | after: S1, S2
+- S4 (done, db3bb42): the review follow-ups of 82cbb94 and S3's hand-back (see Decision): the machine check of `canUnlock` pinned, the cksum test titles, the traps before `mktemp`, a stale failed hand-off clears `handingOff`, the README's opening line | files: src/plugins/editor/src/ui/editor-pane/update.ts, src/plugins/editor/src/editor/remote-write.ts, src/plugins/editor/tests/ui/editor-pane/**, src/plugins/editor/tests/editor/{remote-write,document}.test.ts, src/plugins/editor/README.md | after: S3
