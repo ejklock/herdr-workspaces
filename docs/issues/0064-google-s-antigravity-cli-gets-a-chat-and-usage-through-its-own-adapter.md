@@ -14,7 +14,6 @@ Google's Antigravity CLI (`agy`) gets a chat and usage in Herdr, as Claude Code,
 
 - In: reading a running agy's conversation and following it, its tool calls and sub-agents, its prompt and permission requests, its usage (model, context, tokens, limits, cost), "Choose a conversation" when no exact evidence binds a terminal.
 - Out: installing anything into agy (issue 0043 Decision of 2026-12-17); headless `-p` and ACP modes.
-- Not yet specified: a sample of the owner's `agy usage --json` for the limits parser.
 
 ### Decision
 
@@ -24,6 +23,7 @@ Google's Antigravity CLI (`agy`) gets a chat and usage in Herdr, as Claude Code,
 - 2026-12-21 (session, from an advisor's check) fixtures are taken by an allowlist of files plus a secret scan, never the whole `~/.gemini/antigravity-cli/` tree, which may hold sign-in material.
 - 2026-12-21 (owner, chooser) when no source records cache writes, the usage shows that field empty (`W —`) and the hit rate from reads alone; the snapshot's `cacheWrite` becomes nullable in the port slice of issue 0038. Not taken: zero.
 - 2026-12-21 (owner, chooser) the cost comes from a dated price table per model (Gemini, and the Claude and GPT models agy offers), as Claude Code's does; a model outside the table shows no cost. Not taken: no cost.
+- 2026-12-21 (owner: "pode rodar esse comando") the limits parser starts from the owner's `agy usage --json` of agy 1.6.1, kept as `src/agents/antigravity/tests/fixtures/usage-json-1.6.1.json` (no account data in it). Its shape: `command.data.groups[]` (`Gemini Models`, `Claude and GPT models`), each with `buckets[]` of `{id, name, window: "weekly" | "5h", remaining_fraction, reset_time?}`; a bucket never used has no `reset_time`; `response` repeats it as a tab-separated table. Each bucket becomes one limit window labelled by its group, `usedPercent = (1 - remaining_fraction) * 100`.
 
 ### Acceptance
 
