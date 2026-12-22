@@ -3,13 +3,13 @@
 // at each draw, the completion menu follows the field's caret on a tick of its own, the request card watches for an agent
 // that waits on another and the running pill for the agent's status on a third, what the view of a sub-agent is about to
 // draw is read at each draw, a pane opened for one looks for it on a tick of its own, the pictures a frame is about to
-// show are read at each draw, the store of their source is kept as a source of its own, and the screen it was lent draws
-// the state the session last reported.
+// show are read at each draw, the store of their source is kept as a source of its own, what the drawing shows of the app
+// is read as the pane opens and at each draw, and the screen it was lent draws the state the session last reported.
 import { reading, type Program, type SourceSub, type Sub, type TickSub } from "@herdr-ade/view-program";
 import type { ImageSource } from "#chat-view/images.ts";
 import type { SessionState } from "#chat-view/session.ts";
 import type { FieldSeen, MenuSeen } from "#ui/composer/model.ts";
-import { initialModel, type Command, type Model, type Msg, type Seen } from "#ui/conversation/model.ts";
+import { initialModel, type AppSeen, type Command, type Model, type Msg, type Seen } from "#ui/conversation/model.ts";
 import { update } from "#ui/conversation/update.ts";
 import { conversationView, type ScreenHandles } from "#ui/conversation/view.ts";
 import type { FramedPictures } from "#ui/images/model.ts";
@@ -36,13 +36,18 @@ export const PILL_WATCH_MS = 100;
 export const PINNED_WATCH_MS = 100;
 
 /**
- * What the host lends the program: a way to look at what the chat sees, at what its field holds, at the agent that waits
- * for the person, at the status the running pill follows, at the sub-agent shown and at the pictures a frame shows, the
- * sources of the session's, the composer's and the field's messages, and the source of the pictures' store.
+ * What the host lends the program: a way to look at what the chat sees, at what its field holds, at what the drawing shows
+ * of the app, at the agent that waits for the person, at the status the running pill follows, at the sub-agent shown and
+ * at the pictures a frame shows, the sources of the session's, the composer's and the field's messages, the source of the
+ * pictures' store, and the platform the window runs on.
  */
 export type ConversationHost = {
   /** Reads the terminal shown, the terminals open and whether the session is due, from Herdr, now. */
   readonly seen: () => Seen;
+  /** Reads what the drawing shows of the app now, from Herdr, narrowed to that terminal. */
+  readonly app: (terminal: string | undefined) => AppSeen;
+  /** Whether the window runs on macOS, read once when the view is mounted. */
+  readonly macOS: boolean;
   /** Reads what decides the field's text, placeholder and keyboard, and what the field is now. */
   readonly fieldSeen: () => FieldSeen;
   /** Reads what the completion menu follows, with the time, at each tick of the follow. */
@@ -67,6 +72,19 @@ export type ConversationHost = {
   readonly field: SourceSub<Msg>;
 };
 
+/** A prop that names something: a text that is not empty. */
+const nameOf = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined);
+
+/**
+ * The terminal the pane was opened for, as the props Herdr gave the view name it.
+ *
+ * @param {unknown} props - What the host gave the view.
+ * @returns {string | undefined} The terminal's address; undefined for a pane that names none.
+ */
+export function terminalNamedBy(props: unknown): string | undefined {
+  return nameOf(typeof props === "object" && props !== null && "terminal" in props ? props.terminal : undefined);
+}
+
 /**
  * The sub-agent the pane was opened for, as the props Herdr gave the view name it.
  *
@@ -74,8 +92,7 @@ export type ConversationHost = {
  * @returns {string | undefined} The call id of the sub-agent; undefined for a pane opened for none.
  */
 export function pinnedBy(props: unknown): string | undefined {
-  const named = typeof props === "object" && props !== null && "subAgent" in props ? props.subAgent : undefined;
-  return typeof named === "string" && named !== "" ? named : undefined;
+  return nameOf(typeof props === "object" && props !== null && "subAgent" in props ? props.subAgent : undefined);
 }
 
 /**
@@ -140,8 +157,14 @@ export function conversationProgram(
     ...(session.kind === "conversation" ? [framedReading(session, subAgent.shown)] : []),
     ...(images.source === undefined ? [] : [host.images(images.source, images.generation)]),
   ];
+  const appMsg = (seen: AppSeen): Msg => ({ type: "app", seen });
   return {
-    init: (props) => update(initialModel, { type: "subAgent", msg: { type: "pin", callId: pinnedBy(props) } }),
+    init: (props) => {
+      const terminal = terminalNamedBy(props);
+      // Read now and not at the first draw alone: the terminal may be parked by then, with no pane left to name its branch.
+      const [opened] = update({ ...initialModel, terminal, macOS: host.macOS }, appMsg(host.app(terminal)));
+      return update(opened, { type: "subAgent", msg: { type: "pin", callId: pinnedBy(props) } });
+    },
     update,
     view: (model, ctx) => conversationView(model, ctx.handles, ctx.dispatch),
     subscriptions: (model) => [
@@ -152,6 +175,7 @@ export function conversationProgram(
       watchRequest,
       watchPill,
       reading("seen", host.seen, (seen): Msg => ({ type: "seen", seen })),
+      reading("app", () => host.app(model.terminal), appMsg),
       reading("fieldSeen", host.fieldSeen, (seen): Msg => ({ type: "composer", msg: { type: "fieldSeen", seen } })),
       ...subAgentSubs(model),
       ...imagesSubs(model),

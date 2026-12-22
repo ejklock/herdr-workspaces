@@ -14,7 +14,8 @@ export type Lent<ChildModel, ChildMsg> = { readonly model: ChildModel; readonly 
 
 /**
  * The parts of the program's model the screen draws besides the session's state: the input card's, the request card's,
- * the sub-agent's and the pictures', each with the way to send it a message, and the running pill's mark, which takes none.
+ * the sub-agent's and the pictures', each with the way to send it a message, and the running pill's mark and what the
+ * drawing shows of the app, which take none.
  */
 export type LentParts = {
   readonly composer: Lent<ComposerModel, ComposerMsg>;
@@ -22,6 +23,7 @@ export type LentParts = {
   readonly pill: PillMark;
   readonly subAgent: Lent<SubAgentModel, SubAgentMsg>;
   readonly images: Lent<ImagesModel, ImagesMsg>;
+  readonly app: Pick<Model, "terminal" | "app" | "branch" | "macOS">;
 };
 
 /** The retained host objects the root program draws through: the screen, which draws a state of the session with those parts. */
@@ -44,4 +46,5 @@ export const conversationView = (model: Model, handles: ScreenHandles, dispatch:
     pill: model.pill.mark,
     subAgent: { model: model.subAgent, send: (msg) => dispatch({ type: "subAgent", msg }) },
     images: { model: model.images, send: (msg) => dispatch({ type: "images", msg }) },
+    app: model,
   });

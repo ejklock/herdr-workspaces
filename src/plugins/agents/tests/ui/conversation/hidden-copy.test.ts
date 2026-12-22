@@ -16,30 +16,33 @@ const HIDDEN_MS = 5000;
 /** How long a copy that was never laid out is watched. */
 const NEVER_LAID_OUT_MS = 2000;
 
-/** The margin a ceiling adds to the count observed, for timer jitter: a fifth of it or 2, whichever is larger. */
-const withMargin = (observed: number): number => observed + Math.max(2, Math.ceil(observed / 5));
+/** What a ceiling adds to the most observed, for a tick that lands on an edge of the time watched. */
+const MARGIN = 2;
 
-/** Observed over 5 s with nothing changing: no draw asked for, 98 reads of the agents, 147 of the panes, 98 of the terminals. */
-const UNCHANGED_CEILINGS = {
-  draws: withMargin(0),
-  agents: withMargin(98),
-  panes: withMargin(147),
-  terminals: withMargin(98),
+/**
+ * The most reads of each list over 5 s. An interval never runs ahead of its period, so the copy's 100 ms timers tick 50
+ * times at most, and a loaded machine only lowers the count: at two reads of the agents and of the terminals and three of
+ * the panes a tick, 100, 150 and 100. A ceiling higher than that by more than the margin would let another reader in.
+ */
+const MOST_READS = { agents: 100, panes: 150, terminals: 100 };
+
+const READ_CEILINGS = {
+  agents: MOST_READS.agents + MARGIN,
+  panes: MOST_READS.panes + MARGIN,
+  terminals: MOST_READS.terminals + MARGIN,
 };
 
-/** Observed over 5 s after the terminal's status changed: 8 draws asked for, 98 reads of the agents, 147 of the panes, 98 of the terminals. */
-const STATUS_CHANGE_CEILINGS = {
-  draws: withMargin(8),
-  agents: withMargin(98),
-  panes: withMargin(147),
-  terminals: withMargin(98),
-};
+/** Nothing changes, so no draw is asked for over 5 s; the margin allows a late one of the copy's start. */
+const UNCHANGED_CEILINGS = { draws: MARGIN, ...READ_CEILINGS };
 
-/** Observed over 2 s once a copy that was never laid out has drawn until still: no draw asked for. */
-const NOT_LAID_OUT_DRAWS = withMargin(0);
+/** 8 draws are asked for over 5 s after the terminal's status changed, as the loop backs off; the margin allows one more wait. */
+const STATUS_CHANGE_CEILINGS = { draws: 8 + MARGIN, ...READ_CEILINGS };
 
-/** Observed over 2 s for a copy never drawn: 9 asks, the loop watchdog's and those the copy makes as it starts. */
-const NEVER_DRAWN_DRAWS = withMargin(9);
+/** No draw is asked for over 2 s once a copy that was never laid out has drawn until still; the margin allows a late one. */
+const NOT_LAID_OUT_DRAWS = MARGIN;
+
+/** A copy never drawn asks 9 times over 2 s, the loop watchdog's asks and those the copy makes as it starts. */
+const NEVER_DRAWN_DRAWS = 9 + MARGIN;
 
 type Counts = typeof UNCHANGED_CEILINGS;
 

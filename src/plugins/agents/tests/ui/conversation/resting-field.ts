@@ -24,7 +24,7 @@ import type {
   MenuCommand,
   MenuSeen,
 } from "#ui/composer/model.ts";
-import type { Msg } from "#ui/conversation/model.ts";
+import { initialModel, type AppSeen, type Msg } from "#ui/conversation/model.ts";
 import type { ImagesCommand } from "#ui/images/model.ts";
 import type { RequestHostCommand } from "#ui/request/model.ts";
 import type { SubAgentCommand } from "#ui/sub-agent/model.ts";
@@ -52,8 +52,10 @@ export const restingField = (): FieldSeen => ({
  */
 export const restingMenu = (): MenuSeen => ({ terminal: undefined, draft: "", caret: 0, now: 0 });
 
-/** What the request card, the running pill and the sub-agent's part watch in a chat that is not laid out, shows no sub-agent and where no agent waits for the person. */
+/** What the drawing shows of the app, the request card, the running pill and the sub-agent's part watch in a chat that is not laid out, shows no terminal and no sub-agent and where no agent waits for the person. */
 export const restingAgent = {
+  app: (): AppSeen => ({ ...initialModel.app, branch: undefined }),
+  macOS: false,
   waiting: (): undefined => undefined,
   pillLook: (): undefined => undefined,
   subAgentDrawn: (): undefined => undefined,

@@ -142,6 +142,11 @@ export const nextCommand = () => new Promise<string>((resolve) => commandWaits.p
 export function sendCommand(command: string): void {
   for (const answer of commandWaits.splice(0)) answer(command);
 }
+
+/** Forgets the copies that wait for their next command, so a command sent later reaches none that already closed. */
+export function forgetCommandWaits(): void {
+  commandWaits.length = 0;
+}
 /** What the host was given to show the person. */
 export const notices: unknown[] = [];
 export const notify = (notice: unknown) => {

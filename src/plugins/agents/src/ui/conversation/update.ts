@@ -1,11 +1,12 @@
 // The chat view's root program: the session's reports become the model, a change of what the chat sees asks the session
 // to look again, the input card's messages go to the composer's part of the program, the request card's to its own, the
 // looks of the running pill's watch to the pill's, what moves the sub-agent shown to the sub-agent's and what moves the
-// pictures to theirs.
+// pictures to theirs. A reading of what the drawing shows of the app changes the model only when a fact of it changed.
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
+import type { AgentRow, TerminalProgram } from "#chat-view/state.ts";
 import type { ComposerMsg } from "#ui/composer/model.ts";
 import { updateComposer } from "#ui/composer/update.ts";
-import type { Command, Model, Msg, Seen } from "#ui/conversation/model.ts";
+import type { AppSeen, Command, Model, Msg, Seen, SeenRow } from "#ui/conversation/model.ts";
 import type { ImagesMsg } from "#ui/images/model.ts";
 import { updateImages } from "#ui/images/update.ts";
 import type { PillLook } from "#ui/pill/model.ts";
@@ -127,9 +128,65 @@ function imagesStep(model: Model, msg: ImagesMsg | undefined): Step {
   return [images === model.images ? model : { ...model, images }, commands];
 }
 
+/** Whether two sets of named values, such as the theme's colors, hold the same names with the same values. */
+function sameValues(a: Readonly<Record<string, unknown>>, b: Readonly<Record<string, unknown>>): boolean {
+  const names = Object.keys(a);
+  return names.length === Object.keys(b).length && names.every((name) => name in b && a[name] === b[name]);
+}
+
+const sameProgram = (a: TerminalProgram | undefined, b: TerminalProgram | undefined): boolean =>
+  a === undefined || b === undefined ? a === b : a.name === b.name && a.key === b.key && a.agent === b.agent;
+
+const sameRow = (a: SeenRow | undefined, b: SeenRow | undefined): boolean =>
+  a === undefined || b === undefined
+    ? a === b
+    : a.address === b.address && a.status === b.status && sameProgram(a.program, b.program);
+
+const sameAgent = (a: AgentRow | undefined, b: AgentRow | undefined): boolean =>
+  a === undefined || b === undefined
+    ? a === b
+    : a.address === b.address && a.status === b.status && a.program.name === b.program.name;
+
+/** Whether two readings of the app, the branch apart, draw the same. */
+function sameApp(a: Model["app"], b: Model["app"]): boolean {
+  return (
+    a.zoom === b.zoom &&
+    a.mono === b.mono &&
+    a.status === b.status &&
+    sameValues(a.options, b.options) &&
+    sameValues(a.theme, b.theme) &&
+    sameRow(a.row, b.row) &&
+    sameAgent(a.agent, b.agent)
+  );
+}
+
+/** A reading of what the drawing shows of the app; a terminal no pane shows keeps the branch read last. */
+function appStep(model: Model, { branch: read, ...app }: AppSeen): Step {
+  const branch = read === undefined ? model.branch : read;
+  return branch === model.branch && sameApp(model.app, app) ? [model, []] : [{ ...model, app, branch }, []];
+}
+
 /** A state the session was read to be in; one that draws the same as the held one changes nothing. */
 function sessionReadStep(model: Model, state: SessionState): Step {
   return sameSession(model.session, state) ? [model, []] : [{ ...model, session: state }, []];
+}
+
+/** What is sent to one part of the program: the input card's, the request card's, the pill's, the sub-agent's or the pictures'. */
+type PartMsg = Extract<Msg, { type: "composer" | "request" | "pill" | "subAgent" | "images" }>;
+
+function partStep(model: Model, msg: PartMsg): Step {
+  switch (msg.type) {
+    case "composer":
+      return composerStep(model, msg.msg);
+    case "request":
+      return requestStep(model, msg.msg);
+    case "pill":
+      return pillStep(model, msg.look);
+    case "subAgent":
+      return subAgentStep(model, msg.msg);
+    case "images":
+      return imagesStep(model, msg.msg);
+  }
 }
 
 /**
@@ -147,17 +204,11 @@ export function update(model: Model, msg: Msg): Step {
       return sessionReadStep(model, msg.state);
     case "seen":
       return seenAndMenu(model, msg.seen);
-    case "composer":
-      return composerStep(model, msg.msg);
-    case "request":
-      return requestStep(model, msg.msg);
-    case "pill":
-      return pillStep(model, msg.look);
-    case "subAgent":
-      return subAgentStep(model, msg.msg);
-    case "images":
-      return imagesStep(model, msg.msg);
+    case "app":
+      return appStep(model, msg.seen);
     case "commandFailed":
       return [model, []];
+    default:
+      return partStep(model, msg);
   }
 }

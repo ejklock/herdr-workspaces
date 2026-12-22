@@ -55,8 +55,8 @@ import {
   type MenuSeen,
 } from "#ui/composer/model.ts";
 import { makeComposerField, type ComposerFieldHandle } from "#ui/composer/view/handles.ts";
-import type { Seen } from "#ui/conversation/model.ts";
-import { conversationProgram, pinnedBy } from "#ui/conversation/program.ts";
+import type { AppSeen, Seen, SeenRow } from "#ui/conversation/model.ts";
+import { conversationProgram, pinnedBy, terminalNamedBy } from "#ui/conversation/program.ts";
 import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "#ui/composer/attachments.ts";
 import {
@@ -142,6 +142,7 @@ import {
   chatStateOf,
   programOf,
   statusOfTerminal,
+  type AgentRow,
   type ChatState,
   type Status,
   type StatusLists,
@@ -219,6 +220,46 @@ const liveTerminals = (): TerminalRow[] =>
  * @returns {StatusLists} The agents, the panes and the terminals.
  */
 const statusLists = (): StatusLists => ({ agents: agents(), panes: panes(), terminals: liveTerminals() });
+
+/** A terminal's row as the drawing reads it, with no other field of the app's row. */
+const seenRow = (row: TerminalRow): SeenRow => ({
+  address: row.address,
+  status: typeof row.status === "string" ? row.status : undefined,
+  program: programOf(row),
+});
+
+/** A terminal's agent as the drawing reads it, with no other field of the app's entry. */
+const seenAgent = ({ address, tab, status, focused, program }: AgentRow): AgentRow => ({
+  address,
+  tab,
+  status,
+  focused,
+  program: { name: program.name },
+});
+
+/**
+ * What the drawing shows of the app now, narrowed to one terminal, so that the reading of it stays small.
+ *
+ * @param {string | undefined} terminal - The terminal the pane's props name; undefined for a pane that names none.
+ * @returns {AppSeen} The look, the branch of a pane showing the terminal, and the terminal's row, agent and status.
+ */
+function appSeen(terminal: string | undefined): AppSeen {
+  const given = settings();
+  const shownPanes = panes();
+  const lists: StatusLists = { agents: agents(), panes: shownPanes, terminals: liveTerminals() };
+  const row = lists.terminals.find((candidate) => candidate.address === terminal);
+  const agent = lists.agents.find((candidate) => candidate.address === terminal);
+  return {
+    options: layoutOptions(),
+    theme: theme(),
+    zoom: Number(given["zoom"] ?? 1) || 1,
+    mono: String(given["font_family"] ?? ""),
+    branch: shownPanes.find((pane) => pane.terminal !== null && pane.terminal === terminal)?.branch,
+    row: row && seenRow(row),
+    agent: agent && seenAgent(agent),
+    status: terminal === undefined ? undefined : statusOfTerminal(terminal, lists),
+  };
+}
 
 /** Whether the completion menu's keys were bound: the keymap is the app's, so once for every chat view. */
 let menuKeysBound = false;
@@ -311,6 +352,8 @@ type ScreenParts =
       readonly session: ChatSession;
       readonly clock: Clock;
       readonly field: ComposerFieldHandle;
+      /** Whether the window runs on macOS. */
+      readonly macOS: boolean;
     };
 
 /**
@@ -323,10 +366,7 @@ class ChatScreen {
   private hidden = true;
   /** The terminal this chat pane was opened for, from its props; undefined when the props name none. */
   private terminal: string | undefined;
-  /**
-   * The git branch of the terminal's folder, read from the terminal's pane: once when the chat pane opens, before the
-   * terminal is parked, and again only while a pane shows the terminal; null until a pane named one.
-   */
+  /** The git branch of the terminal's folder, as the last draw was lent it; null until a pane named one. */
   private branch: string | null = null;
   private agentPrograms: ReadonlySet<string> = new Set();
   private session: ChatSession | undefined;
@@ -404,8 +444,12 @@ class ChatScreen {
   private drawnPill: PillMark = initialPill.mark;
   /** The small views of the words that move with the clock: the turn's time and the running sub-agents' times. */
   private readonly clocks = new ClockSlots<ClockEntity>();
-  /** The layout's options in Settings > Look, read once at the start of each draw. */
+  /** The layout's options in Settings > Look, as the last draw was lent them. */
   private options: Readonly<Record<string, boolean | string>> = {};
+  /** The code font of the settings, as the last draw was lent it; empty when they name none. */
+  private mono = "";
+  /** The status of the terminal the chat shows, as the last draw was lent it, which the card and the queue are drawn with. */
+  private drawnStatus: Status | undefined;
   /** The request card's part of the program's model as the last draw showed it, which the card is drawn from. */
   private drawnRequest: RequestModel = initialRequest;
   /** Sends a message of the request card to the root program; lent at each draw. */
@@ -429,11 +473,9 @@ class ChatScreen {
       this.lookAtQueue(cx);
       return;
     }
-    const named: unknown = given["terminal"];
-    this.terminal = typeof named === "string" && named !== "" ? named : undefined;
+    this.terminal = terminalNamedBy(given);
     this.pinnedFor = pinnedBy(given);
     this.subScroll = ScrollHandle.new();
-    this.readBranch();
     this.scroll = ScrollHandle.new();
     this.fieldHandle = parts.field;
     this.composer = sharedComposer().composer;
@@ -455,11 +497,11 @@ class ChatScreen {
         ...HISTORY_BINDINGS,
       ]);
     }
-    const mac = window()?.platform === "macos";
-    this.modifier = mac ? COMMAND : CTRL;
+    // The platform's Enter modifier from the mount, so a reader before the first draw gets the right one; each draw sets it again.
+    this.modifier = parts.macOS ? COMMAND : CTRL;
     if (!sendKeyBound) {
       sendKeyBound = true;
-      cx.bind_keys([sendOtherBinding(mac)]);
+      cx.bind_keys([sendOtherBinding(parts.macOS)]);
     }
     cx.spawn(async (cx) => {
       this.agentPrograms = new Set((await knownAgents()).map((program) => program.key));
@@ -567,12 +609,6 @@ class ChatScreen {
           level: "error",
         }),
     });
-  }
-
-  /** Takes the branch from the pane that shows the terminal, when one does; a parked terminal keeps the branch read last. */
-  private readBranch(): void {
-    const pane = panes().find((row) => row.terminal !== null && row.terminal === this.terminal);
-    if (pane !== undefined) this.branch = pane.branch;
   }
 
   /** Releases what the screen holds: the timers of the hidden copy, the session and the host handles. */
@@ -1043,32 +1079,35 @@ class ChatScreen {
    * Draws the chat for the state the session last reported. It calls nothing of the session that starts work.
    *
    * @param {SessionState} view - The state to draw.
-   * @param {LentParts} parts - The composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, the request card's part, the sub-agent's and the pictures', each with the way to send it a message, and the running pill's mark. Each card's actions use the sender the last draw was lent.
+   * @param {LentParts} parts - The composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, the request card's part, the sub-agent's and the pictures', each with the way to send it a message, the running pill's mark and what was read of the app before this draw. Each card's actions use the sender the last draw was lent.
    * @returns {Element} The chat's root element.
    */
-  draw(view: SessionState, { composer, request, pill, subAgent, images }: LentParts): Element {
+  draw(view: SessionState, { composer, request, pill, subAgent, images, app }: LentParts): Element {
     this.drawnPill = pill;
     this.sendSubAgent = subAgent.send;
     this.drawnSubAgent = subAgent.model;
     this.sendComposer = composer.send;
     this.sendRequest = request.send;
     this.drawnRequest = request.model;
-    this.options = layoutOptions();
-    const palette = new Palette(theme());
-    this.readBranch();
-    const live = liveTerminals();
+    const { terminal, branch, macOS, app: seen } = app;
+    this.options = seen.options;
+    this.mono = seen.mono;
+    this.zoom = seen.zoom;
+    this.branch = branch;
+    this.modifier = macOS ? COMMAND : CTRL;
+    this.drawnStatus = seen.status;
+    const palette = new Palette(seen.theme);
+    const terminals = seen.row === undefined ? [] : [seen.row];
     const chat = chatStateOf({
-      terminal: this.terminal,
-      agents: agents(),
-      terminals: live,
+      terminal,
+      agents: seen.agent === undefined ? [] : [seen.agent],
+      terminals,
       agentPrograms: this.agentPrograms,
     });
-    const shown = shownTerminalOf({ terminal: this.terminal, terminals: live, local: localHere });
+    const shown = shownTerminalOf({ terminal, terminals, local: localHere });
     this.drawnComposer = composer.model;
     this.cardTerminal = shown?.terminal;
-    this.cardAgent =
-      programOf(live.find((row) => row.address === shown?.terminal) ?? { address: "" })?.name ?? "the agent";
-    this.zoom = Number(settings()["zoom"] ?? 1) || 1;
+    this.cardAgent = (shown && seen.row?.program?.name) ?? "the agent";
     this.clocks.begin();
     const content = this.content(view, chat, { palette, pictures: pictureEnv(images) });
     this.clocks.end();
@@ -1116,7 +1155,7 @@ class ChatScreen {
       .child(v_flex().w_full().max_w(this.columnWidth()).items_center().gap(10).children(rows));
   }
 
-  /** The chat column's largest width, from the options read at the start of the draw. */
+  /** The chat column's largest width, from the options the draw was lent. */
   private columnWidth(): ColumnWidth {
     return columnWidth(chatWidth(this.options));
   }
@@ -1277,7 +1316,7 @@ class ChatScreen {
       palette,
       width,
       look: conversationLook(this.options),
-      mono: String(settings()["font_family"] ?? ""),
+      mono: this.mono,
       now: Date.now(),
       ticking: (key, read) => this.ticking(key, read),
       live: (callId) => this.session?.subAgentLive(callId),
@@ -1662,7 +1701,7 @@ class ChatScreen {
   private queuedRows(): readonly QueuedRow[] {
     const terminal = this.targetTerminal();
     if (terminal === undefined || this.composer === undefined) return [];
-    return this.composer.card(terminal, statusOfTerminal(terminal, statusLists())).queued;
+    return this.composer.card(terminal, this.drawnStatus).queued;
   }
 
   /** The input card under the conversation; nothing until the chat knows which terminal it shows. */
@@ -1676,7 +1715,7 @@ class ChatScreen {
     if (field === undefined || composer === undefined || menuFocus === undefined || terminal === undefined) return [];
     const asked = this.requestCard(terminal, palette, width);
     if (asked !== undefined) return [asked];
-    const status = statusOfTerminal(terminal, statusLists());
+    const status = this.drawnStatus;
     const { card, menu, email, listKeys, historyKeys, running, escHint } = cardInputs({
       composer: this.drawnComposer,
       terminal,
@@ -1698,7 +1737,7 @@ class ChatScreen {
         branch: this.branch,
         folder: this.session?.folder(),
         email,
-        mono: String(settings()["font_family"] ?? ""),
+        mono: this.mono,
         press: () => this.pressCard(card.button),
         sendAnyway: () => this.sendAnyway(card.button),
         modifier: this.modifier,
@@ -1768,7 +1807,7 @@ class ChatScreen {
     return drawRequestCard({
       palette,
       width,
-      mono: String(settings()["font_family"] ?? ""),
+      mono: this.mono,
       request: shown.request,
       choice: shown.choice,
       own: this.ownField,
@@ -1893,11 +1932,14 @@ export default class ChatView extends View {
     const link = linkSession({ hc, adapterFor: adapterChooser(runners, clock, exec), exec, clock });
     const images = linkImages({ runners, exec, writeTextFile, appHome, token: uniqueName, sleep: clock.sleep });
     const field = makeComposerField(fieldPlaceholder({ switchable: false, mode: "steer" }, "", ""), FIELD_MAX_ROWS);
-    const screen = new ChatScreen(cx, given, { host: false, session: link.session, clock, field });
+    const macOS = window()?.platform === "macos";
+    const screen = new ChatScreen(cx, given, { host: false, session: link.session, clock, field, macOS });
     const store = sharedComposer();
     const program = conversationProgram(
       {
         seen: () => screen.seen(),
+        app: appSeen,
+        macOS,
         fieldSeen: () => screen.fieldSeen(),
         menuSeen: () => screen.menuSeen(),
         waiting: () => screen.waitingAgent(),

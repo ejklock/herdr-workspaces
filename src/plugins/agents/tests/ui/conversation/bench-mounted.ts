@@ -47,6 +47,9 @@ export const {
   screen,
   runs,
   refusal,
+  focus,
+  forgetCommandWaits,
+  resetListReads,
 } = await import("./bench-herdr.ts");
 export { keyboard };
 export const { links } = await import("./bench-session-link.ts");
@@ -83,6 +86,9 @@ export function resetBench(): void {
   listTerminals([TERMINAL]);
   listedPanes.length = 0;
   world.props = { terminal: TERMINAL };
+  forgetCommandWaits();
+  focus.pane = undefined;
+  resetListReads();
 }
 
 /**

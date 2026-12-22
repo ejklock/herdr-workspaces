@@ -1,6 +1,7 @@
 // The chat view's root program as data: what the model holds, the messages that change it and the commands it asks for.
-// Pure: it imports no Herdr and no kit (the session's types are type-only), so it runs under Node.
+// Pure: it imports no Herdr and no kit (the session's and the app's types are type-only), so it runs under Node.
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
+import type { AgentRow, Status, TerminalProgram } from "#chat-view/state.ts";
 import {
   initialComposer,
   type ComposerCommand,
@@ -28,9 +29,38 @@ export type Seen = {
   readonly recheck: boolean;
 };
 
+/** What the drawing reads of a terminal's row in the app's list: its address, its status word and its program. */
+export type SeenRow = {
+  readonly address: string;
+  readonly status: string | undefined;
+  readonly program: TerminalProgram | undefined;
+};
+
+/**
+ * What the drawing shows of the app, as read before a draw, narrowed to the terminal the pane's props name. It is compared
+ * as text at each draw, so it holds no whole list.
+ */
+export type AppSeen = {
+  /** The layout's options in Settings > Look. */
+  readonly options: Readonly<Record<string, boolean | string>>;
+  /** The theme's colors by name. */
+  readonly theme: Readonly<Record<string, string>>;
+  readonly zoom: number;
+  /** The code font of the settings; empty when they name none. */
+  readonly mono: string;
+  /** The git branch of a pane that shows the terminal: null when that pane has none, undefined when no pane shows it. */
+  readonly branch: string | null | undefined;
+  /** The terminal's row in the terminal list; undefined when the app does not list it. */
+  readonly row: SeenRow | undefined;
+  /** The terminal's entry in the agent list; undefined when its agent reports nothing. */
+  readonly agent: AgentRow | undefined;
+  /** The terminal's status, as its agent, else its pane, else the terminal list reports it. */
+  readonly status: Status | undefined;
+};
+
 /**
  * The state the session last reported, the last reading of the app that the session was told about, the input card's part,
- * the request card's, the running pill's, the sub-agent's and the pictures'.
+ * the request card's, the running pill's, the sub-agent's and the pictures', and what the drawing shows of the app.
  */
 export type Model = {
   readonly session: SessionState;
@@ -41,6 +71,14 @@ export type Model = {
   readonly pill: PillModel;
   readonly subAgent: SubAgentModel;
   readonly images: ImagesModel;
+  /** The terminal the pane's props name; undefined for a pane that names none. */
+  readonly terminal: string | undefined;
+  /** The last reading of what the drawing shows of the app, without the branch, which is held apart. */
+  readonly app: Omit<AppSeen, "branch">;
+  /** The branch last read from a pane that showed the terminal, which a parked terminal keeps; null until one named it. */
+  readonly branch: string | null;
+  /** Whether the window runs on macOS, which says how the key held with Enter is written. */
+  readonly macOS: boolean;
 };
 
 /** What reaches the root program. */
@@ -61,6 +99,8 @@ export type Msg =
   | { readonly type: "subAgent"; readonly msg: SubAgentMsg | undefined }
   /** What the pictures' part of the program is sent; undefined for a reading of a frame that shows none. */
   | { readonly type: "images"; readonly msg: ImagesMsg | undefined }
+  /** The reading of what the drawing shows of the app, taken at each draw and sent when it differs from the last. */
+  | { readonly type: "app"; readonly seen: AppSeen }
   | { readonly type: "commandFailed"; readonly command: string; readonly why: string };
 
 /** Tell the session what the chat sees, after the draw that showed it. */
@@ -96,4 +136,8 @@ export const initialModel: Model = {
   pill: initialPill,
   subAgent: initialSubAgent,
   images: initialImages,
+  terminal: undefined,
+  app: { options: {}, theme: {}, zoom: 1, mono: "", row: undefined, agent: undefined, status: undefined },
+  branch: null,
+  macOS: false,
 };
