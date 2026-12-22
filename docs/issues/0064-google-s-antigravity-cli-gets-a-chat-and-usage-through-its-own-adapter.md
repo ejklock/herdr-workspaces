@@ -14,7 +14,7 @@ Google's Antigravity CLI (`agy`) gets a chat and usage in Herdr, as Claude Code,
 
 - In: reading a running agy's conversation and following it, its tool calls and sub-agents, its prompt and permission requests, its usage (model, context, tokens, limits, cost), "Choose a conversation" when no exact evidence binds a terminal.
 - Out: installing anything into agy (issue 0043 Decision of 2026-12-17); headless `-p` and ACP modes.
-- Not yet specified: `cacheWrite` when no source records it; cost (a dated price table or none); a sample of the owner's `agy usage --json` for the limits parser.
+- Not yet specified: a sample of the owner's `agy usage --json` for the limits parser.
 
 ### Decision
 
@@ -22,6 +22,8 @@ Google's Antigravity CLI (`agy`) gets a chat and usage in Herdr, as Claude Code,
 - 2026-12-21 (owner, chooser) the transcript and database fixtures come from the Docker harness: a pinned agy runs offline against a fake model server in the Gemini API format, so captures are redone per release. Not taken: captures from the owner's Mac (real content, manual); deferring agy.
 - 2026-12-21 (session) the sources follow issue 0038's Decision bullets of 2026-12-21: the conversation database at a known schema version first, `transcript.jsonl` (`~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/`) last, each a strategy with its own mapper; the database is read by the helper's shared `rusqlite` reader. Binding needs exact evidence: `--conversation <id>` in the foreground process's argv; `-c` is not.
 - 2026-12-21 (session, from an advisor's check) fixtures are taken by an allowlist of files plus a secret scan, never the whole `~/.gemini/antigravity-cli/` tree, which may hold sign-in material.
+- 2026-12-21 (owner, chooser) when no source records cache writes, the usage shows that field empty (`W —`) and the hit rate from reads alone; the snapshot's `cacheWrite` becomes nullable in the port slice of issue 0038. Not taken: zero.
+- 2026-12-21 (owner, chooser) the cost comes from a dated price table per model (Gemini, and the Claude and GPT models agy offers), as Claude Code's does; a model outside the table shows no cost. Not taken: no cost.
 
 ### Acceptance
 
