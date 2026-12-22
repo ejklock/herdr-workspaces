@@ -2,8 +2,10 @@
 // focus, and sends a focusable pane "focus" only for pane.go, so a copy learns its pane from the focus: the pane focused
 // when a "focus" command arrives is surely its own; the one focused right after a click in it, or at its first draw,
 // likely is. Each copy claims its pane in a value every copy reads, so a likely guess never takes a pane another copy
-// holds, and a sure one takes it over. A claim is written after the look that asks for it, so what a copy does on winning a
-// pane waits for the claim's answer. Pure: it imports no Herdr and no kit.
+// holds, and a sure one takes it over. The panes the chat toggle opened are also named with their terminals: a copy never
+// holds one named for another terminal, and takes the one named for its own with no proof, which asks for the keyboard
+// while that pane has the focus. A claim is written after the look that asks for it, so what a copy does on winning a pane
+// waits for the claim's answer. Pure: it imports no Herdr and no kit.
 
 /** The pane each copy of the chat view holds, by pane id: a token that copy made for itself. */
 export type PaneClaims = Readonly<Record<string, string>>;
@@ -11,8 +13,19 @@ export type PaneClaims = Readonly<Record<string, string>>;
 /** How sure a copy is that the focused pane is its own: a "focus" command proves it; a click or a first draw likely does. */
 export type PaneProof = "none" | "likely" | "sure";
 
-/** What `ownPaneAfter` decides from: the pane held, the token, the claims, the chat panes listed and the focused pane. */
-export type OwnPaneInput = {
+/** What the chat toggle's [chat pane, terminal] pairs say of the panes of the chat view listed, to one copy. */
+export type NamedPanes = {
+  /** The one listed pane named for the copy's terminal; undefined while none is, or more than one is. */
+  readonly named: string | undefined;
+  /** The listed panes named for another terminal: every named one for a copy that has no terminal of its own. */
+  readonly namedForOthers: readonly string[];
+};
+
+/**
+ * What `ownPaneAfter` decides from: the pane held, the token, the claims, the chat panes listed, the ones among them the
+ * pairs name, and the focused pane.
+ */
+export type OwnPaneInput = NamedPanes & {
   own: string | undefined;
   token: string;
   claims: PaneClaims;
@@ -22,7 +35,7 @@ export type OwnPaneInput = {
 };
 
 /** What a tick's look reads of the host and of what the copy keeps beside it. */
-export type PaneLook = {
+export type PaneLook = NamedPanes & {
   /** This copy's token in the claims. */
   readonly token: string;
   /** The pane focused now; undefined while none is. */
@@ -51,8 +64,9 @@ export type OwnPaneModel = {
     | { readonly kind: Exclude<PaneProof, "none">; readonly until: number; readonly pane?: string }
     | undefined;
   /**
-   * The pane the focus arrived at while the claims read did not give it to the copy; the keyboard is asked for once the
-   * claim is answered as held. Undefined while no ask waits.
+   * The pane the focus arrived at, or that the copy came to hold as the one named for it while it had the focus, while the
+   * claims read did not give it to the copy; the keyboard is asked for once the claim is answered as held. Undefined while
+   * no ask waits.
    */
   readonly arrived: string | undefined;
 };

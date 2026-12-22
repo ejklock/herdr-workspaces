@@ -21,6 +21,8 @@ const look = (given: Partial<PaneLook> = {}): PaneLook => ({
   likelyAt: undefined,
   chatPanes: ["p1", "p2"],
   claims: {},
+  named: undefined,
+  namedForOthers: [],
   now: NOW,
   ...given,
 });

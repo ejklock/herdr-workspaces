@@ -1,12 +1,13 @@
 // The pane a copy of the chat view holds, as the root program reaches the host: what a tick's look reads of the focus, the
-// panes and the shared claims, the claim written to that shared value and the source of the host's "focus" commands. No
-// adapter throws. It imports nothing from Herdr or the kit, so a node test runs it against a
-// shared value, a list of panes and a command stream that are fakes.
+// panes, the shared claims and the panes the chat toggle shares with their terminals, the claim written to the claims'
+// shared value and the source of the host's "focus" commands. No adapter throws. It imports nothing from Herdr or the kit,
+// so a node test runs it against a shared value, a list of panes and a command stream that are fakes.
+import { CHAT_PANES_SHARED, parseChatPanePairs } from "@herdr-ade/kernel";
 import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import type { FocusWatch } from "#chat-view/scroll.ts";
 import type { Msg } from "#ui/conversation/model.ts";
 import type { OwnPaneCommand, OwnPaneMsg, PaneLook } from "#ui/own-pane/model.ts";
-import { claimsOf, claimsWith, sameClaims } from "#ui/own-pane/update.ts";
+import { claimsOf, claimsWith, namedPanes, sameClaims } from "#ui/own-pane/update.ts";
 
 /** The shared value in which each copy of the chat view claims its pane. */
 const PANE_CLAIMS = "chat-view-panes";
@@ -38,19 +39,31 @@ const toPane = (msg: OwnPaneMsg): Msg => ({ type: "pane", msg });
  * @param {PaneHost} host - The focused pane, the panes, the shared values and the time.
  * @param {string} token - This copy's token in the claims.
  * @param {Pick<FocusWatch, "look">} watch - What the copy keeps between looks.
- * @returns {() => PaneLook} Reads the host once: the focused pane, the panes of the chat view and the claims.
+ * @param {string | undefined} terminal - The terminal the copy's pane is for; undefined for a copy no pair can name.
+ * @returns {() => PaneLook} Reads the host once: the focused pane, the panes of the chat view, the claims and the panes
+ *   the chat toggle's pairs name for the terminal and for others.
  */
-export function paneReading(host: PaneHost, token: string, watch: Pick<FocusWatch, "look">): () => PaneLook {
-  return () => ({
-    token,
-    ...watch.look(host.focused()?.pane ?? undefined),
-    chatPanes: host
+export function paneReading(
+  host: PaneHost,
+  token: string,
+  watch: Pick<FocusWatch, "look">,
+  terminal: string | undefined,
+): () => PaneLook {
+  return () => {
+    const focus = watch.look(host.focused()?.pane ?? undefined);
+    const chatPanes = host
       .panes()
       .filter((row) => row.mod === "chat-view")
-      .map((row) => row.pane),
-    claims: claimsOf(host.shared(PANE_CLAIMS)),
-    now: host.now(),
-  });
+      .map((row) => row.pane);
+    return {
+      token,
+      ...focus,
+      chatPanes,
+      claims: claimsOf(host.shared(PANE_CLAIMS)),
+      ...namedPanes(parseChatPanePairs(host.shared(CHAT_PANES_SHARED)), chatPanes, terminal),
+      now: host.now(),
+    };
+  };
 }
 
 /**

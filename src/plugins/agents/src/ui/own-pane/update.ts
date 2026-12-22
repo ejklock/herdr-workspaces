@@ -1,7 +1,7 @@
-// The pane part's `update`, and the decisions it and the claim's adapter share: which pane a copy holds after a look, how
-// long a proof that the focused pane is its own lasts, when the keyboard is asked for and when the shared claims have to
-// change. The claim's answer says whether the copy holds the pane: held, it asks a keyboard that waits; not held, it lets
-// the pane go.
+// The pane part's `update`, and the decisions it and the adapter share: which panes the chat toggle's pairs name for a
+// copy and for others, which pane a copy holds after a look, how long a proof that the focused pane is its own lasts, when
+// the keyboard is asked for and when the shared claims have to change. The claim's answer says whether the copy holds the
+// pane: held, it asks a keyboard that waits; not held, it lets the pane go.
 //
 // A proof is spent only by a claim answered as held, or by its expiry; a likely one also by claims that give the copy the
 // focused pane already, since no claim is asked for that. A look that takes a pane on a proof binds the proof to it, so
@@ -11,7 +11,9 @@
 //
 // A look or an answer that changes nothing gives back the same model, so nothing is drawn for it. Pure: it imports no
 // Herdr and no kit.
+import type { ChatPanePair } from "@herdr-ade/kernel";
 import type {
+  NamedPanes,
   OwnPaneAsk,
   OwnPaneCommand,
   OwnPaneInput,
@@ -40,33 +42,54 @@ export function claimsOf(value: unknown): PaneClaims {
 }
 
 /**
- * The pane the copy holds after this look: the one it held while it is listed and no other copy claims it; the focused chat
- * pane on a sure proof; on a likely one, the focused chat pane when the copy holds none and no other copy claims it.
+ * Which listed chat panes the chat toggle's pairs name for a copy, and which for others.
+ *
+ * @param {readonly ChatPanePair[]} pairs - The [chat pane, terminal] pairs the toggle shares.
+ * @param {readonly string[]} chatPanes - The panes of the chat view listed now.
+ * @param {string | undefined} terminal - The terminal the copy's pane is for; undefined for a copy that no pair can name.
+ * @returns {NamedPanes} The one pane named for that terminal, if only one is, and the panes named for another.
+ */
+export function namedPanes(
+  pairs: readonly ChatPanePair[],
+  chatPanes: readonly string[],
+  terminal: string | undefined,
+): NamedPanes {
+  const namedWhere = (matches: (named: string) => boolean): string[] =>
+    chatPanes.filter((pane) => pairs.some(([chatPane, named]) => chatPane === pane && matches(named)));
+  const mine = namedWhere((named) => named === terminal);
+  return {
+    named: mine.length === 1 ? mine[0] : undefined,
+    namedForOthers: namedWhere((named) => named !== terminal),
+  };
+}
+
+/**
+ * The pane the copy holds after this look. A pane named for another terminal is never it. Of the others: the focused chat
+ * pane on a sure proof; else the one held while it is listed and no other copy claims it; else the one named for the copy
+ * while no other copy claims it; else, on a likely proof, the focused chat pane no other copy claims.
  *
  * @param {OwnPaneInput} input - What the copy knows at this look.
  * @returns {string | undefined} The pane id, or undefined while the copy does not know its pane.
  */
 export function ownPaneAfter(input: OwnPaneInput): string | undefined {
-  const own =
-    input.own !== undefined && input.chatPanes.includes(input.own) && !claimedByOther(input, input.own)
-      ? input.own
-      : undefined;
-  const focusedPane = input.focusedPane ?? undefined;
-  return focusedPane !== undefined && input.chatPanes.includes(focusedPane) && provedOwn(input, own, focusedPane)
-    ? focusedPane
-    : own;
+  const focused = focusedChatPane(input);
+  if (input.proof === "sure" && focused !== undefined) return focused;
+  const kept = [input.own, input.named].find((pane) => isFree(input, pane));
+  if (kept !== undefined) return kept;
+  return input.proof === "likely" && isFree(input, focused) ? focused : undefined;
 }
 
-/** Whether another copy claims the pane. */
-function claimedByOther(input: OwnPaneInput, pane: string): boolean {
+/** The focused pane when it is a listed chat pane not named for another terminal. */
+function focusedChatPane({ focusedPane, chatPanes, namedForOthers }: OwnPaneInput): string | undefined {
+  const pane = focusedPane ?? undefined;
+  return pane !== undefined && chatPanes.includes(pane) && !namedForOthers.includes(pane) ? pane : undefined;
+}
+
+/** Whether the copy may hold the pane with no sure proof: listed, not named for another terminal and claimed by no other copy. */
+function isFree(input: OwnPaneInput, pane: string | undefined): boolean {
+  if (pane === undefined || !input.chatPanes.includes(pane) || input.namedForOthers.includes(pane)) return false;
   const holder = input.claims[pane];
-  return holder !== undefined && holder !== input.token;
-}
-
-/** Whether the proof makes the focused chat pane this copy's: a sure one always; a likely one only for a copy holding none, on a pane no other copy claims. */
-function provedOwn(input: OwnPaneInput, own: string | undefined, focusedPane: string): boolean {
-  if (input.proof === "sure") return true;
-  return input.proof === "likely" && own === undefined && !claimedByOther(input, focusedPane);
+  return holder === undefined || holder === input.token;
 }
 
 /**
@@ -145,16 +168,19 @@ function moved(model: OwnPaneModel, next: OwnPaneModel): OwnPaneModel {
 
 /**
  * The keyboard at a look: asked for when the focus arrived at a pane the claims read give the copy; at one they do not
- * give yet, the ask waits, as long as the focus stays there, for the claims or for the claim's answer.
+ * give yet, the ask waits, as long as the focus stays there, for the claims or for the claim's answer. Coming to hold the
+ * pane named for the copy while it has the focus counts as an arrival there, however long the focus has been on it, except
+ * on a sure proof, whose "focus" command asked for the keyboard already.
  */
 function keyboardAt(
   model: OwnPaneModel,
-  own: string | undefined,
-  { token, claims, focused, before }: PaneLook,
+  { own, proof }: { readonly own: string | undefined; readonly proof: PaneProof },
+  { token, claims, named, focused, before }: PaneLook,
 ): { readonly asks: readonly OwnPaneAsk[]; readonly arrived: string | undefined } {
   const nothing = { asks: [], arrived: undefined };
   if (own === undefined || own !== focused) return nothing;
-  if (!focusArrived(own, before, focused) && model.arrived !== own) return nothing;
+  const cameToNamed = own === named && model.own !== own && proof !== "sure";
+  if (!cameToNamed && !focusArrived(own, before, focused) && model.arrived !== own) return nothing;
   return claims[own] === token
     ? { asks: [{ type: "pane.needsKeyboard" }], arrived: undefined }
     : { asks: [], arrived: own };
@@ -175,10 +201,11 @@ function claimAt(
 /** A look: the click or first draw since the look before is counted, then the pane held, the keyboard and the claim are decided. */
 function looked(model: OwnPaneModel, look: PaneLook): OwnPaneStep {
   const held = look.likelyAt === undefined ? model : proved(model, "likely", look.likelyAt);
-  const { token, claims, chatPanes, focused } = look;
+  const { token, claims, chatPanes, named, namedForOthers, focused } = look;
   const proof = counted(held.proof, look);
-  const own = ownPaneAfter({ own: held.own, token, claims, chatPanes, focusedPane: focused, proof });
-  const { asks, arrived } = keyboardAt(held, own, look);
+  const read = { token, claims, chatPanes, named, namedForOthers, focusedPane: focused, proof };
+  const own = ownPaneAfter({ own: held.own, ...read });
+  const { asks, arrived } = keyboardAt(held, { own, proof }, look);
   const next = { own, proof: proofLeft(held.proof, own, look), arrived };
   return [moved(model, next), [...asks, ...claimAt(own, proof, look)]];
 }

@@ -4,6 +4,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mountOnScriptedHost } from "@herdr-ade/view-program/testing";
+import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import type { Program } from "@herdr-ade/view-program";
 import { focusSource, paneAdapters, paneReading, type PaneHost } from "#adapters/own-pane.ts";
 import type { Msg } from "#ui/conversation/model.ts";
@@ -155,6 +156,8 @@ function copies(held: Record<string, string>) {
             likelyAt: undefined,
             chatPanes: ["p1", "p2"],
             claims: claimsOf(store.state.value),
+            named: undefined,
+            namedForOthers: [],
             now: 1000,
             ...given,
           },
@@ -236,20 +239,53 @@ describe("what a look reads", () => {
   const watch = { look: (focused: string | undefined) => ({ focused, before: "p2", likelyAt: 900 }) };
 
   it("is the focused pane, the chat view's panes, the claims and the time, with what the watch keeps", () => {
-    assert.deepEqual(paneReading(host(), "me", watch)(), {
+    assert.deepEqual(paneReading(host(), "me", watch, "t1")(), {
       token: "me",
       focused: "p1",
       before: "p2",
       likelyAt: 900,
       chatPanes: ["p1", "p2"],
       claims: { p2: "other" },
+      named: undefined,
+      namedForOthers: [],
       now: 1000,
     });
   });
 
+  /** A host whose shared values hold the chat toggle's pairs, and no claim. */
+  const sharing = (pairs: unknown): PaneHost =>
+    host({ shared: (key) => (key === CHAT_PANES_SHARED ? pairs : undefined) });
+  const pairs = [
+    ["p1", "t1"],
+    ["p2", "t2"],
+    ["p9", "t1"],
+  ];
+
+  for (const { terminal, named, namedForOthers } of [
+    { terminal: "t1", named: "p1", namedForOthers: ["p2"] },
+    { terminal: undefined, named: undefined, namedForOthers: ["p1", "p2"] },
+  ]) {
+    const copy = terminal === undefined ? "a copy with no terminal" : "a copy of a terminal";
+    it(`is the pane the shared pairs name for ${copy}, and the ones they name for others`, () => {
+      const read = paneReading(sharing(pairs), "me", watch, terminal)();
+      assert.deepEqual([read.named, read.namedForOthers], [named, namedForOthers]);
+    });
+  }
+
+  for (const [value, shared] of [
+    ["missing", undefined],
+    ["no list", { p1: "t1" }],
+    ["a list of malformed entries", [["p1"], ["p1", 7], "p1", null, ["p1", "t1", "p2"]]],
+  ] as const) {
+    it(`names no pane while the shared pairs are ${value}`, () => {
+      const read = paneReading(sharing(shared), "me", watch, "t1")();
+      assert.deepEqual([read.named, read.namedForOthers], [undefined, []]);
+    });
+  }
+
   it("has no focused pane while the app has none, or none in a pane", () => {
     for (const focused of [() => null, () => ({ pane: null })])
-      assert.equal(paneReading(host({ focused }), "me", watch)().focused, undefined);
+      assert.equal(paneReading(host({ focused }), "me", watch, undefined)().focused, undefined);
   });
 });
 

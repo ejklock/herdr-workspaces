@@ -161,6 +161,8 @@ const otherPaneFocused: PaneLook = {
   likelyAt: undefined,
   chatPanes: ["p1", "p2"],
   claims: {},
+  named: undefined,
+  namedForOthers: [],
   now: 1_800_000_000_000,
 };
 

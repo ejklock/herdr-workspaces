@@ -1821,7 +1821,13 @@ export default class ChatView extends View {
         pinnedLook: (callId) => screen.pinnedLook(callId),
         framePictures: (state, shown) => screen.framePictures(state, shown),
         scroll: { look: () => screen.scrollLook() },
-        pane: paneReading({ focused, panes, shared: sharedValue, now: clock.now }, uniqueName(), focusWatch),
+        pane: paneReading(
+          { focused, panes, shared: sharedValue, now: clock.now },
+          uniqueName(),
+          focusWatch,
+          // A pane opened for one sub-agent is named by no pair: the toggle's are the panes it opened over a terminal.
+          pinnedBy(given) === undefined ? terminalNamedBy(given) : undefined,
+        ),
         focusCommands: focusSource(nextCommand, clock.now),
         pending: (state) => screen.pendingOf(state),
         images: images.source,

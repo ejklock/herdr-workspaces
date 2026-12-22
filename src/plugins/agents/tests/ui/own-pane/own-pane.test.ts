@@ -11,6 +11,8 @@ const base = {
   token: "me",
   claims: {},
   chatPanes: ["p1", "p2"],
+  named: undefined,
+  namedForOthers: [],
   focusedPane: "p1",
   proof: "none",
 } as const;

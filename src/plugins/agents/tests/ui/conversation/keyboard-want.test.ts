@@ -64,6 +64,8 @@ const arrival = (claims: PaneLook["claims"]): Msg => ({
     likelyAt: undefined,
     chatPanes: ["p1"],
     claims,
+    named: undefined,
+    namedForOthers: [],
     now: NOW,
   },
 });

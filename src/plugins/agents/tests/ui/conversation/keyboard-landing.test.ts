@@ -100,6 +100,8 @@ const lookAt = (now: number): Msg => ({
     likelyAt: undefined,
     chatPanes: [],
     claims: {},
+    named: undefined,
+    namedForOthers: [],
     now,
   } satisfies PaneLook,
 });

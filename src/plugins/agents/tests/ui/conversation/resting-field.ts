@@ -72,6 +72,8 @@ const restingPane = (): PaneLook => ({
   likelyAt: undefined,
   chatPanes: [],
   claims: {},
+  named: undefined,
+  namedForOthers: [],
   now: 0,
 });
 

@@ -2,6 +2,7 @@
 // own reading, watch and adapters over a focus, a list of panes and a shared value that are fakes.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import { mountOnScriptedHost } from "@herdr-ade/view-program/testing";
 import type { Adapters, Program, SourceSub } from "@herdr-ade/view-program";
 import { paneAdapters, paneReading } from "#adapters/own-pane.ts";
@@ -19,8 +20,8 @@ const nothingShown: Seen = { shown: undefined, open: [], recheck: undefined };
 const idle = (key: string): SourceSub<Msg> => ({ key, kind: "source", start: () => () => undefined });
 
 /** The mounted program over one chat pane that has the focus, with what each look did to the model. */
-function mounted() {
-  const claims = new Map<string, unknown>();
+function mounted(pairs?: readonly (readonly [string, string])[]) {
+  const claims = new Map<string, unknown>([[CHAT_PANES_SHARED, pairs]]);
   const writes: unknown[] = [];
   /** The root model after the last message. */
   let last: Model | undefined;
@@ -35,6 +36,7 @@ function mounted() {
     },
     "me",
     watch,
+    "t1",
   );
   const handles = { screen: { draw: () => "drawn" } } as unknown as ScreenHandles;
   const program = conversationProgram(
@@ -101,5 +103,19 @@ describe("a look at the focus and the panes", () => {
     assert.equal(host.renders, drawn);
     assert.deepEqual(writes, [{ p1: "me" }]);
     assert.deepEqual(asks(), { asks: 2, due: 2, picked: false, endsAtAnotherPane: false });
+  });
+
+  it("that reads the pane named for the copy writes the claim once, and every idle one after it keeps the model", async () => {
+    const { host, kept, writes, passed } = mounted([["p1", "t1"]]);
+    await passed(0);
+    await passed(SCROLL_POLL_MS);
+    assert.deepEqual(kept, [false], "no look reached the program, or the one that read the named pane changed nothing");
+    assert.deepEqual(writes, [{ p1: "me" }]);
+
+    const drawn = host.renders;
+    await passed(5 * SCROLL_POLL_MS);
+    assert.deepEqual(kept.slice(1), [true, true, true, true, true]);
+    assert.equal(host.renders, drawn);
+    assert.deepEqual(writes, [{ p1: "me" }]);
   });
 });

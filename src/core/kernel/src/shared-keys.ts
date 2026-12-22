@@ -1,4 +1,4 @@
-/** The shared key that lists the chat panes the chat toggle opened as [chat pane, terminal] pairs; the workspaces sidebar reads it. */
+/** The shared key that lists the chat panes the chat toggle opened as [chat pane, terminal] pairs; the workspaces sidebar and the chat view read it. */
 export const CHAT_PANES_SHARED = "chat.panes";
 
 /** A chat pane and the terminal it stands in for. */
