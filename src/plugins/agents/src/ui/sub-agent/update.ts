@@ -16,7 +16,11 @@ const pinnedTo = (model: SubAgentModel, callId: string | undefined): SubAgentSte
     ? unmoved(model)
     : [{ ...model, shown: callId, pinned: callId }, []];
 
-/** Another conversation to show: none of its turns is drawn yet. The screen moves the keyboard itself, at the press. */
+/**
+ * Another conversation to show: none of its turns is drawn yet. It is chosen by a press, at which the screen moves the
+ * keyboard itself, or by the root program for a conversation that no longer names the one shown, which asks for the
+ * keyboard in a step of its own.
+ */
 function chosen(model: SubAgentModel, callId: string | undefined): SubAgentStep {
   if (model.pinned !== undefined || callId === model.shown) return unmoved(model);
   return [{ ...model, shown: callId, turnsDrawn: undefined }, [{ type: "subAgent.open", callId }]];

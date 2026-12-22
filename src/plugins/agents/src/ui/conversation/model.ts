@@ -120,10 +120,11 @@ export type Model = {
 };
 
 /**
- * The asks for the keyboard that no press makes itself: the opening's, a click's, the pane's part's and the request
- * card's. Each is numbered, and a later one replaces one not applied yet. A press that asks for the card's own-words
- * field, which is not what the card gives the keyboard to, ends the one waiting. One the pane's part made, in place of
- * none or of another such one, also ends once another pane has the focus.
+ * The asks for the keyboard that no press makes itself: the opening's, a click's, the pane's part's, the request card's
+ * and that of a sub-agent's view that had the keyboard when a conversation that does not name the sub-agent took it
+ * away. Each is numbered, and a later one replaces one not applied yet. A press that asks for the card's own-words
+ * field, which is not what the card gives the keyboard to, ends the one waiting. One the pane's part or the view left
+ * made, in place of none or of another such one, also ends once another pane has the focus.
  */
 export type KeyboardAsks = {
   /** How many were made, which numbers the next one. */
@@ -138,20 +139,28 @@ export type KeyboardAsks = {
 
 /**
  * What reaches the asks for the keyboard: a click anywhere in the chat, a frame that is to give the keyboard for the ask
- * of a number that waited, which drew what holds it or, for a click's, a conversation, and that the ask of a number was
- * applied.
+ * of a number that waited, which drew what holds it or, for a click's, a conversation, that the ask of a number was
+ * applied, and that the sub-agent's view that was left had the keyboard.
  */
 export type KeyboardMsg =
   | { readonly type: "asked" }
+  | { readonly type: "viewHeld" }
   | { readonly type: "drawn"; readonly seq: number }
   | { readonly type: "applied"; readonly seq: number };
 
-/**
- * Gives the keyboard for the ask of a number to what holds it in the frame drawn last. It runs with the commands asked
- * before it, and gives nothing once a press moved the keyboard to the card's own-words field after that frame, or a later
- * frame was drawn with no ask waiting.
- */
-export type KeyboardCommand = { readonly type: "keyboard.give"; readonly seq: number };
+/** What the asks for the keyboard need of the host. */
+export type KeyboardCommand =
+  /**
+   * Gives the keyboard for the ask of a number to what holds it in the frame drawn last. It runs with the commands asked
+   * before it, and gives nothing once a press moved the keyboard to the card's own-words field after that frame, or a
+   * later frame was drawn with no ask waiting.
+   */
+  | { readonly type: "keyboard.give"; readonly seq: number }
+  /**
+   * Reads whether the sub-agent's view that was just left had the keyboard, which only the host knows: the person may be
+   * typing in another pane.
+   */
+  | { readonly type: "keyboard.viewLeft" };
 
 /** What happened to the chat's place in the app, or was read of the app once as the pane opened. */
 export type AppMsg =
@@ -216,8 +225,8 @@ export type ObserveCommand = {
  * What the program asks of the host: the session's look, a method of the shared composer, something done to the composer's
  * field, a read or a pick of the completion menu, a recall or a caret of the sent messages' arrows, the showing of a
  * sub-agent's conversation by the list, what the request card asks of the screen, what the sub-agent's part asks, what
- * the pictures' part asks, what the scroll's part asks, what the pane's part asks, the giving of the keyboard or what the
- * program asks of the app.
+ * the pictures' part asks, what the scroll's part asks, what the pane's part asks, what the asks for the keyboard need or
+ * what the program asks of the app.
  */
 export type Command =
   | ObserveCommand

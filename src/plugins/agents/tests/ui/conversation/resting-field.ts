@@ -98,7 +98,7 @@ export const restingAgent = {
 /** An app's answer that never comes, so the commands the program asks as it starts change nothing of the model. */
 const unanswered = <T>(): Promise<T> => new Promise<T>(() => undefined);
 
-/** The adapters of the field's commands, of the menu's, of the sent messages', of the request card's, of the sub-agent's, of the pictures', of the scroll's, of the pane's, of the keyboard's giving and of the app's, over a field, a store, a screen, a desk, a session and a computer that nothing calls, and an app that never answers. */
+/** The adapters of the field's commands, of the menu's, of the sent messages', of the request card's, of the sub-agent's, of the pictures', of the scroll's, of the pane's, of the keyboard's and of the app's, over a field, a store, a screen, a desk, a session and a computer that nothing calls, and an app that never answers. */
 export const restingFieldAdapters = (): Adapters<
   | FieldCommand
   | MenuCommand
@@ -129,6 +129,7 @@ export const restingFieldAdapters = (): Adapters<
     report: () => undefined,
   }),
   "keyboard.give": () => undefined,
+  "keyboard.viewLeft": () => undefined,
   ...paneAdapters({
     shared: () => undefined,
     setShared: () => undefined,

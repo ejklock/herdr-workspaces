@@ -1,7 +1,7 @@
 // A host context with real timers for what runs the chat view outside the scripted host, which has no key bindings or
 // sleep, and whose focus handles move the bench's keyboard (`bench-events.ts`). A draw is never asked for by it: the caller draws by itself, and `notifies` counts the asks.
 
-import { takeKeyboard } from "./bench-events.ts";
+import { keyboard, takeKeyboard } from "./bench-events.ts";
 
 type Handle = { cancel(): void; is_done(): boolean };
 type Tick = (cx: unknown) => void;
@@ -14,7 +14,7 @@ export type BenchContext = {
   timer: { after(ms: number, handler: Tick): Handle; every(ms: number, handler: Tick): Handle };
   spawn(body: (cx: unknown) => unknown): Handle;
   sleep(ms: number): Promise<void>;
-  focus_handle(): { release(): boolean; focus(): void };
+  focus_handle(): { release(): boolean; focus(): void; is_focused(): boolean };
   /** Every focus handle the context made, in order, with how many times each was released. */
   readonly focusHandles: { releases: number }[];
   bind_keys(): void;
@@ -61,6 +61,7 @@ export function makeContext(): BenchContext & { cancelAll(): void } {
           return true;
         },
         focus: () => takeKeyboard(handle),
+        is_focused: () => keyboard.holder === handle,
       };
       cx.focusHandles.push(handle);
       return handle;

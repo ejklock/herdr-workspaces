@@ -1,25 +1,35 @@
-// The adapter of the keyboard's command, over a focus that is a fake and the watch the chat view holds: an ask is given
+// The adapters of the keyboard's commands, over a focus that is a fake and the watch the chat view holds: an ask is given
 // once, a press that moved the keyboard since it was sent overtakes it, and a focus that throws leaves it to be given.
+// The sub-agent's view that was left says whether it had the keyboard, and moves nothing.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { keyboardAdapters } from "#adapters/keyboard.ts";
 import { KeyboardWatch } from "#chat-view/scroll.ts";
 
-/** The adapter over a focus that counts and can be broken, with the lines written to the log. */
+/** The adapters over a focus that counts and can be broken, with the lines written to the log. */
 function mounted() {
   const lines: string[] = [];
-  const focus: { given: number; broken: string | undefined } = { given: 0, broken: undefined };
+  const focus: { given: number; broken: string | undefined; onView: boolean } = {
+    given: 0,
+    broken: undefined,
+    onView: false,
+  };
   const watch = new KeyboardWatch();
   const adapters = keyboardAdapters({
     focusHolder: () => {
       if (focus.broken !== undefined) throw new Error(focus.broken);
       focus.given += 1;
     },
+    viewHasKeyboard: () => {
+      if (focus.broken !== undefined) throw new Error(focus.broken);
+      return focus.onView;
+    },
     watch,
     report: (line) => void lines.push(line),
   });
   const give = (seq: number) => adapters["keyboard.give"]({ type: "keyboard.give", seq });
-  return { give, watch, focus, lines };
+  const viewLeft = () => adapters["keyboard.viewLeft"]({ type: "keyboard.viewLeft" });
+  return { give, viewLeft, watch, focus, lines };
 }
 
 const applied = (seq: number) => ({ type: "keyboard", msg: { type: "applied", seq } });
@@ -96,6 +106,37 @@ describe("the ask for the keyboard that a draw sent", () => {
     assert.deepEqual(lines, [
       'The command "keyboard.give" failed: Error: released',
       'The command "keyboard.give" failed: Error: gone',
+    ]);
+  });
+});
+
+describe("the sub-agent's view that was left", () => {
+  it("says it had the keyboard, and moves nothing", () => {
+    const { viewLeft, focus, lines } = mounted();
+    focus.onView = true;
+    assert.deepEqual(viewLeft(), { type: "keyboard", msg: { type: "viewHeld" } });
+    assert.equal(focus.given, 0);
+    assert.deepEqual(lines, []);
+  });
+
+  it("answers nothing when the keyboard is elsewhere", () => {
+    const { viewLeft, focus, lines } = mounted();
+    assert.equal(viewLeft(), undefined);
+    assert.equal(focus.given, 0);
+    assert.deepEqual(lines, []);
+  });
+
+  it("answers nothing when the read throws, and writes a reason once until it changes", () => {
+    const { viewLeft, focus, lines } = mounted();
+    focus.onView = true;
+    focus.broken = "released";
+    assert.equal(viewLeft(), undefined);
+    assert.equal(viewLeft(), undefined);
+    focus.broken = "gone";
+    assert.equal(viewLeft(), undefined);
+    assert.deepEqual(lines, [
+      'The command "keyboard.viewLeft" failed: Error: released',
+      'The command "keyboard.viewLeft" failed: Error: gone',
     ]);
   });
 });

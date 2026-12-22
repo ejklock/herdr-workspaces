@@ -7,13 +7,11 @@
 // the pictures of a frame are about to show, and what the drawing shows of the app, which is also read as the pane opens.
 // The agent programs Herdr knows and the local machines are asked for as the pane opens. The screen lent to the program
 // draws the state the session last reported.
-import { subAgentsOf } from "@herdr-ade/agent-port";
 import { reading, type Program, type SourceSub, type Sub, type TickSub } from "@herdr-ade/view-program";
 import type { ImageSource } from "#chat-view/images.ts";
 import type { PendingMessage } from "#chat-view/pending.ts";
 import type { SessionState } from "#chat-view/session.ts";
 import type { FieldSeen, MenuSeen } from "#ui/composer/model.ts";
-import { keyboardHolder } from "#ui/conversation/keyboard.ts";
 import { initialModel, type AppSeen, type Command, type Model, type Msg, type Seen } from "#ui/conversation/model.ts";
 import { update } from "#ui/conversation/update.ts";
 import { conversationView, type ScreenHandles } from "#ui/conversation/view.ts";
@@ -50,18 +48,6 @@ export const PILL_WATCH_MS = 100;
 
 /** How often a pane opened for a sub-agent looks for it in the main conversation. */
 export const PINNED_WATCH_MS = 100;
-
-/**
- * Whether an ask for the keyboard waits that keeps the field from being made again. An ask for the sub-agent's view in
- * place of the pane keeps it only while the conversation names that sub-agent, whose view then draws no field: one it does
- * not name draws the field, which must not keep an old placeholder for a view that will not come.
- */
-function holdsRemake(model: Model): boolean {
-  if (model.keyboard.due === undefined) return false;
-  if (keyboardHolder(model) !== "pane") return true;
-  const { session, subAgent } = model;
-  return session.kind === "conversation" && subAgentsOf(session.turns).some((agent) => agent.callId === subAgent.shown);
-}
 
 /**
  * What the host lends the program: a way to look at what the chat sees, at what its field holds, at what the drawing shows
@@ -234,7 +220,7 @@ export function conversationProgram(
       // Read with whether an ask holds the field's remake, so that the field is looked at again once it was applied.
       reading(
         "fieldSeen",
-        () => ({ seen: host.fieldSeen(), keyboardDue: holdsRemake(model) }),
+        () => ({ seen: host.fieldSeen(), keyboardDue: model.keyboard.due !== undefined }),
         (read): Msg => ({ type: "composer", msg: { type: "fieldSeen", ...read } }),
       ),
       ...subAgentSubs(model),
