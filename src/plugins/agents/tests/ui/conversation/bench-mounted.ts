@@ -13,6 +13,7 @@ const STANDINS: Record<string, string> = {
 };
 const REGISTRY = new URL("./bench-registry.ts", import.meta.url).href;
 const SESSION_LINK = new URL("./bench-session-link.ts", import.meta.url).href;
+const LOOKS = new URL("./bench-looks.ts", import.meta.url).href;
 
 registerHooks({
   resolve: (specifier, context, nextResolve) => {
@@ -20,6 +21,7 @@ registerHooks({
     if (standin !== undefined) return { url: standin, shortCircuit: true };
     const resolved = nextResolve(specifier, context);
     if (resolved.url.endsWith("/src/adapters/registry.ts")) return { url: REGISTRY, shortCircuit: true };
+    if (resolved.url.endsWith("/src/chat-view/looks.ts")) return { url: LOOKS, shortCircuit: true };
     return resolved.url.endsWith("/src/adapters/session.ts") ? { url: SESSION_LINK, shortCircuit: true } : resolved;
   },
 });
@@ -59,6 +61,7 @@ export const {
 } = await import("./bench-herdr.ts");
 export { keyboard };
 export const { links } = await import("./bench-session-link.ts");
+export const { looks } = await import("./bench-looks.ts");
 export const { fields, starting, holderOf } = await import("./bench-base.ts");
 export const { transcript, arriving, earlier, subAgentTranscript, prompt, requests } =
   await import("./bench-registry.ts");
@@ -72,6 +75,7 @@ export function resetBench(): void {
   events.length = 0;
   resetKeyboard();
   links.length = 0;
+  looks.length = 0;
   files.clear();
   notices.length = 0;
   hcCalls.length = 0;

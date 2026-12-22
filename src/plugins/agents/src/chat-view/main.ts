@@ -348,17 +348,35 @@ function observedTerminals(): Observed {
   return lists.terminals.map((row) => [row.address, statusOfTerminal(row.address, lists)] as const);
 }
 
-/** What a screen is built from besides the context and the props: the hidden copy's none, or the session and what runs it. */
-type ScreenParts =
-  | { readonly host: true }
-  | {
-      readonly host: false;
-      readonly session: ChatSession;
-      readonly clock: Clock;
-      readonly field: ComposerFieldHandle;
-      /** Whether the window runs on macOS. */
-      readonly macOS: boolean;
-    };
+/**
+ * Starts a copy's own look at the agents for the messages queued behind a turn, on the shared composer and the shared waits.
+ *
+ * @param {AsyncContext} cx - The view's context, whose timer the look runs on.
+ * @returns {LookTask} The look's timer, for the view to cancel when it closes.
+ */
+function lookAtQueue(cx: AsyncContext): LookTask {
+  return startLooking({
+    every: (milliseconds, tick) => cx.timer.every(milliseconds, () => tick()),
+    terminals: observedTerminals,
+    shared: sharedComposer(),
+    later,
+    report: (error) =>
+      void notify({
+        title: "The chat view could not look at the agents",
+        body: error instanceof Error ? error.message : String(error),
+        level: "error",
+      }),
+  });
+}
+
+/** What a screen is built from besides the context and the props: the session and what runs it. */
+type ScreenParts = {
+  readonly session: ChatSession;
+  readonly clock: Clock;
+  readonly field: ComposerFieldHandle;
+  /** Whether the window runs on macOS. */
+  readonly macOS: boolean;
+};
 
 /**
  * Everything the chat draws and does besides the root program's own state: the fields, the timers and the drawing of one
@@ -388,7 +406,7 @@ class ChatScreen {
   private drawnScroll: ScrollModel = initialScroll;
   /** Sends a message of the scroll's part to the root program; lent at each draw. */
   private sendScroll: ((msg: ScrollMsg) => void) | undefined;
-  /** The composer's text field, which the root program fills, remakes and gives the keyboard through commands; undefined for the hidden copy. */
+  /** The composer's text field, which the root program fills, remakes and gives the keyboard through commands. */
   private fieldHandle: ComposerFieldHandle | undefined;
   /** How the key held with Enter is written: `⌘` on macOS, `Ctrl+` elsewhere, as the window's platform says. */
   private modifier = CTRL;
@@ -398,9 +416,7 @@ class ChatScreen {
   private composer: Composer | undefined;
   /** Sends a message of the input card to the root program, which runs it as a command of the composer; lent at each draw. */
   private sendComposer: ((msg: ComposerMsg) => void) | undefined;
-  /** This copy's own look at the agents for the messages queued behind a turn; its timer ends with the copy. */
-  private looking: LookTask | undefined;
-  /** The time the completion menu's lists are told fresh by; undefined for the hidden copy. */
+  /** The time the completion menu's lists are told fresh by. */
   private clock: Clock | undefined;
   /** The focus handle of the field's wrapper, which carries the menu's key context. */
   private menuFocus: FocusHandle | undefined;
@@ -417,9 +433,6 @@ class ChatScreen {
   private asyncContext: AsyncContext | undefined;
   /** The sub-agent this pane was opened for, as its props name it; undefined for a pane opened for none. */
   private pinnedFor: string | undefined;
-
-  /** Whether this copy is the hidden one in the layout, which only looks at the queue and draws nothing. */
-  private host = false;
 
   /** The sub-agent's part of the program's model as the last draw showed it, or as a choice since has made it: the one shown and the one this pane was opened for. */
   private drawnSubAgent: SubAgentModel = initialSubAgent;
@@ -458,22 +471,16 @@ class ChatScreen {
   /**
    * @param {AsyncContext} cx - The view's context.
    * @param {Record<string, unknown>} given - The props Herdr gave the copy (a pane split off with a mod hands them to `props()`, not to `init`).
-   * @param {ScreenParts} parts - The session and what runs it; none for the hidden copy, which only looks at the queue.
+   * @param {ScreenParts} parts - The session and what runs it.
    */
   constructor(cx: AsyncContext, given: Record<string, unknown>, parts: ScreenParts) {
     this.asyncContext = cx;
-    this.host = parts.host;
-    if (parts.host) {
-      this.lookAtQueue(cx);
-      return;
-    }
     this.terminal = terminalNamedBy(given);
     this.pinnedFor = pinnedBy(given);
     this.subScroll = ScrollHandle.new();
     this.scroll = ScrollHandle.new();
     this.fieldHandle = parts.field;
     this.composer = sharedComposer().composer;
-    this.lookAtQueue(cx);
     const { clock } = parts;
     this.session = parts.session;
     this.clock = clock;
@@ -530,17 +537,16 @@ class ChatScreen {
    * @param {PaneProof} proof - Sure after a "focus" command; likely after a click in the chat or its first draw.
    */
   private proveFocus(proof: PaneProof): void {
-    if (this.host || (proof === "likely" && this.proof === "sure" && Date.now() < this.proofUntil)) return;
+    if (proof === "likely" && this.proof === "sure" && Date.now() < this.proofUntil) return;
     this.proof = proof;
     this.proofUntil = Date.now() + PROOF_MS;
   }
 
   /**
    * Learns which pane is this copy's (own-pane.ts) and gives the field the keyboard when the focus arrives there, however
-   * it moved: pane.focus, pane.go or a click. The hidden copy in the layout holds no pane and never takes the keyboard.
+   * it moved: pane.focus, pane.go or a click.
    */
   private watchFocus(): void {
-    if (this.host) return;
     const focusedPane = focused()?.pane;
     const chatPanes = panes()
       .filter((row) => row.mod === "chat-view")
@@ -575,25 +581,8 @@ class ChatScreen {
     });
   }
 
-  /** Starts this copy's own look at the agents for the messages queued behind a turn, on the shared composer and the shared waits. */
-  private lookAtQueue(cx: AsyncContext): void {
-    this.looking = startLooking({
-      every: (milliseconds, tick) => cx.timer.every(milliseconds, () => tick()),
-      terminals: observedTerminals,
-      shared: sharedComposer(),
-      later,
-      report: (error) =>
-        void notify({
-          title: "The chat view could not look at the agents",
-          body: error instanceof Error ? error.message : String(error),
-          level: "error",
-        }),
-    });
-  }
-
-  /** Releases what the screen holds: the timers of the hidden copy, the session and the host handles. */
+  /** Releases what the screen holds: the session, the clocks and the host handles. */
   close(): void {
-    this.looking?.cancel();
     this.session?.hide();
     this.scroll?.release();
     this.subScroll?.release();
@@ -603,7 +592,7 @@ class ChatScreen {
     this.clocks.clear();
   }
 
-  /** The kit's state of the input card's text field in use now, which the card draws and the menu and the history read; undefined for the hidden copy. */
+  /** The kit's state of the input card's text field in use now, which the card draws and the menu and the history read. */
   private get field(): TextareaState | undefined {
     return this.fieldHandle?.state();
   }
@@ -1342,7 +1331,7 @@ class ChatScreen {
   /**
    * What an arrow or a key of the list reads of the field and of the conversation at the press.
    *
-   * @returns {HistoryReading | undefined} The reading; undefined for the copy that draws no field.
+   * @returns {HistoryReading | undefined} The reading; undefined when there is no field to read.
    */
   private historyReading(): HistoryReading | undefined {
     const { field } = this;
@@ -1835,15 +1824,20 @@ class ChatScreen {
   }
 }
 
-/** The chat pane's view: the root program mounted over a screen, or for the hidden copy the screen alone, which draws nothing. */
+/**
+ * The chat pane's view: each copy's look at the agents' queues and, in a chat pane, the root program mounted over a
+ * screen. The hidden copy of the layout only looks: it draws nothing, holds no pane and never takes the keyboard.
+ */
 export default class ChatView extends View {
+  /** This copy's own look at the agents for the messages queued behind a turn; its timer ends with the copy. */
+  private queueLook: LookTask | undefined;
   private screen: ChatScreen | undefined;
   private mounted: ProgramCopy | undefined;
 
   override init(_props: unknown, cx: AsyncContext): void {
     const given: Record<string, unknown> = props() ?? {};
     if (isHostCopy(given)) {
-      this.screen = new ChatScreen(cx, given, { host: true });
+      this.queueLook = lookAtQueue(cx);
       return;
     }
     const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
@@ -1852,7 +1846,7 @@ export default class ChatView extends View {
     const images = linkImages({ runners, exec, writeTextFile, appHome, token: uniqueName, sleep: clock.sleep });
     const field = makeComposerField(fieldPlaceholder({ switchable: false, mode: "steer" }, "", ""), FIELD_MAX_ROWS);
     const macOS = window()?.platform === "macos";
-    const screen = new ChatScreen(cx, given, { host: false, session: link.session, clock, field, macOS });
+    const screen = new ChatScreen(cx, given, { session: link.session, clock, field, macOS });
     const store = sharedComposer();
     const program = conversationProgram(
       {
@@ -1882,6 +1876,9 @@ export default class ChatView extends View {
     );
     const log = new LogWriter({ appHome, readTextFile: (path) => readTextFile(path), writeTextFile }, "agents.log");
     this.screen = screen;
+    // Armed after what can throw above, so a failed start leaves no timer, and before the program starts, so a queued
+    // message can go out before the first draw.
+    this.queueLook = lookAtQueue(cx);
     this.mounted = startProgram(
       program,
       {
@@ -1957,9 +1954,14 @@ export default class ChatView extends View {
     return this.mounted.render();
   }
 
-  /** The loop stops first, with the sources of the session's and the composer's changes, so a late change reaches no listener of a screen being released. */
+  /**
+   * The loop stops first, with the sources of the session's and the composer's changes, so a late change reaches no
+   * listener of a screen being released. The look at the queues stops next, once the program is closed and before the
+   * screen is released, so a release that throws leaves no timer running.
+   */
   override close(): void {
     this.mounted?.close();
+    this.queueLook?.cancel();
     this.screen?.close();
   }
 }
