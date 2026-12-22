@@ -96,6 +96,10 @@ type RigOptions = {
   holdWrite?: Promise<void>;
   /** Keeps the program that decodes from starting until this resolves. */
   holdDecode?: Promise<void>;
+  /** Keeps the answer to which system this computer runs until this resolves. */
+  holdSystem?: Promise<void>;
+  /** Keeps the answer to whether a picture's file is there until this resolves. */
+  holdTest?: Promise<void>;
 };
 
 /** A promise the test resolves when it chooses. */
@@ -152,6 +156,7 @@ function fakeComputer(
       if (options.rejectDecode === true && command === "sh") return Promise.reject(new Error("the program timed out"));
       return calls.track(async () => {
         if (command === "sh") await options.holdDecode;
+        if (command === "test") await options.holdTest;
         return realExec(command, args);
       });
     },
@@ -213,7 +218,10 @@ describe("the image store", () => {
             served.push(call);
             return calls.track(() => serve(call));
           },
-          system: async () => (options.system === "unknown" ? undefined : (options.system ?? "unix")),
+          system: async () => {
+            await options.holdSystem;
+            return options.system === "unknown" ? undefined : (options.system ?? "unix");
+          },
         }),
       },
       exec,
@@ -637,7 +645,7 @@ describe("the image store", () => {
       assert.equal(bench.changes, 3);
     });
 
-    it("says nothing when a picture is only asked for, since a view asks while it draws", () => {
+    it("says nothing when a picture is only asked for, since only a change of its state is told", () => {
       const bench = rig();
       bench.store.request(bench.refer(pictureText(400)));
       assert.equal(bench.changes, 0);
@@ -657,6 +665,44 @@ describe("the image store", () => {
         bench.served.some((call) => Number(call.args[3]) === second.start),
         false,
       );
+    });
+
+    it("asks the helper for no piece when it closes while the system is asked about", async () => {
+      const system = held();
+      const bench = rig({ holdSystem: system.promise });
+      bench.store.request(bench.refer(pictureText(400)));
+      await nothing();
+      const closed = bench.store.close();
+      system.release();
+      await closed;
+      assert.equal(bench.served.length, 0);
+    });
+
+    it("runs no removal when it closes while the picture's file is looked for, no part being written yet", async () => {
+      const looked = held();
+      const bench = rig({ holdTest: looked.promise });
+      bench.store.request(bench.refer(pictureText(400)));
+      while (!bench.commands.some((call) => call.command === "test")) await nothing();
+      const closed = bench.store.close();
+      looked.release();
+      await closed;
+      assert.deepEqual(
+        bench.commands.map((call) => call.command),
+        ["test"],
+      );
+    });
+
+    it("tries no failed picture again: its state stays and nothing is told", async () => {
+      const bench = rig({ helper: () => Promise.resolve({ kind: "failed", message: "no" } as const) });
+      const reference = bench.refer(pictureText(400));
+      bench.store.request(reference);
+      await bench.settled(reference);
+      await bench.store.close();
+      bench.store.retry(reference);
+      await bench.idle();
+      assert.deepEqual(bench.store.stateOf(reference), { kind: "failed", reason: "no" });
+      assert.equal(bench.changes, 1);
+      assert.equal(bench.served.length, 1);
     });
 
     describe("when it closes while a fetch runs", () => {

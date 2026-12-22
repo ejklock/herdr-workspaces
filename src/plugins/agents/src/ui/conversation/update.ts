@@ -1,10 +1,13 @@
 // The chat view's root program: the session's reports become the model, a change of what the chat sees asks the session
 // to look again, the input card's messages go to the composer's part of the program, the request card's to its own, the
-// looks of the running pill's watch to the pill's and what moves the sub-agent shown to the sub-agent's.
+// looks of the running pill's watch to the pill's, what moves the sub-agent shown to the sub-agent's and what moves the
+// pictures to theirs.
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
 import type { ComposerMsg } from "#ui/composer/model.ts";
 import { updateComposer } from "#ui/composer/update.ts";
 import type { Command, Model, Msg, Seen } from "#ui/conversation/model.ts";
+import type { ImagesMsg } from "#ui/images/model.ts";
+import { updateImages } from "#ui/images/update.ts";
 import type { PillLook } from "#ui/pill/model.ts";
 import { updatePill } from "#ui/pill/update.ts";
 import type { RequestMsg } from "#ui/request/model.ts";
@@ -117,6 +120,18 @@ function subAgentStep(model: Model, msg: SubAgentMsg | undefined): Step {
   return [subAgent === model.subAgent ? model : { ...model, subAgent }, commands];
 }
 
+/** The pictures' part of the program takes the message; none takes nothing. */
+function imagesStep(model: Model, msg: ImagesMsg | undefined): Step {
+  if (msg === undefined) return [model, []];
+  const [images, commands] = updateImages(model.images, msg);
+  return [images === model.images ? model : { ...model, images }, commands];
+}
+
+/** A state the session was read to be in; one that draws the same as the held one changes nothing. */
+function sessionReadStep(model: Model, state: SessionState): Step {
+  return sameSession(model.session, state) ? [model, []] : [{ ...model, session: state }, []];
+}
+
 /**
  * The model after one message and the commands it asks for.
  *
@@ -129,7 +144,7 @@ export function update(model: Model, msg: Msg): Step {
     case "sessionChanged":
       return [{ ...model, session: msg.state }, []];
     case "sessionRead":
-      return sameSession(model.session, msg.state) ? [model, []] : [{ ...model, session: msg.state }, []];
+      return sessionReadStep(model, msg.state);
     case "seen":
       return seenAndMenu(model, msg.seen);
     case "composer":
@@ -140,6 +155,8 @@ export function update(model: Model, msg: Msg): Step {
       return pillStep(model, msg.look);
     case "subAgent":
       return subAgentStep(model, msg.msg);
+    case "images":
+      return imagesStep(model, msg.msg);
     case "commandFailed":
       return [model, []];
   }

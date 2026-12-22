@@ -1,12 +1,23 @@
 // What a render of the mounted chat does outside itself while it runs: every render of a scenario with pictures, one
-// opened larger and a sub-agent's view is watched for a program run (which a helper call is) and for a wait armed, and
-// so for the wait of a fade.
+// opened larger and a sub-agent's view is watched for a program run (which a helper call is), for a wait armed or slept,
+// and so for the wait of a fade, for a host task started and for a message the drawing sends to the program. And whose
+// pictures are asked for at all: a pane opened for a sub-agent, and a conversation left before anything ran.
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import type { FollowLine } from "@herdr-ade/agent-port";
-import { drawn, drawnUntil, listTerminals, resetBench, subAgentTranscript, transcript } from "./bench-mounted.ts";
-import { begin, click, freshTerminal, handlerOf, idOf, opened, quiet, type Chat } from "./card-driver.ts";
+import { SUB_AGENT_MISSING } from "#ui/sub-agent/pinned.ts";
+import {
+  drawn,
+  drawnUntil,
+  layOut,
+  listTerminals,
+  resetBench,
+  start,
+  subAgentTranscript,
+  transcript,
+} from "./bench-mounted.ts";
+import { begin, click, freshTerminal, handlerOf, idOf, opened, quiet, says, type Chat } from "./card-driver.ts";
 import { execs, helper, installHelper } from "./bench-herdr.ts";
 
 afterEach(() => {
@@ -78,15 +89,47 @@ function startPictures(): void {
   );
 }
 
+/** A part of the program as the drawing is lent it: one that takes messages has a `send`. */
+type Part = { send?: (msg: { type: string }) => void };
+
+/** The screen the program draws through, which the chat view holds. */
+type Screen = { draw(session: unknown, parts: Record<string, Part>): unknown };
+
 /**
  * Watches every render of the chat from now on.
  *
  * @param {Chat} chat - The chat, not drawn yet.
- * @returns {string[]} What its renders did while they ran, filled as they run: each program run and each wait armed.
+ * @returns {string[]} What its renders did while they ran, filled as they run: each program run, each wait armed or
+ *   slept, each host task started and each message the drawing sent.
  */
 function watched(chat: Chat): string[] {
   const done: string[] = [];
   let rendering = false;
+  const noted = (what: string): void => {
+    if (rendering) done.push(what);
+  };
+  const { screen } = chat.view as unknown as { screen: Screen };
+  const draw = screen.draw.bind(screen);
+  const watchedPart = (name: string, part: Part): Part => {
+    const { send } = part;
+    if (send === undefined) return part;
+    const sent = (msg: { type: string }): void => {
+      noted(`sent ${name} ${msg.type}`);
+      send(msg);
+    };
+    return { ...part, send: sent };
+  };
+  screen.draw = (session, parts) =>
+    draw(session, Object.fromEntries(Object.entries(parts).map(([name, part]) => [name, watchedPart(name, part)])));
+  const { spawn, sleep } = chat.cx;
+  chat.cx.spawn = (body) => {
+    noted("started a task");
+    return spawn(body);
+  };
+  chat.cx.sleep = (ms) => {
+    noted(`slept ${ms} ms`);
+    return sleep(ms);
+  };
   const render = chat.view.render.bind(chat.view);
   chat.view.render = (cx) => {
     const before = execs.length;
@@ -127,7 +170,7 @@ const askedFor = (): number[] => execs.filter((run) => run.args[0] === "image").
 const cleanings = (): number => execs.filter((run) => run.args.some((arg) => arg.includes("-mmin +10080"))).length;
 
 describe("a render of the chat with pictures", () => {
-  it("runs no program, calls no helper and arms no wait, while the pictures are still fetched and faded in", async () => {
+  it("runs no program, waits for nothing and sends nothing while the pictures are fetched, faded in and opened", async () => {
     startPictures();
     const terminal = freshTerminal();
     listTerminals([terminal], "working");
@@ -155,7 +198,35 @@ describe("a render of the chat with pictures", () => {
     assert.equal(fadedIn(chat, 2), true);
   });
 
-  it("asks nothing of a conversation left again before what its render asked for had run", async () => {
+  /** A chat pane opened for the sub-agent of that call, drawn until `done` holds and then until it is still. */
+  async function pinnedPane(callId: string, done: (chat: Chat) => boolean): Promise<Chat> {
+    startPictures();
+    const terminal = freshTerminal();
+    listTerminals([terminal], "working");
+    const chat: Chat = { ...start({ terminal, subAgent: callId }), terminal, from: 0 };
+    layOut(chat.view, chat.cx);
+    await drawnUntil(chat.view, chat.cx, () => done(chat));
+    await quiet(chat);
+    return chat;
+  }
+
+  it("asks for no picture of the conversation under a pane that says its sub-agent is not there", async () => {
+    await pinnedPane("toolu_gone", (chat) => {
+      const tree = drawn(chat.view, chat.cx);
+      return typeof tree !== "string" && says(tree, SUB_AGENT_MISSING.headline);
+    });
+
+    assert.deepEqual(askedFor(), []);
+    assert.equal(cleanings(), 0);
+  });
+
+  it("asks only for the sub-agent's pictures in a pane opened for it", async () => {
+    await pinnedPane("toolu_agent_1", (chat) => fadedIn(chat, 1));
+
+    assert.deepEqual(askedFor(), [500]);
+  });
+
+  it("asks nothing of a conversation left again before the fetch of its pictures had run", async () => {
     startPictures();
     const terminal = freshTerminal();
     listTerminals([terminal], "working");
@@ -166,7 +237,7 @@ describe("a render of the chat with pictures", () => {
     await quiet(chat);
     const before = execs.length;
 
-    // No wait between the two, so what the main conversation's render asked for has not run when the other is drawn.
+    // No wait between the two, so the commands for the main conversation's pictures have not run when the other is drawn.
     click(chat, "Back to main");
     drawn(chat.view, chat.cx);
     click(chat, "Show reviewer: review the parser");

@@ -312,7 +312,7 @@ describe("the fade of the pictures drawn for the first time", () => {
       assert.deepEqual(shownNow(chat), at(1));
     });
 
-  it("that is still waited for when another conversation shows its picture serves that picture too", async () => {
+  it("that is still waited for when another conversation shows its picture leaves that picture to a wait of its own", async () => {
     const before: Picture = { from: 100, text: WIDE };
     const after: Picture = { from: 200, text: pngText(1600, 800, 3) };
     serveAll(before, after);
@@ -322,14 +322,13 @@ describe("the fade of the pictures drawn for the first time", () => {
     await quiet(chat);
     // The waits of the length a fade takes are held, so the conversation changes while the first picture's fade is waited for.
     const timers: (() => void)[] = [];
-    const real = chat.cx.timer.after;
-    chat.cx.timer.after = (ms, handler) => {
-      if (ms !== ENTER_DELAY_MS) return real(ms, handler);
-      timers.push(() => handler(chat.cx));
-      return { cancel: () => undefined, is_done: () => false };
-    };
+    const real = chat.cx.sleep;
+    chat.cx.sleep = (ms) =>
+      ms === ENTER_DELAY_MS ? new Promise<void>((end) => void timers.push(() => end())) : real(ms);
     answers.release();
     await drawnTill(chat, () => shownNow(chat).length === 1);
+    // The wait is asked by a command, which the program runs once the draw is over.
+    await waitUntil(() => timers.length > 0);
     const waited = timers.length;
 
     anotherSession(chat, linesOf(said("second", after)));
@@ -340,7 +339,10 @@ describe("the fade of the pictures drawn for the first time", () => {
     await quiet(chat);
 
     assert.equal(waited, 1);
-    assert.equal(await asksOver(chat, SETTLE_MS, () => timers.splice(0).forEach((fire) => fire())), 1);
+    assert.equal(timers.length, 2);
+    assert.equal(await asksOver(chat, SETTLE_MS, () => timers[0]?.()), 0);
+    assert.deepEqual(shownNow(chat), [{ file: fileOf(after.text), width: 320, opacity: 0 }]);
+    assert.equal(await asksOver(chat, SETTLE_MS, () => timers[1]?.()), 1);
     assert.deepEqual(shownNow(chat), [{ file: fileOf(after.text), width: 320, opacity: 1 }]);
   });
 });

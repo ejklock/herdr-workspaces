@@ -2,14 +2,17 @@
 // `composer`, the composer's text field's events as the source `field`, what the chat sees and what its field holds are read
 // at each draw, the completion menu follows the field's caret on a tick of its own, the request card watches for an agent
 // that waits on another and the running pill for the agent's status on a third, what the view of a sub-agent is about to
-// draw is read at each draw, a pane opened for one looks for it on a tick of its own, and the screen it was lent draws the
-// state the session last reported.
+// draw is read at each draw, a pane opened for one looks for it on a tick of its own, the pictures a frame is about to
+// show are read at each draw, the store of their source is kept as a source of its own, and the screen it was lent draws
+// the state the session last reported.
 import { reading, type Program, type SourceSub, type Sub, type TickSub } from "@herdr-ade/view-program";
+import type { ImageSource } from "#chat-view/images.ts";
 import type { SessionState } from "#chat-view/session.ts";
 import type { FieldSeen, MenuSeen } from "#ui/composer/model.ts";
 import { initialModel, type Command, type Model, type Msg, type Seen } from "#ui/conversation/model.ts";
 import { update } from "#ui/conversation/update.ts";
 import { conversationView, type ScreenHandles } from "#ui/conversation/view.ts";
+import type { FramedPictures } from "#ui/images/model.ts";
 import type { PillLook } from "#ui/pill/model.ts";
 import type { WaitingAgent } from "#ui/request/model.ts";
 import type { PinnedLook, SubAgentDrawn } from "#ui/sub-agent/model.ts";
@@ -34,8 +37,8 @@ export const PINNED_WATCH_MS = 100;
 
 /**
  * What the host lends the program: a way to look at what the chat sees, at what its field holds, at the agent that waits
- * for the person, at the status the running pill follows and at the sub-agent shown, and the sources of the session's, the
- * composer's and the field's messages.
+ * for the person, at the status the running pill follows, at the sub-agent shown and at the pictures a frame shows, the
+ * sources of the session's, the composer's and the field's messages, and the source of the pictures' store.
  */
 export type ConversationHost = {
   /** Reads the terminal shown, the terminals open and whether the session is due, from Herdr, now. */
@@ -52,13 +55,25 @@ export type ConversationHost = {
   readonly subAgentDrawn: (session: SessionState, callId: string) => SubAgentDrawn | undefined;
   /** Reads whether the main conversation names the sub-agent a pane was opened for, at each tick; undefined until the chat shows one. */
   readonly pinnedLook: (callId: string) => PinnedLook | undefined;
+  /**
+   * Reads the pictures a draw of this state shows, of the sub-agent shown or of the main conversation; undefined for a
+   * state with no conversation and for a pane opened for a sub-agent that draws none of it.
+   */
+  readonly framePictures: (session: SessionState, shown: string | undefined) => FramedPictures | undefined;
+  /** The source that keeps the store of the pictures of one source, told apart by its generation. */
+  readonly images: (shown: ImageSource, generation: number) => SourceSub<Msg>;
   readonly session: SourceSub<Msg>;
   readonly composer: SourceSub<Msg>;
   readonly field: SourceSub<Msg>;
 };
 
-/** The sub-agent the pane was opened for, as the props Herdr gave the view name it; undefined for a pane opened for none. */
-function pinnedBy(props: unknown): string | undefined {
+/**
+ * The sub-agent the pane was opened for, as the props Herdr gave the view name it.
+ *
+ * @param {unknown} props - What the host gave the view.
+ * @returns {string | undefined} The call id of the sub-agent; undefined for a pane opened for none.
+ */
+export function pinnedBy(props: unknown): string | undefined {
   const named = typeof props === "object" && props !== null && "subAgent" in props ? props.subAgent : undefined;
   return typeof named === "string" && named !== "" ? named : undefined;
 }
@@ -113,6 +128,18 @@ export function conversationProgram(
     ...(shown === undefined ? [] : [drawnReading(session, shown)]),
     ...(pinned === undefined ? [] : [watchPinned(pinned)]),
   ];
+  // Numbered too: a fold opened or closed changes which pictures a frame shows without changing the state read.
+  const framedReading = (session: SessionState, shown: string | undefined): Sub<Msg> =>
+    reading(
+      "images.framed",
+      () => ({ draw: (draws += 1), framed: host.framePictures(session, shown) }),
+      ({ framed }): Msg => ({ type: "images", msg: framed && { type: "framed", ...framed } }),
+    );
+  // The store outlives a state with no conversation: it goes only when another source is shown.
+  const imagesSubs = ({ session, subAgent, images }: Model): Sub<Msg>[] => [
+    ...(session.kind === "conversation" ? [framedReading(session, subAgent.shown)] : []),
+    ...(images.source === undefined ? [] : [host.images(images.source, images.generation)]),
+  ];
   return {
     init: (props) => update(initialModel, { type: "subAgent", msg: { type: "pin", callId: pinnedBy(props) } }),
     update,
@@ -127,6 +154,7 @@ export function conversationProgram(
       reading("seen", host.seen, (seen): Msg => ({ type: "seen", seen })),
       reading("fieldSeen", host.fieldSeen, (seen): Msg => ({ type: "composer", msg: { type: "fieldSeen", seen } })),
       ...subAgentSubs(model),
+      ...imagesSubs(model),
     ],
     handles: () => handles,
   };

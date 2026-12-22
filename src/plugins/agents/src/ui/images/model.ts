@@ -35,11 +35,20 @@ export const initialImages: ImagesModel = {
   cleaned: false,
 };
 
-/** What moves the state: the source a draw shows, what a draw asks of a picture, a press, a fetch that ended and the fade. */
+/** The pictures a frame shows, and where they lie. */
+export type FramedPictures = {
+  readonly source: ImageSource;
+  /** Each picture in drawing order, one that the frame shows twice listed twice. */
+  readonly references: readonly ImageReference[];
+};
+
+/** What moves the state: the source a frame shows and its pictures, a press, a fetch that ended and the fade. */
 export type ImagesMsg =
-  /** The source whose conversation is drawn. */
+  /** The source whose conversation is shown. */
   | { readonly type: "shown"; readonly source: ImageSource }
-  /** A picture was drawn, so its text is wanted. */
+  /** A frame shows these pictures of that source. */
+  | ({ readonly type: "framed" } & FramedPictures)
+  /** A frame shows a picture, so its text is wanted. */
   | { readonly type: "requested"; readonly reference: ImageReference }
   /** A fetch of the source of that generation says where its picture is now. */
   | { readonly type: "settled"; readonly generation: number; readonly key: string; readonly state: ImageState }
@@ -49,15 +58,15 @@ export type ImagesMsg =
   | { readonly type: "retry"; readonly reference: ImageReference }
   /** A picture that is ready was drawn. */
   | { readonly type: "drawn"; readonly reference: ImageReference }
-  /** The wait of the fade ended. */
-  | { readonly type: "faded" };
+  /** The wait of the fade of the source of that generation ended. */
+  | { readonly type: "faded"; readonly generation: number };
 
 /** What the host is to do after a message. */
 export type ImagesCommand =
   | { readonly type: "images.fetch"; readonly generation: number; readonly reference: ImageReference }
   | { readonly type: "images.retry"; readonly generation: number; readonly reference: ImageReference }
   /** Waits a moment, then says the fade is due. */
-  | { readonly type: "images.fade" }
+  | { readonly type: "images.fade"; readonly generation: number }
   /** Removes the old pictures of the cache and the pasted pictures a closed app left. */
   | { readonly type: "images.cleanCache" };
 

@@ -52,7 +52,7 @@ const busy = (): ImagesModel =>
     { type: "settled", generation: 1, key: imageKey(FIRST), state: READY },
     { type: "toggled", reference: FIRST },
     { type: "drawn", reference: FIRST },
-    { type: "faded" },
+    { type: "faded", generation: 1 },
     { type: "drawn", reference: SECOND },
   );
 
@@ -126,6 +126,94 @@ describe("a picture that settled", () => {
     const next = after(requested(), { type: "shown", source: sourceOf() }, { type: "requested", reference: FIRST });
     assertUnmoved(next, { type: "settled", generation: 1, key: imageKey(FIRST), state: READY });
   });
+
+  const sized: ImageState = { kind: "ready", path: "cache/chat-images/a.png", size: { width: 4, height: 2 } };
+  const settledAs = (state: ImageState): ImagesMsg => ({
+    type: "settled",
+    generation: 1,
+    key: imageKey(FIRST),
+    state,
+  });
+
+  it("changes nothing when it says what the model already holds, in another object", () => {
+    assertUnmoved(requested(), settledAs({ kind: "loading" }));
+    assertUnmoved(after(requested(), settledAs(READY)), settledAs({ ...READY }));
+    assertUnmoved(after(requested(), settledAs(sized)), settledAs({ ...sized, size: { width: 4, height: 2 } }));
+    assertUnmoved(after(requested(), settledAs(FAILED)), settledAs({ ...FAILED }));
+  });
+
+  it("takes a state that differs from the held one only by its reason, its path or its size", () => {
+    const differing: [ImageState, ImageState][] = [
+      [FAILED, { kind: "failed", reason: "another" }],
+      [READY, { kind: "ready", path: "cache/chat-images/b.png", size: undefined }],
+      [sized, { ...sized, size: { width: 4, height: 3 } }],
+      [sized, { ...sized, size: { width: 5, height: 2 } }],
+      [sized, READY],
+      [READY, sized],
+    ];
+    for (const [held, told] of differing) {
+      const [model] = step(after(requested(), settledAs(held)), settledAs(told));
+      assert.deepEqual(model.states.get(imageKey(FIRST)), told);
+    }
+  });
+});
+
+describe("the pictures a frame shows", () => {
+  const framed = (source: ImageSource, ...references: ImageReference[]): ImagesMsg => ({
+    type: "framed",
+    source,
+    references,
+  });
+
+  it("are each asked for once, in the order shown, one listed twice included", () => {
+    const [model, commands] = step(shown(), framed(SOURCE, FIRST, SECOND, FIRST));
+    assert.deepEqual([...model.states.keys()], [imageKey(FIRST), imageKey(SECOND)]);
+    assert.deepEqual(commands, [
+      { type: "images.fetch", generation: 1, reference: FIRST },
+      { type: "images.fetch", generation: 1, reference: SECOND },
+    ]);
+    assert.deepEqual([...model.appearing], []);
+    assertUnmoved(model, framed(SOURCE, FIRST, SECOND));
+  });
+
+  it("are marked drawn once ready, which asks for one fade", () => {
+    const fetched = after(
+      shown(),
+      framed(SOURCE, FIRST, SECOND),
+      { type: "settled", generation: 1, key: imageKey(FIRST), state: READY },
+      { type: "settled", generation: 1, key: imageKey(SECOND), state: FAILED },
+    );
+    const [model, commands] = step(fetched, framed(SOURCE, FIRST, SECOND));
+    assert.deepEqual([...model.appearing], [imageKey(FIRST)]);
+    assert.deepEqual(commands, [{ type: "images.fade", generation: 1 }]);
+    assertUnmoved(model, framed(SOURCE, FIRST, SECOND));
+  });
+
+  it("of another source start over, and ask for their pictures after the cleaning of the first source", () => {
+    const [first, cleaning] = step(initialImages, framed(SOURCE, FIRST));
+    assert.equal(first.generation, 1);
+    assert.deepEqual(cleaning, [
+      { type: "images.cleanCache" },
+      { type: "images.fetch", generation: 1, reference: FIRST },
+    ]);
+
+    const another = sourceOf();
+    const before = busy();
+    const [model, commands] = step(before, framed(another, FIRST));
+    assert.equal(model.source, another);
+    assert.equal(model.generation, 2);
+    assert.deepEqual([...model.states], [[imageKey(FIRST), { kind: "loading" }]]);
+    assert.deepEqual([...model.open], []);
+    assert.deepEqual([...model.appeared], []);
+    assert.equal(model.fading, false);
+    assert.deepEqual(commands, [{ type: "images.fetch", generation: 2, reference: FIRST }]);
+  });
+
+  it("of a source with no picture still take that source", () => {
+    const [model, commands] = step(shown(), framed(sourceOf()));
+    assert.equal(model.generation, 2);
+    assert.deepEqual(commands, []);
+  });
 });
 
 describe("a picture tried again", () => {
@@ -163,7 +251,7 @@ describe("the fade of a picture drawn for the first time", () => {
     const [model, commands] = step(shown(), { type: "drawn", reference: FIRST });
     assert.deepEqual([...model.appearing], [imageKey(FIRST)]);
     assert.equal(model.fading, true);
-    assert.deepEqual(commands, [{ type: "images.fade" }]);
+    assert.deepEqual(commands, [{ type: "images.fade", generation: 1 }]);
   });
 
   it("serves a second picture drawn before it fires, with no second ask", () => {
@@ -176,7 +264,7 @@ describe("the fade of a picture drawn for the first time", () => {
 
   it("moves every picture waiting to the faded ones when it fires", () => {
     const two = after(shown(), { type: "drawn", reference: FIRST }, { type: "drawn", reference: SECOND });
-    const [model, commands] = step(two, { type: "faded" });
+    const [model, commands] = step(two, { type: "faded", generation: 1 });
     assert.deepEqual([...model.appeared], [imageKey(FIRST), imageKey(SECOND)]);
     assert.deepEqual([...model.appearing], []);
     assert.equal(model.fading, false);
@@ -184,8 +272,18 @@ describe("the fade of a picture drawn for the first time", () => {
   });
 
   it("changes nothing when it fires with none waiting, or when a faded picture is drawn again", () => {
-    assertUnmoved(shown(), { type: "faded" });
-    const faded = after(shown(), { type: "drawn", reference: FIRST }, { type: "faded" });
+    assertUnmoved(shown(), { type: "faded", generation: 1 });
+    const faded = after(shown(), { type: "drawn", reference: FIRST }, { type: "faded", generation: 1 });
     assertUnmoved(faded, { type: "drawn", reference: FIRST });
+  });
+
+  it("of another source is asked for again, and the wait of the source left changes nothing", () => {
+    const left = after(shown(), { type: "drawn", reference: FIRST }, { type: "shown", source: sourceOf() });
+    const [model, commands] = step(left, { type: "drawn", reference: SECOND });
+    assert.deepEqual(commands, [{ type: "images.fade", generation: 2 }]);
+    assertUnmoved(model, { type: "faded", generation: 1 });
+    const [done] = step(model, { type: "faded", generation: 2 });
+    assert.deepEqual([...done.appeared], [imageKey(SECOND)]);
+    assert.equal(done.fading, false);
   });
 });

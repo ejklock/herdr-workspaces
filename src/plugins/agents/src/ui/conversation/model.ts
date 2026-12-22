@@ -11,6 +11,7 @@ import {
   type ListCommand,
   type MenuCommand,
 } from "#ui/composer/model.ts";
+import { initialImages, type ImagesCommand, type ImagesModel, type ImagesMsg } from "#ui/images/model.ts";
 import { initialPill, type PillLook, type PillModel } from "#ui/pill/model.ts";
 import { initialRequest, type RequestHostCommand, type RequestModel, type RequestMsg } from "#ui/request/model.ts";
 import { initialSubAgent, type SubAgentCommand, type SubAgentModel, type SubAgentMsg } from "#ui/sub-agent/model.ts";
@@ -29,7 +30,7 @@ export type Seen = {
 
 /**
  * The state the session last reported, the last reading of the app that the session was told about, the input card's part,
- * the request card's, the running pill's and the sub-agent's.
+ * the request card's, the running pill's, the sub-agent's and the pictures'.
  */
 export type Model = {
   readonly session: SessionState;
@@ -39,6 +40,7 @@ export type Model = {
   readonly request: RequestModel;
   readonly pill: PillModel;
   readonly subAgent: SubAgentModel;
+  readonly images: ImagesModel;
 };
 
 /** What reaches the root program. */
@@ -57,6 +59,8 @@ export type Msg =
   | { readonly type: "pill"; readonly look: PillLook | undefined }
   /** What the sub-agent's part of the program is sent; undefined for a reading or a tick that read nothing. */
   | { readonly type: "subAgent"; readonly msg: SubAgentMsg | undefined }
+  /** What the pictures' part of the program is sent; undefined for a reading of a frame that shows none. */
+  | { readonly type: "images"; readonly msg: ImagesMsg | undefined }
   | { readonly type: "commandFailed"; readonly command: string; readonly why: string };
 
 /** Tell the session what the chat sees, after the draw that showed it. */
@@ -69,7 +73,8 @@ export type ObserveCommand = {
 /**
  * What the program asks of the host: the session's look, a method of the shared composer, something done to the composer's
  * field, a read or a pick of the completion menu, a recall or a caret of the sent messages' arrows, the showing of a
- * sub-agent's conversation by the list, what the request card asks of the screen or what the sub-agent's part asks.
+ * sub-agent's conversation by the list, what the request card asks of the screen, what the sub-agent's part asks or what
+ * the pictures' part asks.
  */
 export type Command =
   | ObserveCommand
@@ -79,7 +84,8 @@ export type Command =
   | HistoryCommand
   | ListCommand
   | RequestHostCommand
-  | SubAgentCommand;
+  | SubAgentCommand
+  | ImagesCommand;
 
 /** The model before the session has said anything. */
 export const initialModel: Model = {
@@ -89,4 +95,5 @@ export const initialModel: Model = {
   request: initialRequest,
   pill: initialPill,
   subAgent: initialSubAgent,
+  images: initialImages,
 };

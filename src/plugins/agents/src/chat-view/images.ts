@@ -2,7 +2,8 @@
 // the app's own folder and lets a mod write only text, so a picture's base64 text is read from the transcript by the
 // reader helper (on the agent's machine, when that is another one), written as text files into the app home and
 // decoded there by `base64`. The file is named by what it holds: Herdr keeps the first picture a path drew, so a name
-// must never stand for two pictures. It knows no gpui: the view asks it for pictures and is told the state of each.
+// must never stand for two pictures. It knows no gpui: the commands of the chat's program ask it for pictures, and the
+// adapter that runs them is told the state of each.
 import {
   projectsRootOf,
   type Exec,
@@ -78,6 +79,8 @@ type Step<T> = { kind: "done"; value: T } | { kind: "failed"; reason: string };
 const done = <T>(value: T): Step<T> => ({ kind: "done", value });
 const failed = (reason: string): { kind: "failed"; reason: string } => ({ kind: "failed", reason });
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+/** What a step left undone by a close answers, which its store tells to no one. */
+const CLOSED = failed("the store is closed");
 const firstLine = (text: string): string => text.trim().split("\n")[0] ?? "";
 
 /**
@@ -110,7 +113,7 @@ const decodedSizeOf = (text: string): number =>
 
 /**
  * Fetches one picture at a time into the app home; its answers are states, and it never rejects. Once its store is
- * closed it asks for no further piece and starts no write and no decode.
+ * closed it asks for no piece and starts no write, no decode and no removal of files it never wrote.
  */
 class PictureFetcher {
   private readonly host: ImageHost;
@@ -141,17 +144,22 @@ class PictureFetcher {
     if (extension === undefined) return failed("format not shown");
     if (reference.bytes > MAX_DECODED_BYTES) return failed("too large to show");
     if (await this.isWindows()) return failed("images are not shown on Windows yet");
+    if (this.isClosed()) return CLOSED;
     const text = await this.readText(reference);
     if (text.kind === "failed") return text;
     if (!BASE64_TEXT.test(text.value) || text.value.length % GROUP !== 0)
       return failed("the text of the image is not base64");
     const size = imageSize(bytesOfBase64(text.value.slice(0, HEADER_CHARS)));
     const path = `${CACHE_FOLDER}/${hashOf(text.value)}-${decodedSizeOf(text.value)}.${extension}`;
-    const file = `${this.host.appHome()}/${path}`;
-    if ((await this.host.exec("test", ["-s", file], { timeout: EXEC_TIMEOUT_MS })).code === 0)
-      return { kind: "ready", path, size };
-    const decoded = await this.decode(text.value, file);
-    return decoded.kind === "failed" ? decoded : { kind: "ready", path, size };
+    const kept = await this.keep(text.value, `${this.host.appHome()}/${path}`);
+    return kept.kind === "failed" ? kept : { kind: "ready", path, size };
+  }
+
+  /** Decodes the text into `file`, unless the cache holds that picture already. */
+  private async keep(text: string, file: string): Promise<Step<undefined>> {
+    if ((await this.host.exec("test", ["-s", file], { timeout: EXEC_TIMEOUT_MS })).code === 0) return done(undefined);
+    if (this.isClosed()) return CLOSED;
+    return this.decode(text, file);
   }
 
   /** Whether this computer is Windows, asked once; a computer that cannot say is tried like any other. */
@@ -176,7 +184,7 @@ class PictureFetcher {
       const run = await runner.run(["image", root, transcript, String(from), String(to)], {
         timeout: HELPER_TIMEOUT_MS,
       });
-      if (this.isClosed()) return failed("the store is closed");
+      if (this.isClosed()) return CLOSED;
       if (run.kind !== "ran") return failed(run.message);
       if (run.code !== 0) return failed(`the reader helper stopped with status ${run.code}: ${firstLine(run.stderr)}`);
       if (run.stdout.length !== to - from) return failed("the reader's answer is not the range asked for");
@@ -202,7 +210,7 @@ class PictureFetcher {
     }
     if (this.isClosed()) {
       await this.removeParts(parts);
-      return failed("the store is closed");
+      return CLOSED;
     }
     try {
       const run = await this.host.exec("sh", ["-c", DECODE, "sh", file, ...parts], { timeout: EXEC_TIMEOUT_MS });
@@ -220,8 +228,8 @@ class PictureFetcher {
 }
 
 /**
- * The pictures of one conversation: a view asks for each picture it draws and reads its state, and the store brings the
- * pictures one at a time, in the order they were asked for.
+ * The pictures of one conversation: each picture asked for is brought one at a time, in the order asked, and its state
+ * can be read at any moment.
  */
 export class ImageStore {
   private readonly fetcher: PictureFetcher;
@@ -242,8 +250,8 @@ export class ImageStore {
   }
 
   /**
-   * Starts bringing a picture unless that was started already. It does not call `changed`, so a view may call it while
-   * it draws.
+   * Starts bringing a picture unless that was started already. It does not call `changed`, which tells only of a change
+   * of a picture already asked for.
    *
    * @param {ImageReference} reference - The picture.
    */
@@ -257,11 +265,11 @@ export class ImageStore {
   /**
    * Brings a picture that failed once more.
    *
-   * @param {ImageReference} reference - The picture; nothing happens unless it is a failed one.
+   * @param {ImageReference} reference - The picture; nothing happens unless it is a failed one of an open store.
    */
   retry(reference: ImageReference): void {
     const key = imageKey(reference);
-    if (this.states.get(key)?.kind !== "failed") return;
+    if (this.closed || this.states.get(key)?.kind !== "failed") return;
     const loading: ImageState = { kind: "loading" };
     this.states.set(key, loading);
     this.changed(key, loading);

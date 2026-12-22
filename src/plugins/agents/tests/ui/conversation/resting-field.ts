@@ -1,5 +1,6 @@
 // The composer's field for a test that has none: its source starts and says nothing, its reading asks for nothing, what the
-// completion menu follows is nothing, and the adapters of its commands are there over a field and a store nothing calls.
+// completion menu follows is nothing, and the adapters of its commands are there over a field and a store nothing calls,
+// as are those of a chat that shows no picture.
 import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import type { Composer } from "#ui/composer/store.ts";
 import {
@@ -10,6 +11,7 @@ import {
   menuAdapters,
   type FieldScreen,
 } from "#adapters/composer.ts";
+import { linkImages, type ImageDeps } from "#adapters/images.ts";
 import { requestAdapters, type RequestScreen } from "#adapters/request.ts";
 import { subAgentAdapters, type SubAgentDeps } from "#adapters/sub-agent.ts";
 import type { RequestDesk } from "#chat-view/requests.ts";
@@ -23,6 +25,7 @@ import type {
   MenuSeen,
 } from "#ui/composer/model.ts";
 import type { Msg } from "#ui/conversation/model.ts";
+import type { ImagesCommand } from "#ui/images/model.ts";
 import type { RequestHostCommand } from "#ui/request/model.ts";
 import type { SubAgentCommand } from "#ui/sub-agent/model.ts";
 
@@ -55,13 +58,16 @@ export const restingAgent = {
   pillLook: (): undefined => undefined,
   subAgentDrawn: (): undefined => undefined,
   pinnedLook: (): undefined => undefined,
+  framePictures: (): undefined => undefined,
+  images: linkImages({} as ImageDeps).source,
 };
 
-/** The adapters of the field's commands, of the menu's, of the sent messages', of the request card's and of the sub-agent's, over a field, a store, a screen, a desk and a session that nothing calls. */
+/** The adapters of the field's commands, of the menu's, of the sent messages', of the request card's, of the sub-agent's and of the pictures', over a field, a store, a screen, a desk, a session and a computer that nothing calls. */
 export const restingFieldAdapters = (): Adapters<
-  FieldCommand | MenuCommand | HistoryCommand | ListCommand | RequestHostCommand | SubAgentCommand,
+  FieldCommand | MenuCommand | HistoryCommand | ListCommand | RequestHostCommand | SubAgentCommand | ImagesCommand,
   Msg
 > => ({
+  ...linkImages({} as ImageDeps).adapters,
   ...subAgentAdapters({} as SubAgentDeps),
   ...requestAdapters({
     desk: {} as Pick<RequestDesk, "look" | "answer">,

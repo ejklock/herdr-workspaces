@@ -32,10 +32,10 @@ import { LogWriter, localMachines } from "@herdr-ade/kernel";
 import { startProgram, type ProgramCopy } from "@herdr-ade/view-program";
 import { createHelperRunners } from "../helper/runner.ts";
 import type { Clock } from "#follow/follow.ts";
-import type { AgentRequest, HelperRunners, ImageReference, SubAgent, Turn } from "@herdr-ade/agent-port";
+import type { AgentRequest, SubAgent, Turn } from "@herdr-ade/agent-port";
 import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor, requestAdapterFor } from "#adapters/registry.ts";
-import { SystemClipboard, sweepPastedImages } from "#adapters/clipboard.ts";
+import { SystemClipboard } from "#adapters/clipboard.ts";
 import {
   composerAdapters,
   composerFieldSource,
@@ -56,7 +56,7 @@ import {
 } from "#ui/composer/model.ts";
 import { makeComposerField, type ComposerFieldHandle } from "#ui/composer/view/handles.ts";
 import type { Seen } from "#ui/conversation/model.ts";
-import { conversationProgram } from "#ui/conversation/program.ts";
+import { conversationProgram, pinnedBy } from "#ui/conversation/program.ts";
 import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "#ui/composer/attachments.ts";
 import {
@@ -99,9 +99,9 @@ import {
   drawWorkingFooter,
   type SubAgentEnv,
 } from "#ui/sub-agent/view/draw-subagents.ts";
-import { cleanImageCache, ImageStore, imageKey, type ImageSource, type ImageState } from "./images.ts";
-import { initialImages, type ImagesCommand, type ImagesModel, type ImagesMsg } from "#ui/images/model.ts";
-import { updateImages } from "#ui/images/update.ts";
+import { imageKey } from "./images.ts";
+import { linkImages } from "#adapters/images.ts";
+import type { FramedPictures, ImagesModel, ImagesMsg } from "#ui/images/model.ts";
 import { picturesShown } from "#ui/images/walk.ts";
 import { LaterActions, startLooking, type LookTask, type Observed } from "./looks.ts";
 import { isHostCopy } from "./host.ts";
@@ -132,7 +132,7 @@ import {
 } from "#ui/sub-agent/model.ts";
 import { updateSubAgent } from "#ui/sub-agent/update.ts";
 import { subAgentAdapters } from "#adapters/sub-agent.ts";
-import type { LentParts } from "#ui/conversation/view.ts";
+import type { Lent, LentParts } from "#ui/conversation/view.ts";
 import { claimsOf, claimsWith, focusArrived, ownPaneAfter, sameClaims, type PaneProof } from "./own-pane.ts";
 import { pinnedStep, SUB_AGENT_MISSING } from "#ui/sub-agent/pinned.ts";
 import { listedSubAgents, promptOf, viewingPlaceholder } from "./subagent-lines.ts";
@@ -178,7 +178,25 @@ type Unlinked = Extract<ChatState, { kind: "unlinked" }>;
  *
  * @returns {string} Letters and digits.
  */
-const imageToken = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+const uniqueName = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+
+/**
+ * What the drawing asks about the pictures of the source shown, answered by the pictures' part of the program: drawing one
+ * changes nothing, and a press sends the part a message.
+ *
+ * @param {Lent<ImagesModel, ImagesMsg>} pictures - The part of the program's model and the way to send it a message.
+ * @returns {ImageEnv} What the drawing of the rows reads and presses.
+ */
+const pictureEnv = ({ model, send }: Lent<ImagesModel, ImagesMsg>): ImageEnv => ({
+  stateOf: (reference) => model.states.get(imageKey(reference)) ?? { kind: "loading" },
+  retry: (reference) => send({ type: "retry", reference }),
+  isOpen: (reference) => model.open.has(imageKey(reference)),
+  toggle: (reference) => send({ type: "toggled", reference }),
+  appeared: (reference) => model.appeared.has(imageKey(reference)),
+});
+
+/** What the drawing of a conversation is given besides its state: the theme and what it asks about the pictures. */
+type Looks = { readonly palette: Palette; readonly pictures: ImageEnv };
 
 /**
  * The app's terminal list, as the rows the chat view reads.
@@ -288,7 +306,6 @@ type ScreenParts =
   | { readonly host: true }
   | {
       readonly host: false;
-      readonly runners: HelperRunners;
       readonly session: ChatSession;
       readonly clock: Clock;
       readonly field: ComposerFieldHandle;
@@ -352,14 +369,9 @@ class ChatScreen {
   private drawnComposer: ComposerModel = initialComposer;
   /** The width the conversation's column was measured at; its largest width until it is, so a picture opened never overflows it. */
   private column = MEDIUM_COLUMN;
-  private runners: HelperRunners | undefined;
   private asyncContext: AsyncContext | undefined;
-  /** The pictures of the conversation shown, as `#ui/images/update.ts` moves them. */
-  private images: ImagesModel = initialImages;
-  /** What fetches the pictures of the source shown; made anew for another source. */
-  private imageStore: ImageStore | undefined;
-  /** Whether a fade's wait is running: it outlives a change of source, and then serves the new source's pictures. */
-  private fadeRunning = false;
+  /** The sub-agent this pane was opened for, as its props name it; undefined for a pane opened for none. */
+  private pinnedFor: string | undefined;
   /** How many pending messages the last frame drew after the turns. */
   private pendingDrawn = 0;
   /**
@@ -417,6 +429,7 @@ class ChatScreen {
     }
     const named: unknown = given["terminal"];
     this.terminal = typeof named === "string" && named !== "" ? named : undefined;
+    this.pinnedFor = pinnedBy(given);
     this.subScroll = ScrollHandle.new();
     this.readBranch();
     this.scroll = ScrollHandle.new();
@@ -424,7 +437,6 @@ class ChatScreen {
     this.composer = sharedComposer().composer;
     this.lookAtQueue(cx);
     const { clock } = parts;
-    this.runners = parts.runners;
     this.session = parts.session;
     this.clock = clock;
     this.menuFocus = cx.focus_handle();
@@ -566,7 +578,6 @@ class ChatScreen {
     this.looking?.cancel();
     this.polling?.cancel();
     this.session?.hide();
-    this.imageStore?.close();
     this.scroll?.release();
     this.subScroll?.release();
     this.fieldHandle?.release();
@@ -949,124 +960,27 @@ class ChatScreen {
   }
 
   /**
-   * Moves the pictures to the source shown: the store stays while the source does, and another source gets a new one,
-   * whose pictures the model starts over. The view only draws a conversation once `init` ran, so the runners and the
-   * context are there.
+   * The pictures a draw of a state of the session shows: those of the sub-agent shown while its view is drawn, else those
+   * of the main conversation. It is read before the draw, so it sees the folded rows as the draw before left them.
    *
-   * @param {ImageSource} source - Where the pictures shown lie.
-   * @returns {readonly ImagesCommand[]} What the change asks for, not run yet.
-   * @throws {Error} When the view was not initialised.
+   * @param {SessionState} state - The state about to be drawn.
+   * @param {string | undefined} shown - The call id of the sub-agent shown; undefined for the main conversation.
+   * @returns {FramedPictures | undefined} Where the pictures lie and each one in drawing order; undefined for a state with
+   *   no conversation and for a pane opened for a sub-agent that draws none of it.
    */
-  private showSource(source: ImageSource): readonly ImagesCommand[] {
-    const { runners, asyncContext } = this;
-    if (runners === undefined || asyncContext === undefined)
-      throw new Error("the chat view drew a conversation before it was initialised");
-    const before = this.images.generation;
-    const commands = this.moveImages({ type: "shown", source });
-    const { generation } = this.images;
-    if (this.imageStore !== undefined && generation === before) return commands;
-    this.imageStore?.close();
-    const host = { runners, exec, writeTextFile, appHome, token: imageToken };
-    this.imageStore = new ImageStore(host, source, (key, state) => {
-      this.sendImages({ type: "settled", generation, key, state });
-      asyncContext.notify();
-    });
-    return commands;
-  }
-
-  /**
-   * Tells the pictures' state what this render shows, before any of its elements is built: the source, each picture in
-   * drawing order and, of those, each that is ready. The first time a ready one is drawn it is drawn at its start, and
-   * after the fade's wait the view redraws it at its place, so it eases in over the box that waited for it.
-   *
-   * @param {ImageSource} source - Where the pictures of the turns lie.
-   * @param {ChatRows} turns - The turns the render draws.
-   */
-  private showPictures(source: ImageSource, turns: ChatRows): void {
-    const shown = picturesShown({ turns, disclosure: this.disclosure, mounted: this.mounted });
-    const commands = [...this.showSource(source)];
-    for (const reference of shown) commands.push(...this.moveImages({ type: "requested", reference }));
-    for (const reference of shown)
-      if (this.imageState(reference).kind === "ready") commands.push(...this.moveImages({ type: "drawn", reference }));
-    this.runAfterRender(commands);
-  }
-
-  private imageState(reference: ImageReference): ImageState {
-    return this.images.states.get(imageKey(reference)) ?? { kind: "loading" };
-  }
-
-  /** What the drawing asks about the images of the source shown; drawing a picture changes nothing. */
-  private imageEnv(): ImageEnv {
-    return {
-      stateOf: (reference) => this.imageState(reference),
-      retry: (reference) => this.sendImages({ type: "retry", reference }),
-      isOpen: (reference) => this.images.open.has(imageKey(reference)),
-      toggle: (reference, cx) => {
-        this.sendImages({ type: "toggled", reference });
-        cx.notify();
-      },
-      appeared: (reference) => this.images.appeared.has(imageKey(reference)),
-    };
-  }
-
-  /** Moves the pictures' state by a message and does what it asks for at once, as for a press or a fetch that ended. */
-  private sendImages(msg: ImagesMsg): void {
-    for (const command of this.moveImages(msg)) this.runImagesCommand(command);
-  }
-
-  /** Moves the pictures' state by a message; answers what it asks for, not run yet. */
-  private moveImages(msg: ImagesMsg): readonly ImagesCommand[] {
-    const [images, commands] = updateImages(this.images, msg);
-    this.images = images;
-    return commands;
-  }
-
-  /**
-   * Runs commands once the render under way has returned, so that the render itself runs no program and arms no wait.
-   *
-   * @param {readonly ImagesCommand[]} commands - What the messages of this render asked for, in order.
-   */
-  private runAfterRender(commands: readonly ImagesCommand[]): void {
-    if (commands.length === 0) return;
-    this.asyncContext?.spawn(async () => {
-      // The first part of a task runs inside the call that spawns it, so the commands come after an await.
-      await Promise.resolve();
-      for (const command of commands) this.runImagesCommand(command);
-    });
-  }
-
-  /** Does what the pictures ask for; a fetch or a retry asked for a source that was left since is not done. */
-  private runImagesCommand(command: ImagesCommand): void {
-    if ("generation" in command && command.generation !== this.images.generation) return;
-    switch (command.type) {
-      case "images.fetch":
-        this.imageStore?.request(command.reference);
-        return;
-      case "images.retry":
-        this.imageStore?.retry(command.reference);
-        return;
-      case "images.fade":
-        this.startFade();
-        return;
-      case "images.cleanCache":
-        void cleanImageCache({ exec, appHome });
-        void sweepPastedImages({ exec, appHome });
-        return;
+  framePictures(state: SessionState, shown: string | undefined): FramedPictures | undefined {
+    if (state.kind !== "conversation") return undefined;
+    const agent = shown === undefined ? undefined : this.agentOf(shown);
+    if (agent !== undefined) {
+      const { live, split } = this.subAgentContent(agent);
+      return this.picturesOf(live?.source ?? state.source, split.turns);
     }
+    if (this.pinnedFor !== undefined) return undefined;
+    return this.picturesOf(state.source, this.rowModel.of(state.turns, toolCallsShown(layoutOptions())));
   }
 
-  /**
-   * Waits a moment and then says the fade is due. A wait still running when another source is shown answers for that
-   * source's pictures too, so one draw serves them.
-   */
-  private startFade(): void {
-    if (this.fadeRunning) return;
-    this.fadeRunning = true;
-    this.asyncContext?.timer.after(ENTER_DELAY_MS, (cx) => {
-      this.fadeRunning = false;
-      this.sendImages({ type: "faded" });
-      cx.notify();
-    });
+  private picturesOf(source: FramedPictures["source"], turns: ChatRows): FramedPictures {
+    return { source, references: picturesShown({ turns, disclosure: this.disclosure, mounted: this.mounted }) };
   }
 
   /**
@@ -1127,10 +1041,10 @@ class ChatScreen {
    * Draws the chat for the state the session last reported. It calls nothing of the session that starts work.
    *
    * @param {SessionState} view - The state to draw.
-   * @param {LentParts} parts - The composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, the request card's part, each with the way to send it a message, and the running pill's mark. Each card's actions use the sender the last draw was lent.
+   * @param {LentParts} parts - The composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, the request card's part, the sub-agent's and the pictures', each with the way to send it a message, and the running pill's mark. Each card's actions use the sender the last draw was lent.
    * @returns {Element} The chat's root element.
    */
-  draw(view: SessionState, { composer, request, pill, subAgent }: LentParts): Element {
+  draw(view: SessionState, { composer, request, pill, subAgent, images }: LentParts): Element {
     this.drawnPill = pill;
     this.sendSubAgent = subAgent.send;
     this.drawnSubAgent = subAgent.model;
@@ -1154,7 +1068,7 @@ class ChatScreen {
       programOf(live.find((row) => row.address === shown?.terminal) ?? { address: "" })?.name ?? "the agent";
     this.zoom = Number(settings()["zoom"] ?? 1) || 1;
     this.clocks.begin();
-    const content = this.content(view, chat, palette);
+    const content = this.content(view, chat, { palette, pictures: pictureEnv(images) });
     this.clocks.end();
     return (
       v_flex()
@@ -1224,13 +1138,12 @@ class ChatScreen {
   private conversation(
     view: Extract<SessionState, { kind: "conversation" }>,
     chat: ChatState,
-    palette: Palette,
+    { palette, pictures }: Looks,
   ): Element {
     const width = this.columnWidth();
     const rows = this.rowModel.of(view.turns, toolCallsShown(this.options));
-    this.showPictures(view.source, rows);
     const env: DrawEnv = {
-      ...this.drawEnv(this.subAgentEnv(palette, width), this.imageEnv()),
+      ...this.drawEnv(this.subAgentEnv(palette, width), pictures),
       entering: this.arrivals.entering,
       columnMeasured: (width, cx) => {
         const measured = Math.round((width / this.zoom) * 2) / 2;
@@ -1314,10 +1227,11 @@ class ChatScreen {
    * has none. A pane opened for a sub-agent shows that sub-agent alone, says it is finding it while earlier pages of the
    * main conversation are read, and says it is not there once the start is read without it.
    */
-  private content(view: SessionState, chat: ChatState, palette: Palette): Element {
+  private content(view: SessionState, chat: ChatState, looks: Looks): Element {
+    const { palette } = looks;
     if (view.kind !== "conversation") return this.message(view, chat, palette);
     const agent = this.shownAgent();
-    if (agent !== undefined) return this.subAgentView(view, agent, palette);
+    if (agent !== undefined) return this.subAgentView(view, agent, looks);
     if (this.drawnSubAgent.pinned !== undefined) {
       const missing = pinnedStep(false, view.earlier).show === "missing";
       return this.message(
@@ -1328,7 +1242,7 @@ class ChatScreen {
         palette,
       );
     }
-    return this.conversation(view, chat, palette);
+    return this.conversation(view, chat, looks);
   }
 
   /**
@@ -1604,11 +1518,11 @@ class ChatScreen {
   private subAgentView(
     view: Extract<SessionState, { kind: "conversation" }>,
     agent: SubAgent,
-    palette: Palette,
+    { palette, pictures }: Looks,
   ): Element {
     const width = this.columnWidth();
     const subAgents = this.subAgentEnv(palette, width);
-    const content = this.subAgentRows(view, agent, subAgents);
+    const content = this.subAgentRows(agent, subAgents, pictures);
     const area = v_flex()
       .id(SUB_AGENT_AREA)
       .size_full()
@@ -1726,14 +1640,9 @@ class ChatScreen {
   }
 
   /** The rows of a sub-agent's conversation: the prompt's card, its turns, a line while it is not read, and its footer. */
-  private subAgentRows(
-    view: Extract<SessionState, { kind: "conversation" }>,
-    agent: SubAgent,
-    subAgents: SubAgentEnv,
-  ): Element[] {
-    const { live, split, unread } = this.subAgentContent(agent);
-    this.showPictures(live?.source ?? view.source, split.turns);
-    const env = this.drawEnv(subAgents, this.imageEnv());
+  private subAgentRows(agent: SubAgent, subAgents: SubAgentEnv, pictures: ImageEnv): Element[] {
+    const { split, unread } = this.subAgentContent(agent);
+    const env = this.drawEnv(subAgents, pictures);
     const content: Element[] = split.prompt === undefined ? [] : [drawPromptCard(subAgents, split.prompt)];
     content.push(...split.turns.map((turn) => drawTurn(env, turn)));
     if (unread)
@@ -1980,8 +1889,9 @@ export default class ChatView extends View {
     const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
     const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
     const link = linkSession({ hc, adapterFor: adapterChooser(runners, clock, exec), exec, clock });
+    const images = linkImages({ runners, exec, writeTextFile, appHome, token: uniqueName, sleep: clock.sleep });
     const field = makeComposerField(fieldPlaceholder({ switchable: false, mode: "steer" }, "", ""), FIELD_MAX_ROWS);
-    const screen = new ChatScreen(cx, given, { host: false, runners, session: link.session, clock, field });
+    const screen = new ChatScreen(cx, given, { host: false, session: link.session, clock, field });
     const store = sharedComposer();
     const program = conversationProgram(
       {
@@ -1992,6 +1902,8 @@ export default class ChatView extends View {
         pillLook: () => screen.pillLook(),
         subAgentDrawn: (state, callId) => screen.subAgentDrawn(state, callId),
         pinnedLook: (callId) => screen.pinnedLook(callId),
+        framePictures: (state, shown) => screen.framePictures(state, shown),
+        images: images.source,
         session: sessionSource(link, (state) => screen.sessionArrived(state)),
         composer: composerSource(store, screen.composerSeat(), field),
         field: composerFieldSource(field, {
@@ -2009,6 +1921,7 @@ export default class ChatView extends View {
       {
         adapters: {
           ...conversationAdapters(link),
+          ...images.adapters,
           ...composerAdapters(store.composer, (message) => log.write("chat-view", message)),
           ...fieldAdapters(field, store.composer, {
             enter: (text) => screen.pressEnter(text),

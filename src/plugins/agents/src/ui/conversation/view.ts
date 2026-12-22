@@ -4,6 +4,7 @@ import type { Element } from "gpui-kit";
 import type { SessionState } from "#chat-view/session.ts";
 import type { ComposerModel, ComposerMsg } from "#ui/composer/model.ts";
 import type { Model, Msg } from "#ui/conversation/model.ts";
+import type { ImagesModel, ImagesMsg } from "#ui/images/model.ts";
 import type { PillMark } from "#ui/pill/model.ts";
 import type { RequestModel, RequestMsg } from "#ui/request/model.ts";
 import type { SubAgentModel, SubAgentMsg } from "#ui/sub-agent/model.ts";
@@ -12,14 +13,15 @@ import type { SubAgentModel, SubAgentMsg } from "#ui/sub-agent/model.ts";
 export type Lent<ChildModel, ChildMsg> = { readonly model: ChildModel; readonly send: (msg: ChildMsg) => void };
 
 /**
- * The parts of the program's model the screen draws besides the session's state: the input card's, the request card's and
- * the sub-agent's, each with the way to send it a message, and the running pill's mark, which takes none.
+ * The parts of the program's model the screen draws besides the session's state: the input card's, the request card's,
+ * the sub-agent's and the pictures', each with the way to send it a message, and the running pill's mark, which takes none.
  */
 export type LentParts = {
   readonly composer: Lent<ComposerModel, ComposerMsg>;
   readonly request: Lent<RequestModel, RequestMsg>;
   readonly pill: PillMark;
   readonly subAgent: Lent<SubAgentModel, SubAgentMsg>;
+  readonly images: Lent<ImagesModel, ImagesMsg>;
 };
 
 /** The retained host objects the root program draws through: the screen, which draws a state of the session with those parts. */
@@ -41,4 +43,5 @@ export const conversationView = (model: Model, handles: ScreenHandles, dispatch:
     request: { model: model.request, send: (msg) => dispatch({ type: "request", msg }) },
     pill: model.pill.mark,
     subAgent: { model: model.subAgent, send: (msg) => dispatch({ type: "subAgent", msg }) },
+    images: { model: model.images, send: (msg) => dispatch({ type: "images", msg }) },
   });
