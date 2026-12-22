@@ -2,7 +2,14 @@
 // conversation's transcript while the chat shows the terminal, and reports what the chat should draw. It names no agent:
 // the adapter for the terminal's program supplies the binder, the follower and the conversation. It imports nothing
 // from Herdr, so everything outside the process (`hc`, the helper, the clock) is a fake in its tests.
-import { describeTerminal, type BindableTerminal, type Binding, type Described, type HcRun } from "../bind/bind.ts";
+import {
+  describeTerminal,
+  type BindableTerminal,
+  type Binding,
+  type Described,
+  type HcRun,
+  type Launch,
+} from "../bind/bind.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "../follow/follow.ts";
 import type { CommandsTarget, Foreground } from "@herdr-ade/agent-claude-code";
 import { UNSUPPORTED_MESSAGE } from "../helper/runner.ts";
@@ -175,7 +182,7 @@ export class ChatSession {
   private refreshedAt = 0;
   /** When the newest message the conversation does not show yet was sent; undefined while it shows every one. */
   private unseenSince: number | undefined;
-  private described: { foreground: Foreground; turn: number } | undefined;
+  private described: { foreground: Foreground; turn: number; launch?: Launch } | undefined;
   private sessionId: string | undefined;
   /** The transcript the terminal's binding names, which tells the agent's config root. */
   private transcript: string | undefined;
@@ -452,7 +459,11 @@ export class ChatSession {
       void this.askAgainLater(generation, refresh, () => this.refresh());
       return;
     }
-    this.described = { foreground: answer.foreground, turn: answer.turn };
+    this.described = {
+      foreground: answer.foreground,
+      turn: answer.turn,
+      ...(answer.launch === undefined ? {} : { launch: answer.launch }),
+    };
     await this.bind(generation, refresh);
   }
 
@@ -467,6 +478,7 @@ export class ChatSession {
       local: shown.local,
       foreground: described.foreground,
       turn: described.turn,
+      ...(described.launch === undefined ? {} : { launch: described.launch }),
     });
     if (generation !== this.generation || refresh !== this.refreshes) return;
     if (binding.kind === "bound") {

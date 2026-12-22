@@ -2,17 +2,12 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { parseSnapshot, type FollowLine, type HelperTarget, type UsageSnapshot } from "@herdr-ade/agent-port";
 import type { BindableTerminal, Binding, HcRun } from "../../src/bind/bind.ts";
-import type {
-  EarlierAnswer,
-  FollowerOptions,
-  NextAnswer,
-  OpenAnswer,
-  TranscriptFollower,
-} from "../../src/follow/follow.ts";
+import type { EarlierAnswer, FollowerOptions, NextAnswer, OpenAnswer } from "../../src/follow/follow.ts";
 import { ClaudeWatch, type ClaudeWatchDeps } from "../../src/usage/claude-watch.ts";
 import { SharedLimits } from "../../src/usage/shared-limits.ts";
 import type { ClaudeUsageRead } from "../../src/usage/claude-usage.ts";
 import type { LimitsReading, LimitsTarget } from "@herdr-ade/agent-claude-code";
+import { Deferred, FakeFollower, ManualClock, START, settle } from "./watch-fakes.ts";
 
 // One watch of a Claude Code terminal, driven through fakes of everything outside the process: Herdr's `hc`, the binder,
 // the transcript follower, the token totals and the clock. Time moves only when a test advances the clock.
@@ -23,103 +18,6 @@ const OTHER_SESSION = "99999999-8888-4777-8666-555555555555";
 const OTHER_TRANSCRIPT = `/home/me/.claude/projects/-work/${OTHER_SESSION}.jsonl`;
 const KIB = 1024;
 const MIB = 1024 * KIB;
-const START = Date.parse("2026-12-21T10:00:00.000Z");
-
-/** Lets every promise that can settle without a timer settle. */
-const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
-
-/** A clock that moves only when advanced; a sleep ends when the time reaches it. */
-class ManualClock {
-  time = START;
-  /** How much earlier than asked a sleep ends, as a timer may. */
-  early = 0;
-  readonly slept: number[] = [];
-  private timers: { at: number; wake: () => void }[] = [];
-  now = (): number => this.time;
-  sleep = (milliseconds: number): Promise<void> => {
-    this.slept.push(milliseconds);
-    return new Promise<void>((resolve) =>
-      this.timers.push({
-        at: this.time + (milliseconds > this.early ? milliseconds - this.early : milliseconds),
-        wake: resolve,
-      }),
-    );
-  };
-  async advance(milliseconds: number): Promise<void> {
-    const end = this.time + milliseconds;
-    await settle();
-    for (;;) {
-      const due = this.timers
-        .filter((timer) => timer.at <= end)
-        .reduce<(typeof this.timers)[number] | undefined>(
-          (first, timer) => (first === undefined || timer.at < first.at ? timer : first),
-          undefined,
-        );
-      if (due === undefined) break;
-      this.timers = this.timers.filter((timer) => timer !== due);
-      this.time = Math.max(this.time, due.at);
-      due.wake();
-      await settle();
-    }
-    this.time = end;
-    await settle();
-  }
-}
-
-class Deferred<T> {
-  readonly promise: Promise<T>;
-  resolve: (value: T) => void = () => undefined;
-  constructor() {
-    this.promise = new Promise<T>((resolve) => {
-      this.resolve = resolve;
-    });
-  }
-}
-
-/** A follower that answers `open` and `earlier` from a script and holds each `next` until the test says what it brings. */
-class FakeFollower implements TranscriptFollower {
-  readonly calls: string[] = [];
-  closed = false;
-  private readonly waiting: ((answer: NextAnswer) => void)[] = [];
-  private readonly said: NextAnswer[] = [];
-  private readonly opens: OpenAnswer[];
-  private readonly pages: EarlierAnswer[];
-  constructor(opens: OpenAnswer[], pages: EarlierAnswer[] = []) {
-    this.opens = opens;
-    this.pages = pages;
-  }
-  open(): Promise<OpenAnswer> {
-    this.calls.push("open");
-    return Promise.resolve(this.opens.shift() ?? { kind: "failed", message: "nothing scripted" });
-  }
-  next(): Promise<NextAnswer> {
-    this.calls.push("next");
-    const answer = this.said.shift();
-    if (answer !== undefined) return Promise.resolve(answer);
-    return new Promise<NextAnswer>((resolve) => this.waiting.push(resolve));
-  }
-  earlier(): Promise<EarlierAnswer> {
-    this.calls.push("earlier");
-    return Promise.resolve(this.pages.shift() ?? { kind: "beginning" });
-  }
-  close(): void {
-    this.closed = true;
-    for (const resolve of this.waiting.splice(0)) resolve({ kind: "closed" });
-  }
-  /** What the next wait brings, as soon as one is made. */
-  say(answer: NextAnswer): void {
-    const resolve = this.waiting.shift();
-    if (resolve === undefined) this.said.push(answer);
-    else resolve(answer);
-  }
-  get nexts(): number {
-    return this.calls.filter((call) => call === "next").length;
-  }
-  get earliers(): number {
-    return this.calls.filter((call) => call === "earlier").length;
-  }
-}
-
 /** A follower that goes on answering what is waiting on it after it was closed, as one whose answer was already on its way. */
 class LateFollower extends FakeFollower {
   override close(): void {

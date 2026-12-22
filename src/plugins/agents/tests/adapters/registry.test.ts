@@ -5,6 +5,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CHAT_PROGRAM_KEYS, hasChatAdapter } from "../../src/adapters/chat-programs.ts";
 import { adapterChooser, harnessFor, promptReaderFor, requestAdapterFor } from "../../src/adapters/registry.ts";
+import { describeTerminal, type BindableTerminal, type HcRun } from "../../src/bind/bind.ts";
+import { ChatSession } from "../../src/chat-view/session.ts";
 import { claudeCodeRequestKeys, readClaudeCodeRequest } from "@herdr-ade/agent-claude-code";
 import type { Exec, HelperRun, HelperRunner, HelperRunners, HelperTarget } from "@herdr-ade/agent-port";
 
@@ -35,24 +37,26 @@ const clock = { now: () => 0, sleep: () => Promise.resolve() };
 const noExec: Exec = () => Promise.reject(new Error("no program was expected to run"));
 
 describe("the adapter the chat view chooses", () => {
-  it("reads Claude Code by the program key Herdr detects, and no other program", () => {
+  it("reads Claude Code and Pi by the program key Herdr detects, and no other program", () => {
     const choose = adapterChooser(
       fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
       clock,
       noExec,
     );
     assert.notEqual(choose("claude"), undefined);
-    for (const key of ["", "shell", "pi", "opencode", "program"]) assert.equal(choose(key), undefined, key);
+    assert.notEqual(choose("pi"), undefined);
+    for (const key of ["", "shell", "opencode", "program"]) assert.equal(choose(key), undefined, key);
   });
 
-  it("is chosen for exactly the programs the pane headers offer the chat button on", () => {
+  it("is chosen for exactly the programs the pane headers offer the chat button on, and for Pi, whose button waits", () => {
     const choose = adapterChooser(
       fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
       clock,
       noExec,
     );
-    for (const key of ["claude", "", "shell", "pi", "opencode", "program", "agent", "nvim"])
+    for (const key of ["claude", "", "shell", "opencode", "program", "agent", "nvim"])
       assert.equal(hasChatAdapter(key), choose(key) !== undefined, key);
+    assert.deepEqual([hasChatAdapter("pi"), choose("pi") !== undefined], [false, true]);
   });
 
   it("binds a Claude Code terminal through the helper of its machine", async () => {
@@ -204,16 +208,16 @@ describe("the registry's adapter object per harness", () => {
     assert.notEqual(adapterChooser(runners, clock, noExec)("claude"), undefined);
   });
 
-  it("holds Pi's adapter, which reads a conversation but offers the chat no prompt, request or session yet (Proves: the five lookups for Pi)", () => {
+  it("holds Pi's adapter, which has a chat session but no button, prompt or request reading yet (Proves: the five lookups for Pi)", () => {
     const adapter = harnessFor("pi");
     assert.notEqual(adapter, undefined);
     assert.equal(adapter?.programKey, "pi");
     assert.deepEqual(adapter?.newConversation().turns(), []);
-    assert.equal(adapter?.chat, undefined);
+    assert.notEqual(adapter?.chat, undefined);
     assert.equal(hasChatAdapter("pi"), false);
     assert.equal(promptReaderFor("pi"), undefined);
     assert.equal(requestAdapterFor("pi"), undefined);
-    assert.equal(adapterChooser(runners, clock, noExec)("pi"), undefined);
+    assert.notEqual(adapterChooser(runners, clock, noExec)("pi"), undefined);
   });
 
   it("answers every lookup with nothing for a harness it does not hold, whatever the key (Proves: the five lookups for an unknown harness)", () => {
@@ -255,5 +259,130 @@ describe("the registry's adapter object per harness", () => {
     assert.equal(runs.length, 1);
     await adapterChooser(counted, clock, noExec)("claude")?.bind(terminal);
     assert.equal(runs.length, 2);
+  });
+});
+
+describe("the session adapter the chat view chooses for Pi", () => {
+  const PI_SESSION = "01a28c06-bb9a-77ca-a9f1-abfbdb4cb532";
+  const PI_ROOT = "/home/me/.pi/agent/sessions";
+  const PI_FILE = `${PI_ROOT}/--work--/${PI_SESSION}.jsonl`;
+  /** `hc get --json` of a Pi herdr-core started with these flags: Pi rewrites its title, so only `argv` keeps them. */
+  const startedPi = (flags: readonly string[]) => ({
+    pid: 1304,
+    argv: ["pi", "--offline", "--no-context-files", ...flags],
+    foreground: { argv: ["pi"], cwd: "/work", name: "pi", pid: 1304 },
+    status: null,
+    turn: 0,
+  });
+  /** `hc get --json` of a Pi typed into an hc shell: the process hc started is the shell. */
+  const typedPi = {
+    pid: 1069,
+    argv: ["bash"],
+    foreground: { argv: ["pi", "--session", PI_FILE], cwd: "/work", name: "pi", pid: 1097 },
+    status: null,
+    turn: 0,
+  };
+  const hcAnswering =
+    (answer: unknown): HcRun =>
+    () =>
+      Promise.resolve({ code: 0, stdout: JSON.stringify(answer), stderr: "" });
+
+  /** The terminal Herdr describes, as the chat session and the usage watch hand it to the adapter. */
+  async function describedPi(answer: unknown): Promise<BindableTerminal> {
+    const described = await describeTerminal(hcAnswering(answer), "box/t4", 0);
+    assert.equal(described.kind, "described");
+    if (described.kind !== "described") throw new Error("not described");
+    const { kind: _described, ...told } = described;
+    return { terminal: "box/t4", machine: "box", local: false, ...told };
+  }
+
+  it("binds a Pi that Herdr started with a session file from the argv Herdr started it with, and runs no helper for it", async () => {
+    const { runners, runs } = fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" }));
+    const adapter = adapterChooser(runners, clock, noExec)("pi");
+    const binding = await adapter?.bind(await describedPi(startedPi(["--session", PI_FILE])));
+    assert.deepEqual(binding, { kind: "bound", agent: "pi", sessionId: PI_SESSION, transcript: PI_FILE });
+    assert.deepEqual(runs, []);
+  });
+
+  it("cannot tell a Pi started with no session file, and says what it lacks", async () => {
+    const { runners } = fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" }));
+    const binding = await adapterChooser(runners, clock, noExec)("pi")?.bind(await describedPi(startedPi([])));
+    assert.equal(binding?.kind, "cant-tell");
+    assert.match(binding?.kind === "cant-tell" ? binding.reason : "", /--session/);
+  });
+
+  it("cannot tell a Pi typed into a shell, even with flags in its foreground's argv", async () => {
+    const { runners } = fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" }));
+    const binding = await adapterChooser(runners, clock, noExec)("pi")?.bind(await describedPi(typedPi));
+    assert.match(binding?.kind === "cant-tell" ? binding.reason : "", /did not start/);
+  });
+
+  it("is followed by the chat session from what hc says of the terminal, through the helper of its machine", async () => {
+    const asleep = { now: () => 0, sleep: () => new Promise<void>(() => undefined) };
+    const { runners, runs } = fakeRunners(() => ({ kind: "ran", code: 3, stdout: "", stderr: "missing" }));
+    const real = adapterChooser(runners, asleep, noExec)("pi");
+    const session = new ChatSession({
+      hc: hcAnswering(startedPi(["--session", PI_FILE])),
+      adapterFor: (key) => (key === "pi" ? real : undefined),
+      exec: noExec,
+      clock: asleep,
+      changed: () => undefined,
+    });
+    const shown = { terminal: "box/t4", machine: "box", local: false, programKey: "pi", turn: 0 };
+    session.observe({ shown, open: new Set(["box/t4"]) });
+    for (let tick = 0; tick < 20; tick += 1) await new Promise((resolve) => setImmediate(resolve));
+    session.observe({ shown: undefined, open: new Set(["box/t4"]) });
+    assert.deepEqual([runs[0]?.args[0], runs[0]?.args[1], runs[0]?.args[4]], ["follow", PI_ROOT, PI_FILE]);
+  });
+
+  it("follows the session file below the folder above its own, through the helper of the terminal's machine", async () => {
+    const { runners, runs } = fakeRunners(() => ({
+      kind: "ran",
+      code: 0,
+      stdout: "F\t0\t0\t0\t0\t\t801:1a2b3c\n",
+      stderr: "",
+    }));
+    const target = { terminal: "box/t4", machine: "box", local: false };
+    const follower = adapterChooser(runners, clock, noExec)("pi")?.follow(target, PI_FILE);
+    const opened = await follower?.open();
+    follower?.close();
+    assert.equal(opened?.kind, "lines");
+    assert.deepEqual([runs[0]?.args[0], runs[0]?.args[1], runs[0]?.args[4]], ["follow", PI_ROOT, PI_FILE]);
+    assert.deepEqual(runs[0]?.target, target);
+  });
+
+  it("refuses to follow a file the helper would refuse, and runs nothing", async () => {
+    const { runners, runs } = fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" }));
+    const follower = adapterChooser(
+      runners,
+      clock,
+      noExec,
+    )("pi")?.follow(
+      { terminal: "t4", machine: null, local: true },
+      `${PI_ROOT}/--work--/2026-12-19T01-59-41-211Z_${PI_SESSION}.jsonl`,
+    );
+    const opened = await follower?.open();
+    follower?.close();
+    assert.equal(opened?.kind, "refused");
+    assert.deepEqual(runs, []);
+  });
+
+  it("answers that Pi lists no commands to the chat, and runs nothing", async () => {
+    const commands = await adapterChooser(
+      fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
+      clock,
+      noExec,
+    )("pi")?.commands({ terminal: "t4", machine: null, local: true, folder: "/work" } as never);
+    assert.equal(commands?.kind, "unknown");
+  });
+
+  it("shows no sub-agents for Pi", () => {
+    const adapter = adapterChooser(
+      fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
+      clock,
+      noExec,
+    )("pi");
+    assert.notEqual(adapter, undefined);
+    assert.equal(adapter?.subAgents, undefined);
   });
 });

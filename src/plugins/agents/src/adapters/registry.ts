@@ -1,7 +1,7 @@
 // The one place the plugin chooses an agent: the program key Herdr detects in a terminal picks the agent's adapter object,
 // which holds what the plugin has of the harness. A harness the chat has an adapter for (`chat-programs.ts` lists them)
 // has a `chat` part: how its prompt is read off the screen, how its questions, plans and permissions are read and
-// answered, and the session adapter that binds the terminal, follows its transcript and turns the lines into the port's
+// answered (either may be missing for a harness whose screen the chat cannot read yet), and the session adapter that binds the terminal, follows its transcript and turns the lines into the port's
 // conversation. A harness that only reads a conversation has none, and the chat offers nothing for it. A harness whose
 // usage is computed has a `usage` part: the watch of one terminal. A new harness joins the list below with its own
 // adapter; nothing else in the plugin names an agent.
@@ -15,7 +15,7 @@ import {
   readClaudeCodeRequest,
   subAgentTranscript,
 } from "@herdr-ade/agent-claude-code";
-import { PiConversation } from "@herdr-ade/agent-pi";
+import { bindPiTerminal, PiConversation, piSessionRootOf, PiUsageTally } from "@herdr-ade/agent-pi";
 import type {
   ConversationSource,
   Exec,
@@ -24,13 +24,14 @@ import type {
   RequestAdapter,
   UsageSnapshot,
 } from "@herdr-ade/agent-port";
-import { CLAUDE_CODE_KEY, hasChatAdapter, type ChatProgramKey } from "./chat-programs.ts";
-import { TerminalBinder, type HcRun } from "#bind/bind.ts";
+import { CLAUDE_CODE_KEY, hasChatAdapter, PI_KEY, type ChatProgramKey } from "./chat-programs.ts";
+import { TerminalBinder, type BindableTerminal, type Binding, type HcRun } from "#bind/bind.ts";
 import type { SessionAdapter } from "#chat-view/session.ts";
-import { createTranscriptFollower, type Clock } from "#follow/follow.ts";
+import { createFollowerBelow, createTranscriptFollower, type Clock } from "#follow/follow.ts";
 import type { StartWatch, UsageTarget, UsageWatch } from "#reader/read.ts";
 import { ClaudeUsage, type UsageHost } from "#usage/claude-usage.ts";
 import { ClaudeWatch } from "#usage/claude-watch.ts";
+import { RecordedUsageWatch } from "#usage/recorded-watch.ts";
 import { SharedLimits } from "#usage/shared-limits.ts";
 
 /** What a harness's session adapter is built from: the mod's helper runners, the clock, Herdr's `exec` and the binder. */
@@ -38,10 +39,13 @@ export type SessionWiring = { runners: HelperRunners; clock: Clock; exec: Exec; 
 
 /** What the chat has of a harness it can show. */
 export type ChatSupport = {
-  /** How the harness's prompt is read off its screen. */
-  prompt: ReadPrompt;
-  /** How the harness's questions, plans and permissions are read off its screen and answered with keys. */
-  requests: RequestAdapter;
+  /** How the harness's prompt is read off its screen; undefined for a harness whose screen the chat cannot read yet. */
+  prompt: ReadPrompt | undefined;
+  /**
+   * How the harness's questions, plans and permissions are read off its screen and answered with keys; undefined for a
+   * harness whose requests the chat cannot read yet.
+   */
+  requests: RequestAdapter | undefined;
   /** The session adapter for a mod's wiring: it binds the terminal, follows its transcript and asks for its commands. */
   session(wiring: SessionWiring): SessionAdapter;
 };
@@ -68,10 +72,15 @@ export type UsageSupport = {
   watcher(wiring: UsageWiring): TerminalWatcher;
 };
 
-/** The key of Pi in Herdr's program table. */
-const PI_KEY = "pi";
-
 const newClaudeCodeConversation = (): ConversationSource => new ClaudeCodeConversation();
+
+const newPiConversation = (): ConversationSource => new PiConversation();
+
+/** The binding of a terminal's Pi, from the argv herdr-core started Pi with; nothing runs for it. */
+const piBinding = (terminal: BindableTerminal): Binding => {
+  const told = bindPiTerminal({ foreground: terminal.foreground, launch: terminal.launch ?? null });
+  return told.kind === "bound" ? { ...told, agent: "pi" } : told;
+};
 
 const CLAUDE_USAGE: UsageSupport = {
   watcher: ({ runners, clock, hc, exec, host }) => {
@@ -87,6 +96,26 @@ const CLAUDE_USAGE: UsageSupport = {
             createTranscriptFollower(runners, followed, transcript, { ...options, clock }),
           totals: (counted, transcript) => usage.read(counted, transcript),
           limits: (target) => limits.read(target),
+          clock,
+        },
+        target,
+        publish,
+      );
+  },
+};
+
+/** Pi's usage: the tokens and the cost its session file records, summed over the whole file. */
+const PI_USAGE: UsageSupport = {
+  watcher: ({ runners, clock, hc }) => {
+    return (target, publish) =>
+      new RecordedUsageWatch(
+        {
+          agent: "pi",
+          hc,
+          bind: async (terminal) => piBinding(terminal),
+          follow: (followed, transcript) =>
+            createFollowerBelow(runners, followed, piSessionRootOf(transcript), transcript, { clock }),
+          newTally: () => new PiUsageTally(),
           clock,
         },
         target,
@@ -117,22 +146,44 @@ const CHAT_SUPPORT: Record<ChatProgramKey, ChatSupport> = {
 };
 
 /**
+ * Pi's chat: wired, but its button waits in `chat-programs.ts` until a Pi can be bound however it was started (a Pi
+ * typed into a shell, or one that moved to another conversation, cannot be told yet).
+ */
+const PI_CHAT: ChatSupport = {
+  prompt: undefined,
+  requests: undefined,
+  session: ({ runners, clock }) => ({
+    newConversation: newPiConversation,
+    bind: async (terminal) => piBinding(terminal),
+    forget: () => undefined,
+    follow: (target, transcript) =>
+      createFollowerBelow(runners, target, piSessionRootOf(transcript), transcript, { clock }),
+    commands: async () => ({ kind: "unknown", reason: "Pi's commands are not listed to the chat" }),
+  }),
+};
+
+/**
  * @param {string} programKey - The key of the harness's program in Herdr's program table.
  * @param {() => ConversationSource} newConversation - Makes the harness's conversation source.
- * @param {UsageSupport} [usage] - What the plugin has of the harness's usage; absent when it computes none.
+ * @param {{ usage?: UsageSupport; chat?: ChatSupport }} parts - What the plugin has of the harness's usage, absent when it
+ *   computes none; and its chat when its button waits, absent for a program whose chat the toggle offers.
  * @returns {HarnessAdapter} The harness's adapter, with a chat part when the program is one the chat has an adapter for.
  */
-function harness(programKey: string, newConversation: () => ConversationSource, usage?: UsageSupport): HarnessAdapter {
+function harness(
+  programKey: string,
+  newConversation: () => ConversationSource,
+  parts: { usage?: UsageSupport; chat?: ChatSupport } = {},
+): HarnessAdapter {
   return {
     programKey,
     newConversation,
-    chat: hasChatAdapter(programKey) ? CHAT_SUPPORT[programKey] : undefined,
-    usage,
+    chat: parts.chat ?? (hasChatAdapter(programKey) ? CHAT_SUPPORT[programKey] : undefined),
+    usage: parts.usage,
   };
 }
 
-const claudeCode = harness(CLAUDE_CODE_KEY, newClaudeCodeConversation, CLAUDE_USAGE);
-const pi = harness(PI_KEY, () => new PiConversation());
+const claudeCode = harness(CLAUDE_CODE_KEY, newClaudeCodeConversation, { usage: CLAUDE_USAGE });
+const pi = harness(PI_KEY, newPiConversation, { usage: PI_USAGE, chat: PI_CHAT });
 
 /** Every harness the plugin knows, by the key of its program in Herdr's program table. */
 const HARNESSES: ReadonlyMap<string, HarnessAdapter> = new Map(
