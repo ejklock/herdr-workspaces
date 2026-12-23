@@ -7,6 +7,7 @@ import { mountOnScriptedHost } from "@herdr-ade/view-program/testing";
 import type { Adapters, Program, SourceSub } from "@herdr-ade/view-program";
 import { paneAdapters, paneReading } from "#adapters/own-pane.ts";
 import { FocusWatch } from "#chat-view/scroll.ts";
+import { DrawnFrame } from "#ui/conversation/drawn-frame.ts";
 import type { Command, Model, Msg, Seen } from "#ui/conversation/model.ts";
 import { conversationProgram, SCROLL_POLL_MS } from "#ui/conversation/program.ts";
 import type { ScreenHandles } from "#ui/conversation/view.ts";
@@ -38,7 +39,7 @@ function mounted(pairs?: readonly (readonly [string, string])[]) {
     watch,
     "t1",
   );
-  const handles = { screen: { draw: () => "drawn" } } as unknown as ScreenHandles;
+  const handles = { frame: new DrawnFrame(), screen: { draw: () => "drawn" } } as unknown as ScreenHandles;
   const program = conversationProgram(
     {
       seen: () => nothingShown,

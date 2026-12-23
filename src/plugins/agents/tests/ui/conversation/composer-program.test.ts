@@ -13,9 +13,10 @@ import { SharedComposer } from "#ui/composer/store.ts";
 import type { ImageSource } from "#chat-view/images.ts";
 import type { ChatSession, SessionState } from "#chat-view/session.ts";
 import type { ComposerModel, ComposerMsg } from "#ui/composer/model.ts";
-import type { Command, Msg, Seen } from "#ui/conversation/model.ts";
+import { DrawnFrame } from "#ui/conversation/drawn-frame.ts";
+import type { Command, Msg, Seen, Model } from "#ui/conversation/model.ts";
 import { conversationProgram } from "#ui/conversation/program.ts";
-import type { LentParts, ScreenHandles } from "#ui/conversation/view.ts";
+
 import { recordingField } from "../composer/recording-field.ts";
 import { idleField, restingAgent, restingField, restingFieldAdapters } from "./resting-field.ts";
 
@@ -78,14 +79,14 @@ function mounted(store: SharedComposer) {
   const draws: SessionState[] = [];
   const models: ComposerModel[] = [];
   const sender: { send: ((msg: ComposerMsg) => void) | undefined } = { send: undefined };
+  const frame = new DrawnFrame();
   const handles = {
-    keyboard: {} as ScreenHandles["keyboard"],
-    clocks: {} as ScreenHandles["clocks"],
+    frame,
     screen: {
-      draw: (session: SessionState, { composer }: LentParts) => {
+      draw: ({ session, composer }: Model) => {
         draws.push(session);
-        models.push(composer.model);
-        sender.send = composer.send;
+        models.push(composer);
+        sender.send = (msg) => frame.send({ type: "composer", msg });
         return session.kind as never;
       },
     },

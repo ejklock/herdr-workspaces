@@ -48,6 +48,8 @@ import { dropClaims, focusSource, paneAdapters, paneReading, type PaneDeps } fro
 import { conversationAdapters, linkSession, loopReports, sessionSource } from "#adapters/session.ts";
 import { terminalReads } from "#adapters/terminals.ts";
 import { ChatScreen } from "#chat-view/main.ts";
+import { betweenDraws } from "#ui/conversation/between-draws.ts";
+import { DrawnFrame } from "#ui/conversation/drawn-frame.ts";
 import { makeComposerField } from "#ui/composer/view/handles.ts";
 import { conversationProgram, pinnedBy, terminalNamedBy } from "#ui/conversation/program.ts";
 import { drawReadings } from "#ui/conversation/readings.ts";
@@ -64,7 +66,7 @@ import { fieldPlaceholder, SharedComposer } from "#ui/composer/store.ts";
 import { linkImages } from "#adapters/images.ts";
 import { LaterActions, startLooking, type LookTask } from "#chat-view/looks.ts";
 import { isHostCopy } from "#chat-view/host.ts";
-import { FocusWatch } from "#chat-view/scroll.ts";
+import { FocusWatch, KeyboardWatch } from "#chat-view/scroll.ts";
 import { shownTerminalOf } from "#chat-view/shown.ts";
 import type { StatusLists } from "#chat-view/state.ts";
 import { ClockSlots } from "#ui/clocks/slots.ts";
@@ -210,6 +212,8 @@ export default class ChatView extends View {
   /** The small views of the words that move with the clock; undefined for the hidden copy, which draws none. */
   private clocks: ClockSlots<ClockEntity> | undefined;
   private mounted: ProgramCopy | undefined;
+  /** Sends the ask for the keyboard that the draw just made is to give, if it is; undefined for the hidden copy. */
+  private sendAskDrawn: (() => void) | undefined;
   /** Drops what this copy claims of the panes; undefined for the hidden copy, which claims none. */
   private leavePanes: (() => void) | undefined;
 
@@ -229,23 +233,32 @@ export default class ChatView extends View {
     const paneToken = uniqueName();
     const store = sharedComposer();
     const fieldNow = fieldReading(field, store.composer, clock.now);
-    const screen = new ChatScreen(cx, given, {
-      session: link.session,
-      composer: store.composer,
-      reads: { statusLists: reads.statusLists, layoutOptions },
-      fieldNow,
-      clock,
-      focusWatch,
-    });
+    const askDraw = (): void => cx.notify();
+    const frame = new DrawnFrame();
+    const asks = new KeyboardWatch();
     bindKeysOnce(cx, macOS);
     const keyboard: KeyboardHandles = {
       field,
       menu: cx.focus_handle(),
       pane: cx.focus_handle(),
       request: cx.focus_handle(),
-      ownField: makeOwnField((text) => screen.submitOwnWords(text)),
+      ownField: makeOwnField((text) =>
+        frame.send({ type: "request", msg: { type: "words", text, turns: between.turns() } }),
+      ),
     };
+    const { statusLists } = reads;
+    const parts = { frame, asks, session: link.session, keyboard, composer: store.composer };
+    const between = betweenDraws({ ...parts, field, fieldNow, statusLists });
     const clocks = new ClockSlots<ClockEntity>();
+    const screen = new ChatScreen({
+      ...parts,
+      between,
+      clocks,
+      layoutOptions,
+      clock,
+      focusWatch,
+      pinnedFor: pinnedBy(given),
+    });
     const program = conversationProgram(
       {
         ...drawReadings({
@@ -277,15 +290,21 @@ export default class ChatView extends View {
         clocksDue: () => clocks.due(),
         focusCommands: focusSource(nextCommand, clock.now),
         images: images.source,
-        session: sessionSource(link, () => screen.sessionArrived()),
-        composer: composerSource(store, screen.composerSeat(), field),
+        session: sessionSource(link, () => {
+          // A sub-agent is followed from the change that makes its watch, which a draw must not start.
+          link.session.openSubAgent(frame.subAgent.shown);
+        }),
+        composer: composerSource(store, between, field),
         field: composerFieldSource(field, {
-          terminal: () => screen.composerSeat().terminal(),
-          edited: (text) => screen.fieldEdited(text),
-          menu: () => screen.menuSeen(),
+          terminal: between.terminal,
+          edited: (text) => {
+            const terminal = field.holds();
+            if (terminal !== undefined) store.composer.edit(terminal, text);
+          },
+          menu: between.menuSeen,
         }),
       },
-      { screen, keyboard, clocks },
+      { frame, screen },
     );
     const log = new LogWriter({ appHome, readTextFile: (path) => readTextFile(path), writeTextFile }, "agents.log");
     const paneDeps: PaneDeps = {
@@ -295,6 +314,12 @@ export default class ChatView extends View {
     };
     this.leavePanes = () => dropClaims(paneDeps, paneToken);
     this.screen = screen;
+    // From a task right after the draw, since a render sends the program nothing; the program has the keyboard given by a
+    // command, which runs with the ones asked before it.
+    this.sendAskDrawn = () => {
+      const seq = between.askDrawn();
+      if (seq !== undefined) cx.timer.after(0, () => frame.send({ type: "keyboard", msg: { type: "drawn", seq } }));
+    };
     this.keyboard = keyboard;
     this.clocks = clocks;
     // Armed after what can throw above, so a screen that fails to build leaves no timer, and before the program starts, so
@@ -312,40 +337,40 @@ export default class ChatView extends View {
             keepLocal: (local) => {
               localHere = local;
             },
-            askDraw: () => screen.askDraw(),
+            askDraw,
           }),
           ...images.adapters,
           ...composerAdapters(store.composer, (message) => log.write("chat-view", message)),
-          ...fieldAdapters(field, store.composer, { enter: (text) => screen.pressEnter(text) }),
+          ...fieldAdapters(field, store.composer, between),
           ...menuAdapters({
             lists: { commands: () => link.session.commands(), files: () => link.session.files() },
             field,
             store: store.composer,
-            seen: () => screen.menuSeen(),
+            seen: between.menuSeen,
             now: clock.now,
             report: (message) => log.write("chat-view", message),
           }),
           ...historyAdapters({
             field,
             store: store.composer,
-            seen: () => screen.menuSeen(),
+            seen: between.menuSeen,
             report: (message) => log.write("chat-view", message),
           }),
           ...listAdapters({
-            screen: { open: (key) => screen.openEntry(key), leave: () => screen.leaveSubAgent() },
+            choose: between.choose,
             report: (message) => log.write("chat-view", message),
           }),
           ...subAgentAdapters({
             session: link.session,
             run,
-            screen: { terminal: () => screen.namedTerminal() },
+            terminal: terminalNamedBy(given),
             report: (message) => log.write("chat-view", message),
           }),
           ...keyboardAdapters({
-            focusHolder: () => screen.focusHolder(),
+            focusHolder: between.focusHolder,
             viewHasKeyboard: () => keyboard.pane.is_focused(),
             hostFocus: focused,
-            watch: screen.keyboardWatch,
+            watch: asks,
             report: (message) => log.write("chat-view", message),
           }),
           ...paneAdapters(paneDeps),
@@ -356,20 +381,14 @@ export default class ChatView extends View {
           }),
           ...scrollAdapters({
             session: link.session,
-            screen: { askRecheckDraw: () => screen.askDraw() },
+            askDraw,
             sleep: clock.sleep,
             report: (message) => log.write("chat-view", message),
           }),
           ...requestAdapters({
             desk: new RequestDesk({ hc, adapterFor: reads.requestAdapter, sleep: clock.sleep }),
-            screen: {
-              terminal: () => screen.composerSeat().terminal(),
-              focusOwn: () => keyboard.ownField.focus(),
-              // An empty field is left alone.
-              clearOwn: () => {
-                if (keyboard.ownField.value() !== "") keyboard.ownField.set_value("");
-              },
-            },
+            terminal: between.terminal,
+            ownField: keyboard.ownField,
             now: clock.now,
             report: (message) => log.write("chat-view", message),
           }),
@@ -387,7 +406,7 @@ export default class ChatView extends View {
     const drawn = this.mounted.render();
     // After the loop's draw, so the task comes after the one that runs the draw's commands: a field is filled before it
     // takes the keyboard.
-    this.screen?.tellKeyboardDrawn();
+    this.sendAskDrawn?.();
     return drawn;
   }
 

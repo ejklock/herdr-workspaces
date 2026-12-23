@@ -5,11 +5,13 @@
 // host calls are fakes and a field that records what it was told.
 import type { CommandsAnswer, FilesAnswer } from "@herdr-ade/agent-port";
 import type { Adapters, SourceSub } from "@herdr-ade/view-program";
-import type { Composer, ComposerView, SharedComposer } from "#ui/composer/store.ts";
+import type { Button, Composer, ComposerView, SharedComposer } from "#ui/composer/store.ts";
+import { MAIN_ENTRY } from "#chat-view/subagent-keys.ts";
 import type { ComposerField } from "#ui/composer/field.ts";
 import type { ReadTicket } from "#ui/composer/menu.ts";
 import type {
   ComposerCommand,
+  ComposerMsg,
   FieldCommand,
   HistoryCommand,
   ListCommand,
@@ -150,10 +152,10 @@ export function composerSource(shared: ComposerHost, seat: ComposerSeat, field: 
   };
 }
 
-/** What the screen does for the field's commands, which are calls into the part of the chat that is not yet a program. */
-export type FieldScreen = {
-  /** Enter that the completion menu left: the text the field held is sent. */
-  readonly enter: (text: string) => void;
+/** What an Enter the completion menu left acts on, read as its command runs: the terminal, the agent's status, the card's button. */
+export type EnterTarget = {
+  readonly target: () => Pick<Extract<ComposerMsg, { type: "submit" }>, "terminal" | "status">;
+  readonly button: () => Button;
 };
 
 /**
@@ -182,13 +184,13 @@ export const fieldReading =
  *
  * @param {ComposerField} field - The composer's text field.
  * @param {Pick<Composer, "draft">} store - The store, which keeps the draft each terminal's field is filled with.
- * @param {FieldScreen} screen - What the field's commands that are not about the field itself call.
+ * @param {EnterTarget} entered - What an Enter acts on.
  * @returns {Adapters<FieldCommand, Msg>} One adapter for each command of the field.
  */
 export function fieldAdapters(
   field: ComposerField,
   store: Pick<Composer, "draft">,
-  screen: FieldScreen,
+  entered: EnterTarget,
 ): Adapters<FieldCommand, Msg> {
   return {
     "composer.fillField": (c) => {
@@ -201,10 +203,10 @@ export function fieldAdapters(
       field.remake(c.placeholder);
       return CHANGED;
     },
-    "composer.enterKey": (c) => {
-      screen.enter(c.text);
-      return undefined;
-    },
+    "composer.enterKey": ({ text }) => ({
+      type: "composer",
+      msg: { type: "submit", text, button: entered.button(), ...entered.target() },
+    }),
   };
 }
 
@@ -328,28 +330,23 @@ export function historyAdapters(deps: HistoryDeps): Adapters<HistoryCommand, Msg
   };
 }
 
-/** What the list's commands need of the host: the screen, which still shows a sub-agent's conversation in place of the main agent's. */
+/** What the list's commands need of the host. */
 export type ListDeps = {
-  /** What the list's commands ask of the screen. */
-  readonly screen: {
-    /** Shows the conversation of the list's entry: `MAIN_ENTRY` or a sub-agent's call id. */
-    readonly open: (key: string) => void;
-    /** Shows the main agent's conversation in place of a sub-agent's. */
-    readonly leave: () => void;
-  };
+  /** Shows a sub-agent's conversation by its call id, or the main agent's for undefined, and moves the keyboard at once. */
+  readonly choose: (callId: string | undefined) => void;
   /** Where the line about a command that threw is written. */
   readonly report: (message: string) => void;
 };
 
 /**
- * The adapters of the list's commands. Each acts on the screen at once and answers that the card is drawn again whatever
+ * The adapters of the list's commands. Each makes its choice at once and answers that the card is drawn again whatever
  * it comes to: one that throws is written to the log and answered all the same.
  *
  * @param {ListDeps} deps - What the commands call and where a failure is written.
  * @returns {Adapters<ListCommand, Msg>} One adapter for each command; each answers a message.
  */
 export function listAdapters(deps: ListDeps): Adapters<ListCommand, Msg> {
-  const { screen, report } = deps;
+  const { choose, report } = deps;
   const run = (command: string, act: () => void): Msg => {
     try {
       act();
@@ -359,8 +356,8 @@ export function listAdapters(deps: ListDeps): Adapters<ListCommand, Msg> {
     return CHANGED;
   };
   return {
-    "composer.openEntry": (c) => run(c.type, () => screen.open(c.key)),
-    "composer.leaveSubAgent": (c) => run(c.type, () => screen.leave()),
+    "composer.openEntry": (c) => run(c.type, () => choose(c.key === MAIN_ENTRY ? undefined : c.key)),
+    "composer.leaveSubAgent": (c) => run(c.type, () => choose(undefined)),
   };
 }
 

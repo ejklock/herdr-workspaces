@@ -34,7 +34,7 @@ function mounted() {
       loadEarlier: () => does(["loadEarlier"]),
       awaitSent: (sentAt) => does(["awaitSent", sentAt]),
     },
-    screen: { askRecheckDraw: () => does(["recheckDraw"]) },
+    askDraw: () => does(["recheckDraw"]),
     sleep: clock.sleep,
     report: (line) => void lines.push(line),
   };

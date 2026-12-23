@@ -12,6 +12,7 @@ import {
   type ComposerStore,
 } from "#adapters/composer.ts";
 import { SharedComposer, type ComposerView } from "#ui/composer/store.ts";
+import { MAIN_ENTRY } from "#chat-view/subagent-keys.ts";
 import type { Shown } from "#chat-view/pending.ts";
 import type { ComposerCommand, ListCommand } from "#ui/composer/model.ts";
 import type { Msg } from "#ui/conversation/model.ts";
@@ -400,14 +401,14 @@ describe("the store as a source of messages", () => {
 });
 
 describe("the list's adapters", () => {
-  /** The adapters over a screen that records what it was told, and a log that records what was reported. */
-  function listed(over: { open?: () => void; leave?: () => void } = {}) {
-    const told: string[] = [];
+  /** The adapters over a choice that is recorded, or throws, and a log that records what was reported. */
+  function listed(broken?: string) {
+    const told: (string | undefined)[] = [];
     const reports: string[] = [];
     const built = listAdapters({
-      screen: {
-        open: over.open ?? ((key) => void told.push(`open ${key}`)),
-        leave: over.leave ?? (() => void told.push("leave")),
+      choose: (callId) => {
+        if (broken !== undefined) throw new Error(broken);
+        told.push(callId);
       },
       report: (message) => void reports.push(message),
     });
@@ -424,34 +425,27 @@ describe("the list's adapters", () => {
     assert.deepEqual(Object.keys(listed().built).sort(), ["composer.leaveSubAgent", "composer.openEntry"]);
   });
 
-  it("opens the entry on the screen once and answers that the card is drawn again", () => {
+  it("chooses the entry's sub-agent once and answers that the card is drawn again", () => {
     const { built, told } = listed();
     assert.deepEqual(run(built, OPEN), changed);
-    assert.deepEqual(told, ["open toolu_agent_1"]);
+    assert.deepEqual(told, ["toolu_agent_1"]);
   });
 
-  it("leaves the sub-agent's view on the screen once and answers that the card is drawn again", () => {
+  it("chooses the main agent once, for its entry and for a view left, and answers that the card is drawn again", () => {
     const { built, told } = listed();
     assert.deepEqual(run(built, LEAVE), changed);
-    assert.deepEqual(told, ["leave"]);
+    assert.deepEqual(run(built, { type: "composer.openEntry", key: MAIN_ENTRY }), changed);
+    assert.deepEqual(told, [undefined, undefined]);
   });
 
   it("answers all the same, and writes the line to the log, when opening the entry throws", () => {
-    const { built, reports } = listed({
-      open: () => {
-        throw new Error("no such entry");
-      },
-    });
+    const { built, reports } = listed("no such entry");
     assert.deepEqual(run(built, OPEN), changed);
     assert.deepEqual(reports, ['The command "composer.openEntry" failed: Error: no such entry']);
   });
 
   it("answers all the same, and writes the line to the log, when leaving the sub-agent's view throws", () => {
-    const { built, reports } = listed({
-      leave: () => {
-        throw new Error("no main conversation");
-      },
-    });
+    const { built, reports } = listed("no main conversation");
     assert.deepEqual(run(built, LEAVE), changed);
     assert.deepEqual(reports, ['The command "composer.leaveSubAgent" failed: Error: no main conversation']);
   });

@@ -9,12 +9,12 @@ import {
   historyAdapters,
   listAdapters,
   menuAdapters,
-  type FieldScreen,
+  type EnterTarget,
 } from "#adapters/composer.ts";
 import { appAdapters } from "#adapters/app.ts";
 import { paneAdapters } from "#adapters/own-pane.ts";
 import { linkImages, type ImageDeps } from "#adapters/images.ts";
-import { requestAdapters, type RequestScreen } from "#adapters/request.ts";
+import { requestAdapters, type OwnField } from "#adapters/request.ts";
 import { scrollAdapters } from "#adapters/scroll.ts";
 import { subAgentAdapters, type SubAgentDeps } from "#adapters/sub-agent.ts";
 import type { RequestDesk } from "#chat-view/requests.ts";
@@ -137,7 +137,7 @@ export const restingFieldAdapters = (): Adapters<
   ...subAgentAdapters({} as SubAgentDeps),
   ...scrollAdapters({
     session: { loadEarlier: () => undefined, awaitSent: () => undefined },
-    screen: { askRecheckDraw: () => undefined },
+    askDraw: () => undefined,
     sleep: unanswered,
     report: () => undefined,
   }),
@@ -151,11 +151,12 @@ export const restingFieldAdapters = (): Adapters<
   }),
   ...requestAdapters({
     desk: {} as Pick<RequestDesk, "look" | "answer">,
-    screen: {} as RequestScreen,
+    terminal: () => undefined,
+    ownField: {} as OwnField,
     now: () => 0,
     report: () => undefined,
   }),
-  ...fieldAdapters({} as ComposerField, {} as Pick<Composer, "draft">, {} as FieldScreen),
+  ...fieldAdapters({} as ComposerField, {} as Pick<Composer, "draft">, {} as EnterTarget),
   ...menuAdapters({
     lists: { commands: () => Promise.reject(new Error("no list")), files: () => Promise.reject(new Error("no list")) },
     field: {} as ComposerField,
@@ -170,5 +171,5 @@ export const restingFieldAdapters = (): Adapters<
     seen: restingMenu,
     report: () => undefined,
   }),
-  ...listAdapters({ screen: { open: () => undefined, leave: () => undefined }, report: () => undefined }),
+  ...listAdapters({ choose: () => undefined, report: () => undefined }),
 });

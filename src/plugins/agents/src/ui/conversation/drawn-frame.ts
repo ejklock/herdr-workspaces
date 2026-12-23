@@ -1,0 +1,69 @@
+// The frame drawn last, for the code that runs between two draws: a press, a tick, a command and the shared composer's
+// questions act on what the person sees, which is what the last draw was given, and not on a model still to be drawn. The
+// view fills it as it draws. Beside the model it keeps what only the drawing knows: what was attached, whether the main
+// area was drawn and whether the chat was given a size. Pure: it imports no Herdr and no kit.
+import type { KeyboardHolder } from "#ui/conversation/keyboard.ts";
+import { initialModel, type Model, type Msg } from "#ui/conversation/model.ts";
+import type { SubAgentModel } from "#ui/sub-agent/model.ts";
+
+/** What the last draw showed and attached, and the way to send the program a message from it. */
+export class DrawnFrame {
+  /** Whether the main scroll area was drawn, rather than a sub-agent's view or a message. */
+  mainArea = false;
+  /**
+   * Whether the chat was given a size, from the layout itself on: a tick between it and the next draw already counts it,
+   * and the model drawn last does not say it yet.
+   */
+  laidOut = false;
+  /**
+   * The sub-agent's part as the draw showed it, or as a choice since made it: an Esc that comes before the next draw goes
+   * by the choice.
+   */
+  subAgent: SubAgentModel = initialModel.subAgent;
+  private readonly holders = new Set<KeyboardHolder>();
+  private shown: Model = initialModel;
+  private dispatch: ((msg: Msg) => void) | undefined;
+
+  /**
+   * A draw starts: nothing is attached yet.
+   *
+   * @param {Model} model - What it shows.
+   * @param {(msg: Msg) => void} dispatch - Sends the program a message.
+   */
+  begin(model: Model, dispatch: (msg: Msg) => void): void {
+    this.shown = model;
+    this.dispatch = dispatch;
+    this.subAgent = model.subAgent;
+    this.mainArea = false;
+    this.holders.clear();
+  }
+
+  /** The model the last draw showed; the initial one before the first. */
+  get model(): Model {
+    return this.shown;
+  }
+
+  /** Whether anything was drawn yet. */
+  get drawn(): boolean {
+    return this.dispatch !== undefined;
+  }
+
+  /**
+   * Sends the program a message; before the first draw there is nothing to press, and nothing is sent.
+   *
+   * @param {Msg} msg - The message.
+   */
+  send(msg: Msg): void {
+    this.dispatch?.(msg);
+  }
+
+  /** The draw attached what can take the keyboard. */
+  attach(holder: KeyboardHolder): void {
+    this.holders.add(holder);
+  }
+
+  /** Whether the last draw attached it. */
+  holds(holder: KeyboardHolder): boolean {
+    return this.holders.has(holder);
+  }
+}

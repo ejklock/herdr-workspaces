@@ -131,7 +131,7 @@ export function pinnedBy(props: unknown): string | undefined {
  * Makes the root program.
  *
  * @param {ConversationHost} host - What the program reads and listens to.
- * @param {ScreenHandles} handles - The screen the program draws through, and the keyboard's handles and the small views' slots it lends the screen.
+ * @param {ScreenHandles} handles - The frame that takes the model of each draw, and the screen that draws it.
  * @returns {Program<Model, Msg, Command, ScreenHandles>} The program, ready to be mounted.
  */
 export function conversationProgram(

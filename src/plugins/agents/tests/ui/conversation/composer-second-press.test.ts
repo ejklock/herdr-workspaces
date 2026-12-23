@@ -213,6 +213,21 @@ describe("a second press of the text the first one sent or queued", () => {
   });
 });
 
+describe("Enter right after a draw that no longer finds the terminal in the app's list", () => {
+  it("sends nothing and leaves the text in the field", async () => {
+    const chat = await chatIn("idle");
+    await quiet(chat);
+    type(chat, "hello");
+    await quiet(chat);
+    listTerminals([]);
+    drawn(chat.view, chat.cx);
+    enter(chat);
+    await settled(chat);
+    assert.deepEqual(sends(), []);
+    assert.equal(fieldOf(chat).text, "hello");
+  });
+});
+
 describe("a second press of the Send button as drawn before the first press, with nothing typed since", () => {
   const files = ["/work/notes.txt"];
   for (const mode of ["steer", "queue"] as const) {

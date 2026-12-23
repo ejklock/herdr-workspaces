@@ -29,24 +29,26 @@ const broken = async (): Promise<never> => {
 };
 
 /**
- * The adapters over a desk whose methods the test gives, with what the screen was told, the lines written to the log and
+ * The adapters over a desk whose methods the test gives, with what the own-words field was told, the lines written to the log and
  * the clock the test moves.
  */
 function mounted(desk: Partial<Desk> = {}) {
   const told: string[] = [];
   const lines: string[] = [];
   const clock = { now: NOW };
+  const own = { text: "my words" };
   const adapters = requestAdapters({
     desk: { look: async () => undefined, answer: async () => ({ kind: "sent" }), ...desk },
-    screen: {
-      terminal: () => "t2",
-      focusOwn: () => void told.push("focusOwn"),
-      clearOwn: () => void told.push("clearOwn"),
+    terminal: () => "t2",
+    ownField: {
+      focus: () => void told.push("focus"),
+      value: () => own.text,
+      set_value: (text) => void told.push(`set ${JSON.stringify(text)}`),
     },
     now: () => clock.now,
     report: (line) => void lines.push(line),
   });
-  return { adapters, told, lines, clock };
+  return { adapters, told, lines, clock, own };
 }
 
 const look = { type: "request.look", terminal: "t1", turns: TURNS } as const;
@@ -104,7 +106,7 @@ describe("an answer on its way", () => {
   });
 
   const emptied: { outcome: AnswerOutcome; told: string[] }[] = [
-    { outcome: { kind: "sent" }, told: ["clearOwn"] },
+    { outcome: { kind: "sent" }, told: ['set ""'] },
     { outcome: { kind: "changed" }, told: [] },
     { outcome: { kind: "refused" }, told: [] },
     { outcome: { kind: "failed", reason: "no such terminal" }, told: [] },
@@ -234,16 +236,23 @@ describe("when the screen is read", () => {
   });
 });
 
-describe("what the card asks of the screen", () => {
+describe("the field for the person's own words", () => {
   const asks = [
-    { command: "request.focusOwn", told: "focusOwn" },
-    { command: "request.clearOwn", told: "clearOwn" },
+    { command: "request.focusOwn", told: "focus" },
+    { command: "request.clearOwn", told: 'set ""' },
   ] as const;
   for (const row of asks)
-    it(`calls the screen's ${row.told} for ${row.command}, and answers nothing`, () => {
+    it(`asks the own-words field to ${row.told} for ${row.command}, and answers nothing`, () => {
       const { adapters, told } = mounted();
       const run = adapters[row.command] as (command: { type: string }) => unknown;
       assert.equal(run({ type: row.command }), undefined);
       assert.deepEqual(told, [row.told]);
     });
+
+  it("leaves an own-words field that is already empty alone", () => {
+    const { adapters, told, own } = mounted();
+    own.text = "";
+    adapters["request.clearOwn"]({ type: "request.clearOwn" });
+    assert.deepEqual(told, []);
+  });
 });

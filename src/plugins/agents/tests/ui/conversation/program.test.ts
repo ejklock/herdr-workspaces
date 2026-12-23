@@ -7,9 +7,9 @@ import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import type { SessionAdapter, SessionState, ShownTerminal } from "#chat-view/session.ts";
 import { composerAdapters, type ComposerStore } from "#adapters/composer.ts";
 import { conversationAdapters, linkSession, sessionSource, type SessionLink } from "#adapters/session.ts";
-import type { AppSeen, Command, Msg, ObserveCommand, Seen } from "#ui/conversation/model.ts";
+import { DrawnFrame } from "#ui/conversation/drawn-frame.ts";
+import type { AppSeen, Command, Msg, ObserveCommand, Seen, Model } from "#ui/conversation/model.ts";
 import { conversationProgram, MENU_FOLLOW_MS } from "#ui/conversation/program.ts";
-import type { ScreenHandles } from "#ui/conversation/view.ts";
 import { idleField, restingAgent, restingField, restingFieldAdapters } from "./resting-field.ts";
 
 /** The composer's source for a test that has no composer: it starts, and says nothing. */
@@ -54,10 +54,9 @@ function fakeScreen() {
   return {
     drawn,
     handles: {
-      keyboard: {} as ScreenHandles["keyboard"],
-      clocks: {} as ScreenHandles["clocks"],
+      frame: new DrawnFrame(),
       screen: {
-        draw: (session: SessionState) => {
+        draw: ({ session }: Model) => {
           drawn.push(session);
           return session.kind as never;
         },

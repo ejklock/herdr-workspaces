@@ -23,9 +23,7 @@ function mounted(over: { terminal?: string | undefined } = {}) {
       loadEarlier: () => does(["loadEarlier"]),
     },
     run: (name, args) => does([name, args]),
-    screen: {
-      terminal: () => ("terminal" in over ? over.terminal : "t1"),
-    },
+    terminal: "terminal" in over ? over.terminal : "t1",
     report: (line) => void lines.push(line),
   };
   return { adapters: subAgentAdapters(deps), told, lines, broken };

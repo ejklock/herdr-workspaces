@@ -1,26 +1,21 @@
 // The request card as the root program reaches the host: the read of the agent's screen and the answer, each run by the
-// desk, and the own-words field, a call of the screen. When the screen is read is decided here: the card asks at every
+// desk, and the own-words field, moved by its handle. When the screen is read is decided here: the card asks at every
 // tick, and the read is made only once one is due. It imports nothing from Herdr or the kit, so a node
-// test runs it against a desk and a screen that are fakes.
+// test runs it against a desk and a field that are fakes.
 import type { Adapters } from "@herdr-ade/view-program";
 import type { AnswerOutcome, RequestDesk } from "#chat-view/requests.ts";
 import type { Msg } from "#ui/conversation/model.ts";
 import type { RequestHostCommand, RequestMsg } from "#ui/request/model.ts";
 
-/** What the card's commands ask of the screen. */
-export type RequestScreen = {
-  /** The terminal the chat shows now; undefined while it shows none. */
-  readonly terminal: () => string | undefined;
-  /** Gives the keyboard to the field for the person's own words. */
-  readonly focusOwn: () => void;
-  /** Empties that field; one already empty is left alone. */
-  readonly clearOwn: () => void;
-};
+/** The part of the field for the person's own words that the commands act on, as the kit's text state names it. */
+export type OwnField = { focus(): void; value(): string; set_value(text: string): void };
 
 /** What the card's commands need of the host. */
 export type RequestDeps = {
   readonly desk: Pick<RequestDesk, "look" | "answer">;
-  readonly screen: RequestScreen;
+  /** The terminal the card acts for now; undefined while it acts for none. */
+  readonly terminal: () => string | undefined;
+  readonly ownField: OwnField;
   /** The time the reads of the screen are spaced by. */
   readonly now: () => number;
   /** Where the line about a read or an answer that threw is written. */
@@ -42,14 +37,18 @@ const reasonOf = (error: unknown): string => (error instanceof Error ? error.mes
  * the last one began, 300 ms after an answer that was sent, and at once after an answer that was not; a read not made
  * answers nothing. A read that is made and an answer end in a message even when the desk throws, so the card never waits
  * for one that is not coming; an answer that went out also empties the own field as it arrives. A failed read is written
- * only when its reason is not the one written last. The others act on the screen at once and answer nothing.
+ * only when its reason is not the one written last. The others act on the field at once and answer nothing.
  *
- * @param {RequestDeps} deps - The desk, the screen, the time and where a failure is written.
+ * @param {RequestDeps} deps - The desk, the terminal, the own-words field, the time and where a failure is written.
  * @returns {Adapters<RequestHostCommand, Msg>} One adapter for each command of the card.
  */
 export function requestAdapters(deps: RequestDeps): Adapters<RequestHostCommand, Msg> {
-  const { desk, screen, now, report } = deps;
+  const { desk, terminal: shownNow, ownField, now, report } = deps;
   const failed = (command: string, error: unknown): void => report(`The command "${command}" failed: ${String(error)}`);
+  /** An empty field is left alone. */
+  const clearOwn = (): void => {
+    if (ownField.value() !== "") ownField.set_value("");
+  };
   let reading = false;
   let dueAt = 0;
   let readFailure: string | undefined;
@@ -64,7 +63,7 @@ export function requestAdapters(deps: RequestDeps): Adapters<RequestHostCommand,
       dueAt = now() + REQUEST_LOOK_MS;
       try {
         const request = await desk.look(terminal, turns);
-        return toRequest({ type: "looked", terminal, request, current: screen.terminal() });
+        return toRequest({ type: "looked", terminal, request, current: shownNow() });
       } catch (error) {
         if (String(error) !== readFailure) failed(type, error);
         readFailure = String(error);
@@ -77,14 +76,14 @@ export function requestAdapters(deps: RequestDeps): Adapters<RequestHostCommand,
       try {
         const outcome = await desk.answer(terminal, request, answer, turns);
         // Emptied as the answer arrives: a command runs after a draw, and that draw would show sent words still in the field.
-        if (outcome.kind === "sent") screen.clearOwn();
+        if (outcome.kind === "sent") clearOwn();
         return answered(outcome);
       } catch (error) {
         failed(type, error);
         return answered({ kind: "failed", reason: reasonOf(error) });
       }
     },
-    "request.focusOwn": () => screen.focusOwn(),
-    "request.clearOwn": () => screen.clearOwn(),
+    "request.focusOwn": () => ownField.focus(),
+    "request.clearOwn": clearOwn,
   };
 }
