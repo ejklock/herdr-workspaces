@@ -74,18 +74,16 @@ export function windowShared(
   };
 }
 
-const WINDOW_SOURCES: readonly { path: string; dir: boolean; optional?: true }[] = [
-  { path: "mods/workspaces", dir: true },
-  { path: "mods/editor", dir: true, optional: true },
-  { path: "mods/editor-files", dir: true, optional: true },
-  { path: "mods/editor-changes", dir: true, optional: true },
-  { path: "mods/editor-diff", dir: true, optional: true },
-  { path: "mods/editor-search", dir: true, optional: true },
-  { path: "mods/chat", dir: true, optional: true },
-  { path: "mods/chat-view", dir: true, optional: true },
-  { path: "mods/usage", dir: true, optional: true },
-  { path: "mods/pane-header", dir: true, optional: true },
-  { path: "mods/auto-tabs", dir: true, optional: true },
+type WindowSource = { path: string; dir: boolean; optional?: true };
+
+const OWN_MOD = "mods/workspaces";
+
+/** Where a plugin's installer puts the programs its mods run; the mods look for them under their own app home. */
+const HELPER = "helpers/reader-helper";
+
+/** What a window needs of the main home beside its mods. */
+const WINDOW_SOURCES: readonly WindowSource[] = [
+  { path: HELPER, dir: true, optional: true },
   { path: "layouts/Workspaces.json", dir: false },
   { path: "layouts/.state", dir: true, optional: true },
   { path: "keys.json", dir: false, optional: true },
@@ -93,11 +91,21 @@ const WINDOW_SOURCES: readonly { path: string; dir: boolean; optional?: true }[]
   { path: "themes", dir: true, optional: true },
 ];
 
-/** The optional sources of the main home the open plan mirrors when they exist, as paths relative to it. */
+/** The optional sources of the main home, beside its mods, the open plan mirrors when they exist, as paths relative to it. */
 export const OPTIONAL_WINDOW_SOURCES: readonly string[] = WINDOW_SOURCES.filter((s) => s.optional).map((s) => s.path);
 
 /** The folder names the editor mods had before they were renamed; a window home may still hold copies. */
 const EARLIER_MODS = ["my-files", "my-changes", "my-diff"];
+
+/** The sources an open mirrors: this mod, every other mod folder in `present` the open does not remove, and the rest. */
+function sourcesOf(present: readonly string[]): WindowSource[] {
+  const leftOut = new Set([OWN_MOD, ...EARLIER_MODS.map((name) => `mods/${name}`)]);
+  const mods = [OWN_MOD, ...present.filter((path) => path.startsWith("mods/") && !leftOut.has(path))];
+  return [
+    ...mods.map((path) => ({ path, dir: true })),
+    ...WINDOW_SOURCES.filter((s) => !s.optional || present.includes(s.path)),
+  ];
+}
 
 /** One step of the plan that opens a workspace in a new window. */
 export type OpenStep =
@@ -113,12 +121,12 @@ export type OpenStep =
  * What opening a workspace in a new Herdr window does, in order: check the window is not already running, make its
  * folders, remove the earlier editor mod folders, remove the layout file an earlier version named in lower case (the
  * volume ignores case, so copying over it would keep the old spelling in the folder), mirror each source of the main
- * home that `present` lists (the optional ones that exist), write its shared state, launch it. Writes only under the
- * window's home.
+ * home that `present` lists (its mod folders and the optional sources that exist), write its shared state, launch it.
+ * Writes only under the window's home.
  *
  * @param {{ userHome: string, mainHome: string, id: string | null | undefined, appHome: string, present: string[] }} request -
  *   The user's home, the home where the store lives (`mainHome`), the workspace to open (none for Default), this
- *   window's own app home, and the optional sources found in the main home.
+ *   window's own app home, and the mod folders and optional sources found in the main home.
  * @returns {OpenStep[] | undefined} The steps; undefined when the id has no window home or the window home is this window's own.
  */
 export function openPlan({
@@ -136,7 +144,7 @@ export function openPlan({
 }): OpenStep[] | undefined {
   const home = windowHome(userHome, id);
   if (home === undefined || home === appHome) return undefined;
-  const mirrors = WINDOW_SOURCES.filter((s) => !s.optional || present.includes(s.path)).map((s): OpenStep => ({
+  const mirrors = sourcesOf(present).map((s): OpenStep => ({
     kind: "mirror",
     from: `${mainHome}/${s.path}`,
     to: `${home}/${s.path}`,
@@ -144,7 +152,10 @@ export function openPlan({
   }));
   return [
     { kind: "running", socket: `${home}/herdr-app.sock` },
-    { kind: "folders", paths: [home, `${home}/mods`, `${home}/layouts`] },
+    {
+      kind: "folders",
+      paths: [home, `${home}/mods`, `${home}/layouts`, ...(present.includes(HELPER) ? [`${home}/helpers`] : [])],
+    },
     { kind: "removeFolders", paths: EARLIER_MODS.map((name) => `${home}/mods/${name}`) },
     { kind: "remove", path: `${home}/layouts/workspaces.json` },
     ...mirrors,

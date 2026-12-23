@@ -28,8 +28,18 @@ type Host = typeof runHost;
 // its socket (or a deadline passes) or its open fails.
 const opening = new Set<string>();
 
-/** Which of the optional sources exist in the main home, as the relative paths `planOpen` takes. */
+/** The mod folders installed in the main home, a linked one included, as paths relative to it; throws when they cannot be listed. */
+async function installedMods(host: Host, mainHome: string): Promise<string[]> {
+  const args = ["-L", `${mainHome}/mods`, "-mindepth", "1", "-maxdepth", "1", "-type", "d", "!", "-name", ".*"];
+  const listing = await host({ verb: "exec", command: "/usr/bin/find", args });
+  if (listing.code !== 0) throw new Error(failure("Listing the installed mods", listing.stderr));
+  const root = `${mainHome}/`;
+  return listing.stdout.split("\n").flatMap((path) => (path.startsWith(root) ? [path.slice(root.length)] : []));
+}
+
+/** The mod folders and the optional sources the main home holds, as the relative paths `planOpen` takes. */
 async function presentSources(host: Host, mainHome: string): Promise<string[]> {
+  const mods = await installedMods(host, mainHome);
   const found = await Promise.all(
     OPTIONAL_WINDOW_SOURCES.map(async (path) =>
       (await host({ verb: "exec", command: "/bin/test", args: ["-e", `${mainHome}/${path}`] })).code === 0
@@ -37,7 +47,7 @@ async function presentSources(host: Host, mainHome: string): Promise<string[]> {
         : undefined,
     ),
   );
-  return found.filter((path) => path !== undefined);
+  return [...mods, ...found.filter((path) => path !== undefined)];
 }
 
 // A live Herdr answers on its socket; nc exits 0 once it connected, whatever the stale file a crash left behind.

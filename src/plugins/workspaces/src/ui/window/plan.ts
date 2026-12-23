@@ -80,7 +80,7 @@ export type OpenWindowPlan =
  *
  * @param {{ userHome: string, mainHome: string, id: string | null | undefined, appHome: string, present: readonly string[] }} request -
  *   The user's home, the home that holds the store, the workspace (none for Default), this window's app home and the
- *   optional sources found in the main home.
+ *   mod folders and optional sources found in the main home.
  * @returns {OpenWindowPlan} The steps; or a notice when the id names no window folder or the folder is this window's own.
  */
 export function planOpen(request: {
