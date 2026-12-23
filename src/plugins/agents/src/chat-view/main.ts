@@ -424,12 +424,6 @@ export class ChatScreen {
     const env: DrawEnv = {
       ...this.drawEnv(this.subAgentEnv(palette, width), pictures),
       entering: this.model.scroll.entering,
-      columnMeasured: (width, cx) => {
-        const measured = Math.round((width / this.model.app.zoom) * 2) / 2;
-        if (this.column === measured) return;
-        this.column = measured;
-        cx.notify();
-      },
     };
     const turns = rows.map((turn) => drawTurn(env, turn));
     this.model.scroll.pending.forEach((message) => turns.push(drawPending(env, message)));
@@ -767,8 +761,8 @@ export class ChatScreen {
   }
 
   /**
-   * What the drawing of the rows needs of this view, for the main conversation and a sub-agent's alike; the main
-   * conversation's turns also enter and its column is measured, a sub-agent's are drawn in place.
+   * What the drawing of the rows needs of this view, for the main conversation and a sub-agent's alike, whose columns are
+   * one width; the main conversation's turns also enter, a sub-agent's are drawn in place.
    */
   private drawEnv(subAgents: SubAgentEnv, images: ImageEnv): DrawEnv {
     return {
@@ -789,7 +783,12 @@ export class ChatScreen {
         cx.notify();
       },
       column: this.column,
-      columnMeasured: () => undefined,
+      columnMeasured: (width, cx) => {
+        const measured = Math.round((width / this.model.app.zoom) * 2) / 2;
+        if (this.column === measured) return;
+        this.column = measured;
+        cx.notify();
+      },
       images,
       subAgents,
     };
