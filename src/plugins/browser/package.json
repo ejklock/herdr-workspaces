@@ -21,7 +21,8 @@
     "install:files": "npm run build && bin/install-files \"$HOME/.config/herdr-app\"",
     "pretypecheck": "sh ../../../bin/plugin/copy-types",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
-    "test": "node --test"
+    "test": "node ../../../bin/run-tests.mjs unit",
+    "test:heavy": "node ../../../bin/run-tests.mjs heavy"
   },
   "dependencies": {
     "@herdr-ade/kernel": "*",

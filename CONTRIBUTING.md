@@ -3,10 +3,16 @@
 ## Development
 
 ```sh
-npm test                                   # this repository's tests, then each plugin's
+npm test                                   # the unit tests of every package: no test may start a program
+npm run test:heavy                         # the tests that start one (the installer, git, rg, cargo, a shell), a few minutes
 bin/install <scratch app home>
 herdr-app check <scratch app home>/mods/workspaces
 ```
+
+A unit test lives in a package's `tests/` folder (at the root, beside its script in `bin/`), a heavy one in `tests-heavy/` (at the root,
+`test/heavy/`). `bin/run-tests.mjs` runs each unit file in a process that has no permission to start another, so a test in the wrong
+folder fails with `ERR_ACCESS_DENIED`. Both commands work in one package's folder too, and there
+`npm test -- --test-name-pattern=<text>` runs only the matching tests. A pull request runs both.
 
 Switch a window to the layout and back:
 

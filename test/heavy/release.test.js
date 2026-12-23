@@ -5,7 +5,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 
-const release = resolve(import.meta.dirname, "release.js");
+const release = resolve(import.meta.dirname, "..", "..", "bin", "release.js");
 const workflowPage = "https://github.com/ejklock/herdr-workspaces/actions/workflows/release.yml";
 const pullRequestUrl = "https://github.com/ejklock/herdr-workspaces/pull/99";
 
@@ -457,7 +457,10 @@ test("releasing 9.9.9 ends by naming @ejklock/herdr-ade as the staged package to
 });
 
 test("the release workflow tries the packed @ejklock/herdr-ade through its herdr-ade command and stages that tarball", () => {
-  const workflow = readFileSync(resolve(import.meta.dirname, "..", ".github", "workflows", "release.yml"), "utf8");
+  const workflow = readFileSync(
+    resolve(import.meta.dirname, "..", "..", ".github", "workflows", "release.yml"),
+    "utf8",
+  );
   const tarball = '"${RUNNER_TEMP}/package/ejklock-herdr-ade-${GITHUB_REF_NAME#v}.tgz"';
   for (const line of [
     `npx --yes --package ${tarball} herdr-ade "\${RUNNER_TEMP}/app-home"`,

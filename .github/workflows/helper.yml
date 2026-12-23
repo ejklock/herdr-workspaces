@@ -78,4 +78,4 @@ jobs:
           node-version: 26
 
       - name: Run the install scripts the plugin sends to a Windows machine
-        run: node --test --test-timeout=120000 src/plugins/agents/tests/helper/windows-scripts.test.ts
+        run: node --test --test-timeout=120000 src/plugins/agents/tests-heavy/helper/windows-scripts.test.ts

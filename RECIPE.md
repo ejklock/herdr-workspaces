@@ -78,7 +78,7 @@ Programs it runs: `git` through `exec` (`git --no-optional-locks -c core.fsmonit
 **Done when:**
 
 - `herdr-app check mods/workspaces` passes.
-- `node --test` in the repository passes.
+- `npm test` and `npm run test:heavy` in the repository pass.
 - `herdr-app do layout.switch '{"name":"Workspaces"}'` succeeds and `herdr-app status` shows `"layout": "Workspaces"` and `"errors": []`.
 - With `workspaces/workspaces.json` holding workspaces `acme` and `personal` and the shared key `workspaces.active` set to `acme`, only the spaces of Acme's core, plus any space of another machine moved to Acme, are listed, the workspace chip reads "Acme" and Default lists only this computer's spaces.
 - Choosing "New workspace…", typing a name and pressing Enter adds it to `workspaces.json` and makes it the active one.

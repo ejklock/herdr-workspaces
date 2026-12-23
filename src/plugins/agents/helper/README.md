@@ -369,7 +369,7 @@ itself, never `cmd.exe` or `sh`.
   landed file and the temporary file are removed in every case, and nothing is placed after a failure.
 
 The PowerShell and `icacls` commands are tested for real on `windows-2025` (job `windows-scripts` in
-`.github/workflows/helper.yml`, file `src/plugins/agents/tests/helper/windows-scripts.test.ts`, which a Unix machine skips):
+`.github/workflows/helper.yml`, file `src/plugins/agents/tests-heavy/helper/windows-scripts.test.ts`, which a Unix machine skips):
 a matching hash installs and runs a stand-in program, a differing one is refused with nothing left, a folder or landing
 path with a space and an apostrophe works, a copy whose bytes changed or a folder opened to another account is replaced and
 closed again, a junction in the way is refused, and the folders list only the user and SYSTEM with no inherited entry.
