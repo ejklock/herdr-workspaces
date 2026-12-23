@@ -98,12 +98,15 @@ function columnsFor(env: Pick<ShellDrawEnv, "column">, inset: number): number {
 /** A run of a line's text in one color. */
 type Run = { text: string; color: Color };
 
+/** Characters that may take two columns, so a line's length says less than its width: from Hangul on, emoji included. */
+const WIDE = /[\u1100-\uffff]/;
+
 /**
  * The runs a line is drawn in: each blank with the run before it, and neighbors of one color together when the line fits.
- * A line too wide keeps a run per token, since it wraps between runs.
+ * A line too wide, or whose characters may be, keeps a run per token, since it wraps between runs.
  */
 function lineRuns(palette: Palette, tokens: readonly ShellToken[], prompt: string, columns: number): Run[] {
-  const fits = lineWidth(tokens) <= columns;
+  const fits = lineWidth(tokens) <= columns && !tokens.some(({ text }) => WIDE.test(text));
   const runs: Run[] = prompt === "" ? [] : [{ text: prompt, color: SHELL_DIM }];
   for (const { kind, text } of tokens) {
     const last = runs.at(-1);

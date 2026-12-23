@@ -105,6 +105,44 @@ describe("the small views of a conversation's blocks", () => {
     assert.equal(blocks.due(), false);
   });
 
+  it("are released by when they were last drawn, so the conversation gone back to keeps its own", () => {
+    const { blocks, made, host } = slots();
+    const main = many(150, "main");
+    draw(blocks, main);
+    blocks.settle(host);
+    for (const name of ["a", "b", "c", "d", "e", "f"]) {
+      draw(blocks, many(120, name));
+      blocks.settle(host);
+      draw(blocks, main);
+      assert.equal(blocks.whole, true, `back from ${name}`);
+      blocks.settle(host);
+    }
+    assert.equal(
+      made.slice(0, 150).some((view) => view.released),
+      false,
+    );
+    // The draw of the last sub-agent kept 500 beside its own 120: the 150 of the main conversation and 350 of the others.
+    assert.equal(made.filter((view) => view.released).length, 5 * 120 - 350);
+  });
+
+  it("are let go of once even when a release throws", () => {
+    const { blocks, made, host } = slots();
+    for (const name of ["a", "b", "c"]) {
+      draw(blocks, many(200, name));
+      blocks.settle(host);
+    }
+    const [first] = made;
+    assert.ok(first !== undefined);
+    first.release = () => {
+      throw new Error("gone");
+    };
+    draw(blocks, { last: "ran" });
+    assert.throws(() => blocks.settle(host), /gone/);
+    blocks.settle(host);
+    draw(blocks, { last: "ran" });
+    assert.equal(blocks.due(), false);
+  });
+
   it("are made 200 at a time, the rest due after the draw that mounts those", () => {
     const { blocks, made, host } = slots();
     for (const total of [200, 400, 450]) {

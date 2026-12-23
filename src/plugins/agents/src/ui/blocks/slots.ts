@@ -30,6 +30,7 @@ const KEPT_UNUSED = 500;
  */
 export class BlockSlots<H extends BlockHandle, E> {
   private readonly draws = new Map<string, () => E>();
+  /** The views by when a draw last mounted them, the longest ago first. */
   private readonly made = new Map<string, { view: H; stamp: string }>();
   /** The places the newest draw asked for, each with its stamp. */
   private asked = new Map<string, string>();
@@ -46,6 +47,7 @@ export class BlockSlots<H extends BlockHandle, E> {
    */
   begin(look: string): void {
     this.look = look;
+    for (const place of this.asked.keys()) if (!this.made.has(place)) this.draws.delete(place);
     this.asked = new Map();
     this.lacking = false;
   }
@@ -61,12 +63,17 @@ export class BlockSlots<H extends BlockHandle, E> {
    */
   slot(place: string, stamp: string, draw: () => E): H | E | undefined {
     if (this.asked.has(place)) return draw();
-    const view = this.made.get(place)?.view;
-    if (view === undefined && this.refused) return draw();
+    const held = this.made.get(place);
+    if (held === undefined && this.refused) return draw();
     this.asked.set(place, `${this.look}|${stamp}`);
     this.draws.set(place, draw);
-    if (view === undefined) this.lacking = true;
-    return view;
+    if (held === undefined) {
+      this.lacking = true;
+      return undefined;
+    }
+    this.made.delete(place);
+    this.made.set(place, held);
+    return held.view;
   }
 
   /** Whether the newest draw holds every block it asked for. */
@@ -89,7 +96,8 @@ export class BlockSlots<H extends BlockHandle, E> {
 
   /**
    * Has the views of changed blocks drawn again and makes the missing ones, at most `MOST_AT_ONCE`: the draw that mounts
-   * them finds the rest due. Of the views the newest draw did not ask for it releases the oldest past `KEPT_UNUSED`.
+   * them finds the rest due. Of the views the newest draw did not ask for it releases those
+   * drawn the longest ago past `KEPT_UNUSED`.
    *
    * @param {BlockHost<H, E>} host - Makes a view and has one drawn again.
    * @returns {boolean} Whether it made a view, which the chat is then to mount.
@@ -115,6 +123,7 @@ export class BlockSlots<H extends BlockHandle, E> {
   clear(): void {
     this.asked = new Map();
     this.releaseUnused(0);
+    this.draws.clear();
   }
 
   private makeAt(place: string, { make }: BlockHost<H, E>): H {
@@ -126,13 +135,14 @@ export class BlockSlots<H extends BlockHandle, E> {
     }
   }
 
-  /** Releases the views the newest draw did not ask for, oldest first, until `kept` of them are left. */
+  /** Releases the views the newest draw did not ask for, the longest ago drawn first, until `kept` of them are left. */
   private releaseUnused(kept: number): void {
     const unused = [...this.made].filter(([place]) => !this.asked.has(place));
     for (const [place, { view }] of unused.slice(0, Math.max(0, unused.length - kept))) {
-      view.release();
+      // Forgotten before it is released, so a release that throws is not asked again by every draw.
       this.made.delete(place);
       this.draws.delete(place);
+      view.release();
     }
   }
 }
