@@ -1,9 +1,9 @@
 // The screen of a chat pane: for the terminal its props name it draws the conversation of the agent's session as it
 // grows; for any other agent it names the agent and says what it can show. It never follows the focus.
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import type { Element, Entity } from "gpui-kit";
-import { ScrollHandle, TextareaState, v_flex, h_flex } from "gpui-base";
-import { ENTER, ENTER_RISE, Palette, STATUS_PULSE } from "@herdr-ade/look";
+import { ScrollHandle, TextareaState, v_flex } from "gpui-base";
+import { Palette } from "@herdr-ade/look";
 import type { Clock } from "#follow/follow.ts";
 import type { SubAgent } from "@herdr-ade/agent-port";
 import type { ComposerMsg, HistoryReading } from "#ui/composer/model.ts";
@@ -11,6 +11,17 @@ import { drawCard, LIST_ACTIONS, LIST_PANE_CONTEXT } from "#ui/composer/view/car
 import { historyOf, type HistoryKey } from "#ui/composer/input-history.ts";
 import type { MenuKey } from "#ui/composer/menu.ts";
 import { enterModifier, type Button, type Composer, type QueuedRow, type SendMode } from "#ui/composer/store.ts";
+import {
+  drawHeader,
+  drawLatest,
+  drawMessage,
+  drawNotice,
+  drawRoot,
+  HEADER_HEIGHT,
+  quietLine,
+  SIDE_PADDING,
+  type ChromeEnv,
+} from "#ui/conversation/view/chrome.ts";
 import { drawPending, drawQueued, drawTurn, type DrawEnv } from "#ui/conversation/view/draw.ts";
 import type { ImageEnv } from "#ui/images/view/draw-images.ts";
 import { SPACE } from "#ui/conversation/view/primitives.ts";
@@ -58,24 +69,12 @@ import { pinnedStep, SUB_AGENT_MISSING } from "#ui/sub-agent/pinned.ts";
 import { listedSubAgents, promptOf } from "./subagent-lines.ts";
 import { chatStateOf, type ChatState, type Status } from "./state.ts";
 
-const SIDE_PADDING = 16;
-const DOT = 7;
-const BODY_TEXT = 14;
-const LABEL_TEXT = 12;
-const BUTTON_HEIGHT = 28;
-const HEADER_HEIGHT = 44;
-const JUMP_HEIGHT = 32;
-const JUMP_BOTTOM = 16;
-
 const SCROLL_AREA = "chat-scroll";
 const SUB_AGENT_AREA = "chat-sub-agent-scroll";
 const FINDING_SUB_AGENT = "Finding the sub-agent…";
 /** A sub-agent's turns are drawn in place, with no entrance. */
 const NOTHING_ENTERS: ReadonlySet<string> = new Set();
-const FINDING_HEADLINE = "Finding the conversation…";
 const EMPTY_CONVERSATION = "No messages yet";
-
-type Unlinked = Extract<ChatState, { kind: "unlinked" }>;
 
 /** What the drawing of a conversation is given besides its state: the theme and what it asks about the pictures. */
 type Looks = { readonly palette: Palette; readonly pictures: ImageEnv };
@@ -365,7 +364,7 @@ export class ChatScreen {
    * @returns {Element} The chat's root element.
    */
   draw(model: Model): Element {
-    const { terminal, app: seen, entered, agentPrograms } = model;
+    const { terminal, app: seen, agentPrograms } = model;
     const palette = new Palette(seen.theme);
     const chat = chatStateOf({
       terminal,
@@ -376,32 +375,15 @@ export class ChatScreen {
     this.clocks.begin();
     const content = this.content(model.session, chat, { palette, pictures: this.pictureEnv() });
     this.clocks.end();
-    return (
-      v_flex()
-        .id("chat-root")
-        .size_full()
-        .bg(palette.get("background"))
-        .text_color(palette.get("foreground"))
-        .on_size_change(() => this.reveal())
-        .on_key_down((event) => this.keyDown(event.keystroke))
-        // A click anywhere in the chat asks for the keyboard, so Esc then reaches the chat; the pane it lands on is likely this copy's.
-        .on_mouse_down("left", () => {
-          this.frame.send({ type: "keyboard", msg: { type: "asked" } });
-          this.focusWatch.noteLikely(Date.now());
-        })
-        .child(
-          v_flex()
-            .id("chat-content")
-            .flex_1()
-            .min_h(0)
-            .relative()
-            .opacity(entered ? 1 : 0)
-            .top(entered ? 0 : ENTER_RISE)
-            .transition("opacity", ENTER)
-            .transition("top", ENTER)
-            .child(content),
-        )
-    );
+    return drawRoot(palette, model, content, {
+      sized: () => this.reveal(),
+      keyDown: (keystroke) => this.keyDown(keystroke),
+      // A click anywhere in the chat asks for the keyboard, so Esc then reaches the chat; the pane it lands on is likely this copy's.
+      clicked: () => {
+        this.frame.send({ type: "keyboard", msg: { type: "asked" } });
+        this.focusWatch.noteLikely(Date.now());
+      },
+    });
   }
 
   /**
@@ -420,40 +402,14 @@ export class ChatScreen {
     };
   }
 
-  /** What the chat says when there is no conversation to draw: the agent, a headline, a hint and the way back to the terminal. */
-  private message(view: SessionState, chat: ChatState, palette: Palette): Element {
-    const rows: Element[] = [];
-    if (chat.kind === "unlinked") rows.push(this.agentRow(chat, palette));
-    const { headline, hint } = this.wording(view, chat);
-    rows.push(div().text_size(BODY_TEXT).child(headline));
-    if (hint !== undefined) rows.push(div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(hint));
-    rows.push(this.terminalButton(chat, palette, 6));
-    return v_flex()
-      .size_full()
-      .items_center()
-      .justify_center()
-      .px(SIDE_PADDING)
-      .child(v_flex().w_full().max_w(this.columnWidth()).items_center().gap(10).children(rows));
+  /** What the frame around the content is drawn with. */
+  private chromeEnv(palette: Palette): ChromeEnv {
+    return { palette, send: (msg) => this.frame.send(msg) };
   }
 
   /** The chat column's largest width, from the options the model holds. */
   private columnWidth(): ColumnWidth {
     return columnWidth(chatWidth(this.model.app.options));
-  }
-
-  private wording(view: SessionState, chat: ChatState): { headline: string; hint: string | undefined } {
-    switch (view.kind) {
-      case "cant-tell":
-      case "unsupported":
-      case "failed":
-      case "stopped":
-        return { headline: view.text, hint: view.hint };
-      case "finding":
-        return { headline: FINDING_HEADLINE, hint: undefined };
-      case "no-conversation":
-      case "conversation":
-        return { headline: chat.headline, hint: chat.kind === "unlinked" ? chat.hint : undefined };
-    }
   }
 
   /** The agent's header and, under it, the conversation in a scroll area that follows its newest row. */
@@ -463,6 +419,7 @@ export class ChatScreen {
     { palette, pictures }: Looks,
   ): Element {
     const width = this.columnWidth();
+    const chrome = this.chromeEnv(palette);
     const rows = this.rowModel.of(view.turns, toolCallsShown(this.model.app.options));
     const env: DrawEnv = {
       ...this.drawEnv(this.subAgentEnv(palette, width), pictures),
@@ -487,36 +444,21 @@ export class ChatScreen {
     const tracked = area.track_scroll(this.scroll);
     this.frame.mainArea = true;
     this.settlePending(view);
-    const content: Element[] =
-      turns.length === 0
-        ? [div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(EMPTY_CONVERSATION)]
-        : turns;
+    const content: Element[] = turns.length === 0 ? [quietLine(palette, EMPTY_CONVERSATION)] : turns;
     this.placeArea(content.length);
     // The margin under the last row is part of the marker, not a padding of the area: showing the marker is then the end.
     const marker = conversationEndSpacer(SPACE.section) + SPACE.medium;
     return v_flex()
       .size_full()
-      .child(this.header(chat, palette))
-      .children(
-        view.notice === undefined
-          ? []
-          : [
-              div()
-                .w_full()
-                .px(SIDE_PADDING)
-                .py(6)
-                .text_size(LABEL_TEXT)
-                .text_color(palette.get("blocked"))
-                .child(view.notice),
-            ],
-      )
+      .child(drawHeader(chrome, chat))
+      .children(view.notice === undefined ? [] : [drawNotice(palette, view.notice)])
       .child(
         v_flex()
           .relative()
           .flex_1()
           .min_h(0)
           .child(tracked.children(content).child(div().id("chat-bottom").w_full().h(marker).flex_shrink_0()))
-          .child(this.jumpButton(palette))
+          .child(drawLatest(chrome, this.model))
           .children(drawPill(palette, this.model.pill.mark, { column: width, sidePadding: SIDE_PADDING })),
       )
       .children(
@@ -549,17 +491,17 @@ export class ChatScreen {
    */
   private content(view: SessionState, chat: ChatState, looks: Looks): Element {
     const { palette } = looks;
-    if (view.kind !== "conversation") return this.message(view, chat, palette);
+    const message = (said: SessionState): Element =>
+      drawMessage(this.chromeEnv(palette), this.columnWidth(), said, chat);
+    if (view.kind !== "conversation") return message(view);
     const agent = this.shownAgent();
     if (agent !== undefined) return this.subAgentView(view, agent, looks);
     if (this.frame.subAgent.pinned !== undefined) {
       const missing = pinnedStep(false, view.earlier).show === "missing";
-      return this.message(
+      return message(
         missing
           ? { kind: "stopped", text: SUB_AGENT_MISSING.headline, hint: SUB_AGENT_MISSING.hint }
           : { kind: "finding" },
-        chat,
-        palette,
       );
     }
     return this.conversation(view, chat, looks);
@@ -884,12 +826,7 @@ export class ChatScreen {
     const content: Element[] = split.prompt === undefined ? [] : [drawPromptCard(subAgents, split.prompt)];
     content.push(...split.turns.map((turn) => drawTurn(env, turn)));
     if (unread)
-      content.push(
-        div()
-          .text_size(LABEL_TEXT)
-          .text_color(subAgents.palette.get("muted"))
-          .child(agent.state === "running" ? FINDING_SUB_AGENT : EMPTY_CONVERSATION),
-      );
+      content.push(quietLine(subAgents.palette, agent.state === "running" ? FINDING_SUB_AGENT : EMPTY_CONVERSATION));
     content.push(...drawWorkingFooter(subAgents, agent));
     return content;
   }
@@ -996,92 +933,5 @@ export class ChatScreen {
       click: (option) =>
         this.frame.send({ type: "request", msg: { type: "click", option, turns: this.between.turns() } }),
     });
-  }
-
-  private header(chat: ChatState, palette: Palette): Element {
-    return h_flex()
-      .w_full()
-      .h(HEADER_HEIGHT)
-      .px(SIDE_PADDING)
-      .flex_shrink_0()
-      .items_center()
-      .justify_between()
-      .border_b(1)
-      .border_color(palette.get("border"))
-      .child(
-        chat.kind === "unlinked"
-          ? this.agentRow(chat, palette)
-          : div().text_size(BODY_TEXT).font_medium().child("Conversation"),
-      )
-      .child(this.terminalButton(chat, palette, 0));
-  }
-
-  /** The button that fades in once the person scrolled up and takes them back to the newest row. */
-  private jumpButton(palette: Palette): Element {
-    const visible = this.model.scroll.jump;
-    return h_flex()
-      .absolute()
-      .bottom(JUMP_BOTTOM)
-      .left_0()
-      .right_0()
-      .justify_center()
-      .child(
-        h_flex()
-          .id("chat-jump")
-          .h(JUMP_HEIGHT)
-          .px(14)
-          .gap(6)
-          .items_center()
-          .rounded_full()
-          .bg(palette.get("raised"))
-          .border(1)
-          .border_color(palette.get("border"))
-          .opacity(visible ? 1 : 0)
-          .transition("opacity", ENTER)
-          .when(visible, (button) =>
-            button
-              .cursor_pointer()
-              .hover((style) => style.bg(palette.get("hover")))
-              .on_click(() => this.frame.send({ type: "scroll", msg: { type: "latest" } })),
-          )
-          .child(svg("mods/chat-view/arrow-down.svg").size(14).text_color(palette.get("muted")))
-          .child(div().text_size(LABEL_TEXT).font_medium().child("Latest")),
-      );
-  }
-
-  private agentRow(state: Unlinked, palette: Palette): Element {
-    const row = h_flex()
-      .items_center()
-      .gap(8)
-      .child(svg("mods/chat-view/bot.svg").size(16).text_color(palette.get("muted")));
-    if (state.status !== undefined) row.child(this.statusDot(state.status, palette));
-    row.child(div().text_size(BODY_TEXT).font_medium().child(state.program));
-    if (state.status !== undefined)
-      row.child(div().text_size(LABEL_TEXT).text_color(palette.get("dim")).child(state.status));
-    return row;
-  }
-
-  /** A working agent's dot pulses; any other status holds still. */
-  private statusDot(status: Status, palette: Palette): Element {
-    const dot = div().id(`chat-status-${status}`).size(DOT).rounded_full().bg(palette.get(status));
-    return status === "working" ? dot.loop("opacity", STATUS_PULSE) : dot;
-  }
-
-  private terminalButton(state: ChatState, palette: Palette, top: number): Element {
-    return h_flex()
-      .id("chat-terminal")
-      .h(BUTTON_HEIGHT)
-      .px(12)
-      .gap(6)
-      .mt(top)
-      .items_center()
-      .rounded_full()
-      .cursor_pointer()
-      .bg(palette.get("raised"))
-      .text_color(palette.get("foreground"))
-      .hover((style) => style.bg(palette.get("hover")))
-      .on_click(() => this.frame.send({ type: "appEvent", msg: { type: "back" } }))
-      .child(svg("mods/chat-view/square-terminal.svg").size(14).text_color(palette.get("muted")))
-      .child(div().text_size(LABEL_TEXT).font_medium().child(state.action));
   }
 }
