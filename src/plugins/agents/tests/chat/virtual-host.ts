@@ -26,18 +26,33 @@ Object.defineProperty(globalThis, "localStorage", {
   },
 });
 
+/** A task or a timer of the block, as Herdr hands it back. */
+type HostTask = { cancel: () => void; is_done: () => boolean };
+
+/** A block or a task, which goes no further once it stopped. */
+type Stoppable = { stopped: boolean };
+
 /** What the block's context gives the toggle. */
 type Context = {
   sleep: (ms: number) => Promise<void>;
-  spawn: (task: (cx: Context) => unknown) => void;
+  spawn: (task: (cx: Context) => unknown) => HostTask;
   notify: () => void;
-  timer: { every: (ms: number, tick: (cx: Context) => void) => void };
+  timer: {
+    every: (ms: number, tick: (cx: Context) => void) => HostTask;
+    after: (ms: number, run: (cx: Context) => void) => HostTask;
+  };
 };
+
+/** What the entry's class gives Herdr. */
+type Block = { init(props: unknown, cx: Context): void; render(cx: Context): unknown };
+
+/** A pane as the app lists it, with the program its terminal runs when one is known. */
+export type HostPane = PaneRow & { program?: { key: string } };
 
 // The entry's specifier is a variable so the test typecheck, which has no Herdr types, does not follow it.
 const ENTRY = "#chat/main.ts";
 const { default: ChatToggle } = (await import(ENTRY)) as {
-  default: new () => { init(props: unknown, cx: Context): void };
+  default: new () => Block;
 };
 
 /** How long each command takes to show, in milliseconds. */
@@ -51,6 +66,9 @@ export const LATENCIES: Latencies = {
   "terminal.keep": 101,
   "pane.close": 62,
 };
+
+/** The time between a block's ask for a draw and the draw, when it is drawn. */
+const FRAME_MS = 16;
 
 /** The time between a reload's cut and the start of the next block: its first look comes 100 ms later. */
 const BOOT_MS = 41;
@@ -71,7 +89,7 @@ export const TABS = {
 const drained = (): Promise<unknown> => new Promise((resolve) => setImmediate(resolve));
 
 export type Setup = {
-  rows: readonly PaneRow[];
+  rows: readonly HostPane[];
   focus?: string;
   latencies?: Latencies;
   /** The terminals that exist and have no pane. */
@@ -83,7 +101,7 @@ export type Setup = {
 export class VirtualHost implements Herdr {
   now = 1_000_000;
   private readonly began = this.now;
-  private rows: PaneRow[];
+  private rows: HostPane[];
   private focus: string | undefined;
   private readonly latencies: Latencies;
   private readonly known: readonly string[];
@@ -91,10 +109,14 @@ export class VirtualHost implements Herdr {
   private order = 0;
   private opened = 0;
   private block = { stopped: true };
+  /** The sleeps that end only once they are let go; undefined while a sleep ends at its time. */
+  private held: (() => void)[] | undefined;
   private listeners: { heard: (command: string) => void; block: { stopped: boolean } }[] = [];
   readonly stored: Map<string, string>;
   readonly shared = new Map<string, unknown>();
   readonly notes: string[] = [];
+  /** The key of every write of a shared value, in order. */
+  readonly sharedWrites: string[] = [];
   /** What the block's timer threw. */
   readonly faults: string[] = [];
   /** Every command run, as `<ms since the host was made> <command> <arguments>`. */
@@ -106,6 +128,20 @@ export class VirtualHost implements Herdr {
   late = { panes: false, terminals: false };
   /** A terminal whose keep never applies. */
   lostKeep: string | undefined;
+  /** How long the app takes to show a focus, in milliseconds. */
+  focusTakes = 0;
+  /** How many of the next keeps land beside the wrong pane: at the end of the other tab. */
+  strayKeeps = 0;
+  /** Whether the app still restores its tabs, when it lists no pane. */
+  restoring = false;
+  /** Why the pane list throws now; undefined while it answers. */
+  panesFail: string | undefined;
+  /** Why the wait for a command fails; undefined while it waits. */
+  waitFails: string | undefined;
+  /** How many of the block's asks for a draw are answered: Herdr draws no block it does not show. */
+  draws = Number.POSITIVE_INFINITY;
+  /** Each command run, with the intents the storage held as it ran. */
+  readonly intentsAt: { command: string; intents: string }[] = [];
 
   constructor({ rows, focus = "p1", latencies = LATENCIES, parked = [], stored = {} }: Setup) {
     this.rows = [...rows, OTHER];
@@ -142,31 +178,87 @@ export class VirtualHost implements Herdr {
   start(): void {
     const block = { stopped: false };
     this.block = block;
-    const cx: Context = {
-      sleep: (ms) =>
-        new Promise((resolve) => {
-          this.at(ms, () => {
-            if (!block.stopped) resolve();
-          });
-        }),
-      spawn: (task) => void task(cx),
-      notify: () => undefined,
+    const view = new ChatToggle();
+    const cx = this.contextOf(block, () => {
+      if (this.draws <= 0) return;
+      this.draws -= 1;
+      this.at(FRAME_MS, () => {
+        if (!block.stopped) view.render(cx);
+      });
+    });
+    view.init({}, cx);
+    // Herdr draws a block it shows once it started, asked or not.
+    cx.notify();
+  }
+
+  /** A timer of the block, which no longer runs once the block stopped or it was cancelled. */
+  private timed(ms: number, tick: () => void, { block, repeats }: { block: Stoppable; repeats: boolean }): HostTask {
+    const timer = { over: false };
+    const due = (): void => {
+      if (block.stopped || timer.over) return;
+      timer.over = !repeats;
+      this.guarded(tick);
+      if (repeats) this.at(ms, due);
+    };
+    this.at(ms, due);
+    return { cancel: () => void (timer.over = true), is_done: () => timer.over };
+  }
+
+  /** Runs what a timer runs, and keeps what it threw. */
+  private guarded(tick: () => void): void {
+    try {
+      tick();
+    } catch (error) {
+      this.faults.push(String(error));
+    }
+  }
+
+  /** Starts a task of the block, and keeps what it threw. */
+  private started(body: (cx: Context) => unknown, block: Stoppable, notify: () => void): HostTask {
+    const task = { stopped: false, done: false };
+    const settle = (): void => void (task.done = true);
+    void (async () => body(this.contextOf(block, notify, task)))()
+      .catch((error: unknown) => void this.faults.push(String(error)))
+      .then(settle);
+    return { cancel: () => void (task.stopped = true), is_done: () => task.done };
+  }
+
+  /** The context of a task: what it waits for never ends once the block stopped or the task was cancelled. */
+  private contextOf(block: Stoppable, notify: () => void, task: Stoppable = block): Context {
+    const tickWith = (tick: (cx: Context) => void) => () => tick(this.contextOf(block, notify));
+    const sleep = (ms: number, resolve: () => void): void => {
+      const wake = (): void => {
+        if (!block.stopped && !task.stopped) resolve();
+      };
+      if (this.held === undefined) this.at(ms, wake);
+      else this.held.push(wake);
+    };
+    return {
+      sleep: (ms) => new Promise((resolve) => sleep(ms, resolve)),
+      spawn: (body) => this.started(body, block, notify),
+      notify,
       timer: {
-        every: (ms, tick) => {
-          const again = (): void => {
-            if (block.stopped) return;
-            try {
-              tick(cx);
-            } catch (error) {
-              this.faults.push(String(error));
-            }
-            this.at(ms, again);
-          };
-          this.at(ms, again);
-        },
+        every: (ms, tick) => this.timed(ms, tickWith(tick), { block, repeats: true }),
+        after: (ms, tick) => this.timed(ms, tickWith(tick), { block, repeats: false }),
       },
     };
-    new ChatToggle().init({}, cx);
+  }
+
+  /** From now on a sleep does not end, as when a task stops without finishing, until `letGo`. */
+  hold(): void {
+    this.held ??= [];
+  }
+
+  /** Ends the sleeps held, and holds none from now on. */
+  letGo(): void {
+    const held = this.held ?? [];
+    this.held = undefined;
+    for (const wake of held) wake();
+  }
+
+  /** Focuses a pane as a person does, at once. */
+  focusOn(pane: string): void {
+    this.focus = pane;
   }
 
   /** A mods reload: the running block stops where it waits, and the next one starts. */
@@ -177,6 +269,7 @@ export class VirtualHost implements Herdr {
   }
 
   nextCommand(): Promise<string> {
+    if (this.waitFails !== undefined) return Promise.reject(new Error(this.waitFails));
     return new Promise((heard) => this.listeners.push({ heard, block: this.block }));
   }
 
@@ -194,7 +287,9 @@ export class VirtualHost implements Herdr {
     this.stored.set(name, value);
   }
 
-  panes(): PaneRow[] {
+  panes(): HostPane[] {
+    if (this.panesFail !== undefined) throw new Error(this.panesFail);
+    if (this.restoring) return [];
     const listed = this.late.panes ? this.rows.filter((row) => row.tab === OTHER.tab) : this.rows;
     return listed.map((row) => ({ ...row }));
   }
@@ -218,19 +313,33 @@ export class VirtualHost implements Herdr {
 
   run(command: string, args: Record<string, unknown>): void {
     this.commands.push(`${this.now - this.began} ${command} ${JSON.stringify(args)}`);
+    this.intentsAt.push({ command, intents: this.intents() });
     const { pane, terminal } = args as { pane: string; terminal: string };
     if (command === "pane.focus") {
-      this.focus = pane;
+      this.focusSoon(pane);
       return;
     }
     this.at(this.latencies[command] ?? 0, () => {
       if (command === "terminal.park") this.remove(this.rows.find((row) => row.terminal === terminal)?.pane);
       if (command === "pane.close") this.remove(pane);
       if (command === "terminal.keep" && terminal !== this.lostKeep && !this.shows(terminal))
-        this.insert(this.focus, { pane: `n${++this.opened}`, terminal });
+        this.insert(this.keptBeside(), { pane: `n${++this.opened}`, terminal });
       if (command === "pane.split") this.insert(pane, { pane: `c${++this.opened}`, terminal: null, mod: "chat-view" });
       if (command === "pane.swap") this.moveLeft(pane);
     });
+  }
+
+  /** Focuses a pane once the app shows a focus: at once, unless `focusTakes` says when. */
+  private focusSoon(pane: string): void {
+    if (this.focusTakes === 0) this.focus = pane;
+    else this.at(this.focusTakes, () => void (this.focus = pane));
+  }
+
+  /** The pane a keep lands beside: the focused one, but for a stray keep. */
+  private keptBeside(): string | undefined {
+    if (this.strayKeeps === 0) return this.focus;
+    this.strayKeeps -= 1;
+    return OTHER.pane;
   }
 
   private remove(pane: string | undefined): void {
@@ -287,6 +396,14 @@ export class VirtualHost implements Herdr {
     return this.stored.get("chat-pending") ?? "[]";
   }
 
+  /** @returns {string[]} What each line of the toggle's log says, with no time and no writer. */
+  logLines(): string[] {
+    return (this.log ?? "")
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line) => line.replace(/^\S+ chat-toggle: /, ""));
+  }
+
   /** @returns {string[]} The messages of the errors the toggle's log holds. */
   errorLines(): string[] {
     return (this.log ?? "").split("\n").flatMap((line) => /error: .*$/.exec(line)?.[0] ?? []);
@@ -305,11 +422,16 @@ export const UNCUT: Readonly<Record<string, Latencies>> = {
  * Presses the toggle four times in a tab, 20 s apart, with no reload.
  *
  * @param {Setup} setup - The tab and the latencies.
- * @param {VirtualHost["refuses"]} [refuses] - Which storage writes fail once the block runs; none by default.
+ * @param {Partial<Pick<VirtualHost, "refuses" | "draws">>} [how] - Which storage writes fail once the block runs, none by
+ *   default, and how many draws the block gets, all it asks for by default.
  * @returns {Promise<string[]>} Every command with its time, then the panes, warnings and chat panes left, and what threw.
  */
-export async function uncutToggles(setup: Setup, refuses?: VirtualHost["refuses"]): Promise<string[]> {
+export async function uncutToggles(
+  setup: Setup,
+  { refuses, draws }: Partial<Pick<VirtualHost, "refuses" | "draws">> = {},
+): Promise<string[]> {
   const run = new VirtualHost(setup);
+  if (draws !== undefined) run.draws = draws;
   run.start();
   await run.pass(250);
   if (refuses !== undefined) run.refuses = refuses;

@@ -1,19 +1,46 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { ToggleLock } from "../../src/chat/toggle-lock.ts";
+import {
+  claim,
+  FREE_LOCK,
+  isHeld,
+  progressed,
+  released,
+  type Press,
+  type ToggleLock,
+} from "../../src/chat/toggle-lock.ts";
 
 const T0 = 1_000_000;
 
+/** The lock as one block goes through it: each call takes the lock the call before gave. */
+class Locked {
+  now: ToggleLock = FREE_LOCK;
+  claim(steps: number, at: number): Press {
+    const [next, press] = claim(this.now, steps, at);
+    this.now = next;
+    return press;
+  }
+  progress(id: number, at: number): void {
+    this.now = progressed(this.now, id, at);
+  }
+  release(id: number): void {
+    this.now = released(this.now, id);
+  }
+  held(): boolean {
+    return isHeld(this.now);
+  }
+}
+
 /** A lock held by its first claim, made at T0. */
-function held(): ToggleLock {
-  const lock = new ToggleLock();
+function held(): Locked {
+  const lock = new Locked();
   assert.deepEqual(lock.claim(3, T0), { starts: true, id: 1 });
   return lock;
 }
 
 describe("the lock a toggle holds", () => {
   it("gives a claim an id when nothing is held", () => {
-    assert.deepEqual(new ToggleLock().claim(3, T0), { starts: true, id: 1 });
+    assert.deepEqual(new Locked().claim(3, T0), { starts: true, id: 1 });
   });
 
   it("gives each claim its own id", () => {
@@ -23,7 +50,7 @@ describe("the lock a toggle holds", () => {
   });
 
   it("holds the lock for the claim that got an id", () => {
-    const lock = new ToggleLock();
+    const lock = new Locked();
     assert.equal(lock.held(), false);
     lock.claim(3, T0);
     assert.equal(lock.held(), true);
@@ -89,7 +116,7 @@ describe("the lock a toggle holds", () => {
   });
 
   it("claims nothing for a decision with no steps when nothing is held", () => {
-    const lock = new ToggleLock();
+    const lock = new Locked();
     assert.deepEqual(lock.claim(0, T0), { starts: false });
     assert.equal(lock.held(), false);
   });
@@ -98,5 +125,13 @@ describe("the lock a toggle holds", () => {
     const lock = held();
     assert.deepEqual(lock.claim(0, T0 + 60_000), { starts: false });
     assert.deepEqual(lock.claim(3, T0 + 60_001), { starts: true, id: 2, overriddenAfter: 60_001 });
+  });
+
+  it("is the same lock after a call that changes nothing, so nothing is drawn for it", () => {
+    const { now: lock } = held();
+    assert.equal(claim(lock, 0, T0 + 60_000)[0], lock);
+    assert.equal(claim(lock, 3, T0 + 5)[0], lock);
+    assert.equal(progressed(lock, 9, T0 + 5), lock);
+    assert.equal(released(lock, 9), lock);
   });
 });

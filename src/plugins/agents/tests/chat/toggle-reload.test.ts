@@ -322,7 +322,7 @@ describe("a toggle that is not cut", () => {
       for (const [tab, rows] of Object.entries(TABS))
         for (const [name, latencies] of Object.entries(UNCUT)) {
           // oxlint-disable-next-line eslint/no-await-in-loop -- one run at a time: the runs share the clock and the storage
-          ran[`${tab}, ${name}`] = await uncutToggles({ rows, latencies }, refuses);
+          ran[`${tab}, ${name}`] = await uncutToggles({ rows, latencies }, refuses && { refuses });
         }
       assert.deepEqual(ran, reference);
     });

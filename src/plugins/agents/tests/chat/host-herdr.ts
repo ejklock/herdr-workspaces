@@ -3,6 +3,7 @@
 export type Herdr = {
   readonly notes: string[];
   readonly shared: Map<string, unknown>;
+  readonly sharedWrites: string[];
   readonly stored: Map<string, string>;
   log: string | null;
   focused(): unknown;
@@ -42,6 +43,7 @@ export const run = (command: string, args: Record<string, unknown>): void => hos
 export const shared = (name: string): unknown => host().shared.get(name);
 export const setShared = (name: string, value: unknown): void => {
   host().shared.set(name, value);
+  host().sharedWrites.push(name);
 };
 export const readTextFile = async (): Promise<string | null> => host().log;
 export const writeTextFile = async (_path: string, text: string): Promise<void> => {
