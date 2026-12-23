@@ -193,7 +193,7 @@ describe("following the newest row of a sub-agent's view", () => {
     assert.equal(seen.outside(), 0);
   });
 
-  it("is followed by a pane opened for it at its first draw and as a turn is added", async () => {
+  it("is followed by a pane opened for it at its first whole draw and as a turn is added", async () => {
     subAgentTranscript.lines = FIRST_LINES;
     transcript.lines = transcriptWithSubAgent(2, 1);
     const terminal = freshTerminal();
@@ -203,9 +203,11 @@ describe("following the newest row of a sub-agent's view", () => {
     layOut(chat.view, chat.cx);
     await drawnUntil(chat.view, chat.cx, () => shownType(chat) === "reviewer");
     await quiet(chat);
-    const [first] = seen.draws;
-    assert.ok(first !== undefined, "the pane drew no sub-agent's view");
+    // The draws before it lack the blocks, whose views are made right after a draw.
+    const first = seen.draws.find((draw) => draw.asked.length > 0);
+    assert.ok(first !== undefined, "no draw took the sub-agent's view to its end");
     assert.deepEqual(first.asked, [first.end]);
+    assert.equal(scrolled(seen.draws).length, 1);
 
     const before = seen.draws.length;
     await asksOver(chat, 1500, () => (subAgentTranscript.arriving = [...MORE_LINES]));

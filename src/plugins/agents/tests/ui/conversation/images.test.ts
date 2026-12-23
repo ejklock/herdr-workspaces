@@ -412,7 +412,8 @@ describe("the order in which pictures are fetched", () => {
       // oxlint-disable-next-line eslint/no-await-in-loop -- each fold opens what the next one is inside of
       asks = await asksOver(chat, SETTLE_MS, () => fold({}, chat.cx));
     }
-    assert.equal(asks, 3);
+    // The last of them mounts the call the fold held.
+    assert.equal(asks, 4);
     assert.deepEqual(asked(), [100, 300, 700, 500]);
     assert.equal(shownNow(chat).length, 4);
   });

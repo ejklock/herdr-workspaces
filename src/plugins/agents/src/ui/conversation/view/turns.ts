@@ -1,6 +1,6 @@
 // What the two conversations of the chat are drawn with, the main one and a sub-agent's: one draw's model, theme and column,
 // and from them what the drawing of the turns, of the sub-agents and of the pictures asks and sends.
-import type { Entity } from "gpui-kit";
+import type { Element, Entity } from "gpui-kit";
 import type { Palette } from "@herdr-ade/look";
 import { imageKey } from "#chat-view/images.ts";
 import type { ChatState } from "#chat-view/state.ts";
@@ -40,6 +40,14 @@ const tickingIn =
   (key: string, read: () => string): Entity | string => {
     const slot = clocks.slot(key, read);
     return typeof slot === "string" ? slot : slot.entity;
+  };
+
+/** What a draw mounts for a block of the conversation: its small view, or nothing until it is made. */
+const blockIn =
+  (blocks: ChatHandles["blocks"]) =>
+  (place: string, stamp: string, draw: () => Element): Element | Entity | undefined => {
+    const slot = blocks.slot(place, stamp, draw);
+    return slot !== undefined && "entity" in slot ? slot.entity : slot;
   };
 
 /** What the frame around the content is drawn with. */
@@ -113,5 +121,6 @@ export function turnsEnv(draw: ChatDraw, entering: ReadonlySet<string> = NOTHING
     },
     images: imageEnv(draw),
     subAgents,
+    block: blockIn(handles.blocks),
   };
 }

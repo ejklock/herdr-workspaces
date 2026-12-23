@@ -54,8 +54,11 @@ export class ScrollAreas {
    *
    * @param {ScrollModel} model - The scroll's part of the model being drawn.
    * @param {number} end - The index of the marker under the rows this draw built, which is how many they are.
+   * @param {boolean} whole - Whether the draw holds every block; one that does not leaves the scroll to the next, which
+   *   comes right after it with the rows at their heights.
    */
-  placeMain({ scrollTo, pinned }: ScrollModel, end: number): void {
+  placeMain({ scrollTo, pinned }: ScrollModel, end: number, whole: boolean): void {
+    if (!whole) return;
     const target = this.watch.due(scrollTo);
     if (target === undefined || (target === "newest" && !pinned)) return;
     this.main.scroll_to_item(target === "newest" ? end : target);
@@ -67,9 +70,10 @@ export class ScrollAreas {
    *
    * @param {SubAgentModel} model - The sub-agent's part of the model being drawn.
    * @param {number} end - The index of the marker under the rows this draw built, which is how many they are.
+   * @param {boolean} whole - Whether the draw holds every block, as for the main area.
    */
-  placeSubAgent({ scrollTo }: SubAgentModel, end: number): void {
-    if (this.subAgentWatch.due(scrollTo) !== undefined) this.subAgent.scroll_to_item(end);
+  placeSubAgent({ scrollTo }: SubAgentModel, end: number, whole: boolean): void {
+    if (whole && this.subAgentWatch.due(scrollTo) !== undefined) this.subAgent.scroll_to_item(end);
   }
 
   /** Releases the kit's handles. */
