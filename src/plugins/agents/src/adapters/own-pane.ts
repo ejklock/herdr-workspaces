@@ -32,8 +32,11 @@ export type PaneDeps = {
   readonly report: (message: string) => void;
 };
 
-/** How long a copy may go without reading the claims, which it does at every look, before its claims count for nothing. */
-const GONE_AFTER_MS = 2000;
+/**
+ * How long a copy may go without reading the claims, which it does at every look, before its claims count for nothing. It
+ * is less than a click or a first draw counts as proof of a pane, so a copy made after a dead one can take its pane on it.
+ */
+const GONE_AFTER_MS = 1000;
 
 /** When each copy of the chat made in this load of the mod last read the claims, by its token. */
 export type ClaimReads = Map<string, number>;
@@ -42,7 +45,8 @@ export type ClaimReads = Map<string, number>;
  * The shared values as one copy reads them, without the claims of copies that are gone. A mods reload may end a copy with
  * no closing, and the claims outlive the app, so a claim may name a copy that will never let its pane go. A copy of this
  * load is gone once it stopped reading the claims. Of a token no copy of this load has, only the time tells: one that
- * this copy finds at its first read is taken as gone, and one that comes later was written by a copy that runs.
+ * this copy finds at its first read is taken as gone until it is seen to go, and one that comes later was written by a copy
+ * that runs.
  *
  * @param {Pick<PaneHost, "shared" | "now">} host - The shared values and the time.
  * @param {string} token - This copy's token.
@@ -61,8 +65,9 @@ export function withoutGoneClaims(
     const at = now();
     const claims = Object.entries(claimsOf(value));
     reads.set(token, at);
-    foundFirst ??= new Set(claims.map(([, holder]) => holder));
-    const left = foundFirst;
+    const holders = new Set(claims.map(([, holder]) => holder));
+    const left = foundFirst === undefined ? holders : new Set([...foundFirst].filter((holder) => holders.has(holder)));
+    foundFirst = left;
     const isGone = (holder: string): boolean => {
       const read = reads.get(holder);
       return read === undefined ? left.has(holder) : at - read >= GONE_AFTER_MS;

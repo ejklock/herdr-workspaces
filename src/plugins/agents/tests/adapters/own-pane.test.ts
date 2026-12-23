@@ -79,13 +79,17 @@ describe("the claims of copies that are gone", () => {
     assert.deepEqual(read(CLAIMS), {});
     store.state.value = { p1: "earlier", p2: "running" };
     assert.deepEqual(read(CLAIMS), { p2: "running" });
+    store.state.value = {};
+    read(CLAIMS);
+    store.state.value = { p1: "earlier" };
+    assert.deepEqual(read(CLAIMS), { p1: "earlier" }, "one that comes back was written by a copy that runs");
   });
 
-  it("are read while their copy reads the claims, and no more once it stopped for 2 s", () => {
+  it("are read while their copy reads the claims, and no more once it stopped for 1 s", () => {
     const { clock, reader } = readers({ p1: "first" });
     reader("first")(CLAIMS);
     const read = reader("me");
-    clock.now += 1999;
+    clock.now += 999;
     assert.deepEqual(read(CLAIMS), { p1: "first" });
     clock.now += 1;
     assert.deepEqual(read(CLAIMS), {});

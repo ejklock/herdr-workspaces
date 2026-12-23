@@ -342,6 +342,9 @@ function reasonOf(answer: HcAnswer): string {
   return answer.stderr.trim().split("\n")[0] || `hc exited with code ${answer.code}`;
 }
 
+/** How many times in a row a pane throws, asked to redraw, before it is taken for one that is gone. */
+const THROWS_OF_A_DEAD_VIEW = 3;
+
 /** A chat pane as the shared composer sees it: the terminal its card acts for, what its chat shows, and how to ask it to redraw. */
 export type ComposerView = { terminal(): string | undefined; shown(): Shown | undefined; changed(): void };
 
@@ -355,7 +358,8 @@ export type ComposerView = { terminal(): string | undefined; shown(): Shown | un
 export class SharedComposer {
   /** The composer itself, whose card, draft and queue every pane reads and changes. */
   readonly composer: Composer;
-  private readonly views = new Set<ComposerView>();
+  /** The open panes, each with how many times in a row it threw when it was asked to redraw. */
+  private readonly views = new Map<ComposerView, number>();
 
   /** @param {Omit<ComposerDeps, "changed">} deps - What the composer reaches outside the process through; none of it may belong to one pane. */
   constructor(deps: Omit<ComposerDeps, "changed">) {
@@ -369,7 +373,7 @@ export class SharedComposer {
    * @returns {() => void} Unregisters the pane, for when it closes.
    */
   open(view: ComposerView): () => void {
-    this.views.add(view);
+    this.views.set(view, 0);
     return () => void this.views.delete(view);
   }
 
@@ -399,7 +403,7 @@ export class SharedComposer {
    */
   private shownFor(terminal: string): Shown | undefined {
     let latest: Shown | undefined;
-    for (const view of this.views) {
+    for (const view of this.views.keys()) {
       const shown = view.terminal() === terminal ? view.shown() : undefined;
       if (shown !== undefined && (latest === undefined || (shown.askedAt ?? 0) > (latest.askedAt ?? 0))) latest = shown;
     }
@@ -407,17 +411,19 @@ export class SharedComposer {
   }
 
   /**
-   * Asks each open pane to redraw. One that throws is forgotten: a mods reload may end a copy of the chat with no closing
+   * Asks each open pane to redraw. One that throws each time is forgotten: a mods reload may end a copy of the chat with no closing
    * and make the next one in the same load, and the first one's field, released by then, throws at every read. Its throw
    * would otherwise end the send that reported the change.
    */
   private changed(): void {
     // oxlint-disable-next-line unicorn/no-useless-spread -- a view that changes may subscribe or unsubscribe, so the loop walks a snapshot
-    for (const view of [...this.views]) {
+    for (const [view, threw] of [...this.views]) {
       try {
         view.changed();
+        if (threw > 0 && this.views.has(view)) this.views.set(view, 0);
       } catch {
-        this.views.delete(view);
+        if (threw + 1 >= THROWS_OF_A_DEAD_VIEW) this.views.delete(view);
+        else if (this.views.has(view)) this.views.set(view, threw + 1);
       }
     }
   }

@@ -2730,7 +2730,7 @@ describe("the chat's composer when no chat pane is open", () => {
     assert.deepEqual(shared.composer.card("t1", "idle").queued, []);
   });
 
-  it("sends and has the open pane drawn again when an earlier copy that never closed throws, which it asks once", async () => {
+  it("sends and has the open pane drawn again when an earlier copy that never closed throws, which it asks three times at most", async () => {
     const { shared, calls } = sharedSetup();
     const asked: string[] = [];
     let thrown = 0;
@@ -2744,10 +2744,33 @@ describe("the chat's composer when no chat pane is open", () => {
     shared.open(pane("t1", asked));
     shared.composer.edit("t1", "one");
     await shared.composer.submit("t1", "one", "send", "idle", BANG, view(EARLIER));
-    assert.deepEqual(sendsOf(calls), [["send", "t1", "--", "one"]]);
+    shared.composer.edit("t1", "two");
+    await shared.composer.submit("t1", "two", "send", "idle", BANG, view(EARLIER));
+    assert.deepEqual(sendsOf(calls), [
+      ["send", "t1", "--", "one"],
+      ["send", "t1", "--", "two"],
+    ]);
     assert.equal(shared.composer.card("t1", "idle").error, undefined);
-    assert.ok(asked.length > 0);
-    assert.equal(thrown, 1);
+    assert.ok(asked.length > 3);
+    assert.equal(thrown, 3);
+  });
+
+  it("goes on asking an open pane that threw only now and then", async () => {
+    const { shared } = sharedSetup();
+    let asked = 0;
+    shared.open({
+      ...pane("t1"),
+      changed: () => {
+        asked += 1;
+        if (asked % 3 !== 0) throw new Error("once in a while");
+      },
+    });
+    for (let sent = 1; sent <= 6; sent += 1) {
+      shared.composer.edit("t1", `message ${sent}`);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one send after the other, as a person makes them
+      await shared.composer.submit("t1", `message ${sent}`, "send", "idle", BANG, view(EARLIER));
+    }
+    assert.ok(asked >= 12, `asked ${asked} times`);
   });
 
   it("shows the queued rows and the draft again when a pane opens for the terminal again", async () => {
