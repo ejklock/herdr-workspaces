@@ -196,6 +196,18 @@ describe("a press once the agent's status changed since the last draw", () => {
     assert.deepEqual([queuedRows(chat), sends().length], [0, 1]);
   });
 
+  it("sends at once on Cmd or Ctrl and Enter, on Steer, when the agent starts to work after the key: the status is read at it", async () => {
+    const chat = await openChat("idle");
+    type(chat, "now");
+    await quiet(chat);
+
+    keptAction(chat, "chat-card.send-other")();
+    listTerminals([chat.terminal], "working");
+    await quiet(chat);
+
+    assert.deepEqual([queuedRows(chat), sends().length], [0, 1]);
+  });
+
   it("interrupts on Esc when the agent comes to rest after the key: the status is read at it", async () => {
     const chat = await openChat("working");
     await quiet(chat);

@@ -2,15 +2,12 @@
 // grows; for any other agent it names the agent and says what it can show. It never follows the focus.
 import { div } from "gpui-kit";
 import type { Element, Entity } from "gpui-kit";
-import { ScrollHandle, TextareaState, v_flex } from "gpui-base";
+import { ScrollHandle, v_flex } from "gpui-base";
 import { Palette } from "@herdr-ade/look";
 import type { Clock } from "#follow/follow.ts";
 import type { SubAgent } from "@herdr-ade/agent-port";
-import type { ComposerMsg, HistoryReading } from "#ui/composer/model.ts";
-import { drawCard, LIST_ACTIONS, LIST_PANE_CONTEXT } from "#ui/composer/view/card.ts";
-import { historyOf, type HistoryKey } from "#ui/composer/input-history.ts";
-import type { MenuKey } from "#ui/composer/menu.ts";
-import { enterModifier, type Button, type Composer, type QueuedRow, type SendMode } from "#ui/composer/store.ts";
+import { LIST_ACTIONS, LIST_PANE_CONTEXT } from "#ui/composer/view/card.ts";
+import type { Composer } from "#ui/composer/store.ts";
 import {
   drawHeader,
   drawLatest,
@@ -22,8 +19,10 @@ import {
   SIDE_PADDING,
   type ChromeEnv,
 } from "#ui/conversation/view/chrome.ts";
-import { drawPending, drawQueued, drawTurn, type DrawEnv } from "#ui/conversation/view/draw.ts";
+import { drawPending, drawTurn, type DrawEnv } from "#ui/conversation/view/draw.ts";
 import type { ImageEnv } from "#ui/images/view/draw-images.ts";
+import { inputArea, queuedArea, type InputAreaParts } from "#ui/conversation/view/input-area.ts";
+import { chatPresses, type Presses } from "#ui/conversation/view/presses.ts";
 import { SPACE } from "#ui/conversation/view/primitives.ts";
 import {
   chatWidth,
@@ -50,15 +49,11 @@ import { shownOf } from "./pending.ts";
 import { ConversationRows, type ChatRows, type Disclosure } from "./rows.ts";
 import { AreaWatch, FocusWatch, KeyboardWatch } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
-import { MAIN_ENTRY, type ListKey } from "./subagent-keys.ts";
-import { cardElapsed, conversationEndSpacer } from "#ui/pill/running-pill.ts";
+import type { ListKey } from "./subagent-keys.ts";
+import { conversationEndSpacer } from "#ui/pill/running-pill.ts";
 import { ClockSlots } from "#ui/clocks/slots.ts";
 import type { ClockEntity } from "#ui/clocks/view/clock-text.ts";
-import type { EscapeNow } from "#ui/composer/escape-key.ts";
-import { cardInputs, escapeNow } from "#ui/composer/card-inputs.ts";
 import { drawPill } from "#ui/pill/view/draw-pill.ts";
-import { drawRequestCard } from "#ui/request/view/draw-request.ts";
-import { pressCardKey, type CardKey } from "./request-card.ts";
 import type { ScrollLook } from "#ui/scroll/model.ts";
 import type { SubAgentDrawn } from "#ui/sub-agent/model.ts";
 import type { BetweenDraws } from "#ui/conversation/between-draws.ts";
@@ -67,7 +62,7 @@ import type { Model } from "#ui/conversation/model.ts";
 import type { KeyboardHandles } from "#ui/conversation/view.ts";
 import { pinnedStep, SUB_AGENT_MISSING } from "#ui/sub-agent/pinned.ts";
 import { listedSubAgents, promptOf } from "./subagent-lines.ts";
-import { chatStateOf, type ChatState, type Status } from "./state.ts";
+import { chatStateOf, type ChatState } from "./state.ts";
 
 const SCROLL_AREA = "chat-scroll";
 const SUB_AGENT_AREA = "chat-sub-agent-scroll";
@@ -111,18 +106,18 @@ export class ChatScreen {
   /** What a press reads: the terminal it acts on, the agent's status there and what is shown. */
   private readonly between: BetweenDraws;
   private readonly keyboard: KeyboardHandles;
-  /** Which asks for the keyboard a draw has sent on their way and which are over. */
-  private readonly asks: KeyboardWatch;
   /** The small views of the words that move with the clock, the turn's time and the running sub-agents' times. */
   private readonly clocks: ClockSlots<ClockEntity>;
   /** The layout's options in Settings > Look, as they are when it is called. */
   private readonly layoutOptions: () => Record<string, boolean | string>;
-  /** The time a key of the request card and an Esc are told by. */
-  private readonly clock: Clock;
   /** Where a click and the first layout are noted for the next look at the focus. */
   private readonly focusWatch: FocusWatch;
   /** The sub-agent this pane was opened for, as its props name it; undefined for a pane opened for none. */
   private readonly pinnedFor: string | undefined;
+  /** What a press of the input area, and an Esc, sends the program. */
+  private readonly presses: Presses;
+  /** What the input area is drawn through. */
+  private readonly input: InputAreaParts;
   private readonly scroll = ScrollHandle.new();
   private readonly subScroll = ScrollHandle.new();
   private readonly rowModel = new ConversationRows();
@@ -151,22 +146,17 @@ export class ChatScreen {
     this.frame = parts.frame;
     this.between = parts.between;
     this.keyboard = parts.keyboard;
-    this.asks = parts.asks;
     this.clocks = parts.clocks;
     this.layoutOptions = parts.layoutOptions;
-    this.clock = parts.clock;
     this.focusWatch = parts.focusWatch;
     this.pinnedFor = parts.pinnedFor;
+    this.presses = chatPresses(parts);
+    this.input = { ...parts, presses: this.presses, ticking: (key, read) => this.ticking(key, read) };
   }
 
   /** The model being drawn, or the one drawn last. */
   private get model(): Model {
     return this.frame.model;
-  }
-
-  /** Sends the input card's part of the program a message. */
-  private toCard(msg: ComposerMsg): void {
-    this.frame.send({ type: "composer", msg });
   }
 
   /**
@@ -194,96 +184,6 @@ export class ChatScreen {
     this.session.hide();
     this.scroll.release();
     this.subScroll.release();
-  }
-
-  /** The kit's state of the input card's text field in use now, which the card draws and the menu and the history read. */
-  private get field(): TextareaState {
-    return this.keyboard.field.state();
-  }
-
-  /** What the field holds now: the text a press of the card carries. */
-  private fieldText(): string {
-    return this.field.value();
-  }
-
-  /**
-   * One of the menu's keys: the program takes it with what the field holds, and the menu picks, moves or closes, or leaves
-   * Enter to be sent as it always was.
-   *
-   * @param {MenuKey} key - The key pressed.
-   */
-  private pressMenuKey(key: MenuKey): void {
-    const seen = this.between.menuSeen();
-    // The menu's Esc is that press's whole action: the chat's own Esc, should the same press reach it, does nothing.
-    if (key === "escape") this.toCard({ type: "escapeTaken", at: seen.now });
-    this.toCard({ type: "menuKey", key, text: this.fieldText(), seen });
-  }
-
-  /** A click on a row of the menu: picks it. */
-  private pickRow(index: number): void {
-    this.toCard({ type: "menuRow", index });
-  }
-
-  /**
-   * Sends the draft or stops the turn, as the card's button says.
-   *
-   * @param {Button} button - The button the card showed when it was drawn, which this press is made on: a press that reaches the store after the card turned into another button does nothing.
-   */
-  private pressCard(button: Button): void {
-    this.toCard({ type: "press", text: this.fieldText(), button, ...this.between.target() });
-  }
-
-  /**
-   * Sends the draft although the terminal's prompt holds text, after the card said so.
-   *
-   * @param {Button} button - The button the card showed when it was drawn.
-   */
-  private sendAnyway(button: Button): void {
-    this.toCard({ type: "sendAnyway", text: this.fieldText(), button, ...this.between.target() });
-  }
-
-  /** What Cmd/Ctrl+Enter in the field does: the send that Enter does not do, which is queueing while the switch is on Steer. */
-  private sendOtherCard(): void {
-    this.toCard({
-      type: "submitOther",
-      text: this.fieldText(),
-      button: this.between.button(),
-      ...this.between.target(),
-    });
-  }
-
-  private setMode(mode: SendMode): void {
-    this.toCard({ type: "setMode", terminal: this.between.terminal(), mode });
-  }
-
-  /** Puts a queued message back in the draft, when the draft is empty. */
-  private editQueued(id: number): void {
-    const terminal = this.between.terminal();
-    this.toCard({ type: "editQueued", terminal, id });
-    if (terminal !== undefined) this.field.focus();
-  }
-
-  private removeQueued(id: number): void {
-    this.toCard({ type: "removeQueued", terminal: this.between.terminal(), id });
-  }
-
-  /** Sends a queued message at once, into the running turn. */
-  private sendQueuedNow(id: number): void {
-    this.toCard({ type: "sendQueuedNow", id, ...this.between.target() });
-  }
-
-  /** Opens the file picker and attaches what the person chooses to the terminal the card acts for. */
-  private chooseFiles(): void {
-    this.toCard({ type: "choose", terminal: this.between.terminal() });
-  }
-
-  /** Attaches files dropped on the card to the terminal it acts for. */
-  private dropFiles(paths: string[]): void {
-    this.toCard({ type: "drop", terminal: this.between.terminal(), paths });
-  }
-
-  private removeFile(path: string): void {
-    this.toCard({ type: "detach", terminal: this.between.terminal(), path });
   }
 
   /**
@@ -455,19 +355,8 @@ export class ChatScreen {
           .child(drawLatest(chrome, this.model))
           .children(drawPill(palette, this.model.pill.mark, { column: width, sidePadding: SIDE_PADDING })),
       )
-      .children(
-        drawQueued(
-          {
-            palette,
-            width,
-            edit: (id) => this.editQueued(id),
-            remove: (id) => this.removeQueued(id),
-            sendNow: (id) => this.sendQueuedNow(id),
-          },
-          this.queuedRows(),
-        ),
-      )
-      .children(this.inputCard(view, palette, width))
+      .children(queuedArea(this.input, this.model, { palette, width }))
+      .children(inputArea(this.input, this.model, view, { palette, width }))
       .children(
         drawSubAgentList(
           this.subAgentEnv(palette, width),
@@ -526,143 +415,13 @@ export class ChatScreen {
     };
   }
 
-  /** The keys of the list's entries now, in order: the main agent's, then each sub-agent's call id. */
-  private listEntryKeys(): string[] {
-    const state = this.session.state();
-    const agents = state?.kind === "conversation" ? listedSubAgents(state.turns) : [];
-    return [MAIN_ENTRY, ...agents.map((agent) => agent.callId)];
-  }
-
-  /**
-   * One of the list's keys, pressed in the empty field: the root program takes it with what the press saw, and the list
-   * it moves, the sent message ↑ brings back while none is highlighted, or Enter it leaves to the field are its decision
-   * from the highlight it holds. Esc is the chat's own Esc.
-   *
-   * @param {ListKey} key - The key pressed.
-   */
-  private pressFieldListKey(key: ListKey): void {
-    if (key === "escape") {
-      this.pressEscape();
-      return;
-    }
-    this.toCard({
-      type: "listKey",
-      key,
-      entries: this.listEntryKeys(),
-      menu: this.between.menuSeen(),
-      ...this.historyReading(),
-    });
-  }
-
-  /**
-   * One of the list's keys, pressed in a sub-agent's view in place of the pane, which draws no field to bring a sent
-   * message back into: the root program moves the highlight or opens the entry. Esc is the chat's own Esc.
-   *
-   * @param {ListKey} key - The key pressed.
-   */
-  private pressPaneListKey(key: ListKey): void {
-    if (key === "escape") this.pressEscape();
-    else this.toCard({ type: "paneListKey", key, entries: this.listEntryKeys() });
-  }
-
-  /** The messages ↑ brings back for the terminal the card acts on, newest first; none while no conversation is drawn. */
-  private sentMessages(): string[] {
-    const state = this.session.state();
-    if (state?.kind !== "conversation") return [];
-    return historyOf(
-      state.turns,
-      this.between.pending().map((message) => message.text),
-    );
-  }
-
-  /**
-   * What an arrow or a key of the list reads of the field and of the conversation at the press.
-   *
-   * @returns {HistoryReading} The reading.
-   */
-  private historyReading(): HistoryReading {
-    const { field } = this;
-    const { start, end } = field.selected_range();
-    return {
-      terminal: this.between.terminal(),
-      text: field.value(),
-      selection: { start, end },
-      sent: this.sentMessages(),
-    };
-  }
-
-  /**
-   * ↑ or ↓ in the field while it takes them for the sent messages: the root program moves the caret a line, or puts a
-   * sent message (or the draft kept before the arrows) in the field as the draft, as `#ui/composer/input-history.ts`
-   * says.
-   *
-   * @param {HistoryKey} key - The arrow pressed.
-   */
-  private pressArrow(key: HistoryKey): void {
-    this.toCard({ type: "historyKey", key, ...this.historyReading() });
-  }
-
   /**
    * A key down of the chat: only Esc is its own.
    *
    * @param {string} keystroke - The key pressed.
    */
   private keyDown(keystroke: string): void {
-    if (keystroke === "escape") this.pressEscape();
-  }
-
-  /**
-   * An Esc, as the list's key and as a key down alike: the root program does the first thing that applies (see
-   * `#ui/composer/escape-key.ts`) from what it holds and from what the press saw here, and takes one press that reaches
-   * the chat twice once.
-   */
-  private pressEscape(): void {
-    const { terminal, status } = this.between.target();
-    const { menuOpen, subAgentShown, pinned, stopping } = this.escapeSaw(status);
-    this.toCard({
-      type: "escape",
-      at: this.clock.now(),
-      terminal,
-      status,
-      menuOpen,
-      // Read for the press itself: a highlight the program holds may be newer than the one the last draw showed.
-      entries: this.listEntryKeys(),
-      subAgentShown,
-      pinned,
-      stopping,
-    });
-  }
-
-  /**
-   * What the chat holds for an Esc now, with the agent's status: the menu and the highlight as the last draw showed them
-   * (a highlight counts while the list still holds its entry), and what only the screen knows of a sub-agent's view and of
-   * a stop that waits, whatever the card's button shows. It is what an Esc carries to the program. The
-   * list's entries are read, a walk through the transcript, only while a highlight waits to be checked against them.
-   *
-   * @param {Status | undefined} status - The agent's status; undefined when it reports none.
-   * @returns {EscapeNow} What the next Esc would find.
-   */
-  private escapeSaw(status: Status | undefined): EscapeNow {
-    const terminal = this.between.terminal();
-    const entries = this.model.composer.highlighted === undefined ? [] : this.listEntryKeys();
-    return escapeNow({
-      composer: this.model.composer,
-      entries,
-      status,
-      stopping: terminal !== undefined && this.composer.card(terminal, status).stopWaits === true,
-      ...this.shownSubAgent(),
-    });
-  }
-
-  /** Whether the chat shows a sub-agent's conversation instead of the main agent's, and whether a pane shows it alone. */
-  private shownSubAgent(): { subAgentShown: boolean; pinned: boolean } {
-    const { shown, pinned } = this.frame.subAgent;
-    return { subAgentShown: shown !== undefined || pinned !== undefined, pinned: pinned !== undefined };
-  }
-
-  /** How many of the conversation's sub-agents run now. */
-  private runningSubAgents(): number {
-    return this.session.subAgents().filter((agent) => agent.state === "running").length;
+    if (keystroke === "escape") this.presses.escape();
   }
 
   /**
@@ -674,17 +433,6 @@ export class ChatScreen {
   private ticking(key: string, read: () => string): Entity | string {
     const slot = this.clocks.slot(key, read);
     return typeof slot === "string" ? slot : slot.entity;
-  }
-
-  /**
-   * The turn's time after a dot, as the card writes it while the agent works ("· 42s"): its small view, or the words.
-   *
-   * @param {number | null} startedAt - When the newest turn started; null when no line of it says.
-   * @returns {Entity | string | undefined} Undefined while no line says when the turn started.
-   */
-  private turnElapsed(startedAt: number | null): Entity | string | undefined {
-    if (startedAt === null) return undefined;
-    return this.ticking("card-elapsed", () => cardElapsed(startedAt, Date.now()));
   }
 
   /**
@@ -747,7 +495,7 @@ export class ChatScreen {
           )
           .children(drawPill(palette, this.model.pill.mark, { column: width, sidePadding: SIDE_PADDING })),
       )
-      .children(parts.card ? this.inputCard(view, palette, width) : [])
+      .children(parts.card ? inputArea(this.input, this.model, view, { palette, width }) : [])
       .children(parts.list === "under-card" ? drawSubAgentList(subAgents, listed, agent.callId, highlighted) : [])
       .children(parts.list === "foot" ? drawSubAgentFoot(subAgents, listed, agent.callId, highlighted) : []);
     const paneFocus = this.keyboard.pane;
@@ -756,7 +504,7 @@ export class ChatScreen {
     // In place of the pane no field is drawn, so the view holds the keyboard and takes the list's keys itself.
     const keyed = shown.id("chat-sub-agent-pane").track_focus(paneFocus).key_context(LIST_PANE_CONTEXT);
     for (const key of Object.keys(LIST_ACTIONS) as ListKey[])
-      keyed.on_action(LIST_ACTIONS[key], () => this.pressPaneListKey(key));
+      keyed.on_action(LIST_ACTIONS[key], () => this.presses.paneListKey(key));
     return keyed;
   }
 
@@ -828,109 +576,5 @@ export class ChatScreen {
       content.push(quietLine(subAgents.palette, agent.state === "running" ? FINDING_SUB_AGENT : EMPTY_CONVERSATION));
     content.push(...drawWorkingFooter(subAgents, agent));
     return content;
-  }
-
-  /** The messages waiting for the turn to end, for the terminal the card acts for. */
-  private queuedRows(): readonly QueuedRow[] {
-    const terminal = this.between.terminal();
-    if (terminal === undefined) return [];
-    return this.composer.card(terminal, this.model.app.status).queued;
-  }
-
-  /** The input card under the conversation; nothing until the chat knows which terminal it shows. */
-  private inputCard(
-    view: Extract<SessionState, { kind: "conversation" }>,
-    palette: Palette,
-    width: ColumnWidth,
-  ): Element[] {
-    const { field, composer } = this;
-    const menuFocus = this.keyboard.menu;
-    const terminal = this.between.terminal();
-    if (terminal === undefined) return [];
-    const asked = this.requestCard(terminal, palette, width);
-    if (asked !== undefined) return [asked];
-    const status = this.model.app.status;
-    const { card, menu, email, listKeys, historyKeys, running, escHint } = cardInputs({
-      composer: this.model.composer,
-      terminal,
-      fieldText: field.value(),
-      entries: [MAIN_ENTRY, ...listedSubAgents(view.turns).map((agent) => agent.callId)],
-      card: composer.card(terminal, status),
-      status,
-      running: this.runningSubAgents(),
-      ...this.shownSubAgent(),
-    });
-    this.frame.attach("field");
-    return [
-      drawCard({
-        palette,
-        width,
-        field,
-        card,
-        status,
-        permissionLabel: view.permissionLabel,
-        branch: this.model.branch,
-        folder: this.session.folder(),
-        email,
-        mono: this.model.app.mono,
-        press: () => this.pressCard(card.button),
-        sendAnyway: () => this.sendAnyway(card.button),
-        modifier: enterModifier(this.model.macOS),
-        setMode: (mode) => this.setMode(mode),
-        sendOther: () => this.sendOtherCard(),
-        attach: () => this.chooseFiles(),
-        detach: (path) => this.removeFile(path),
-        drop: (paths) => this.dropFiles(paths),
-        menu,
-        menuFocus,
-        menuKey: (key) => this.pressMenuKey(key),
-        listKeys,
-        listKey: (key) => this.pressFieldListKey(key),
-        historyKeys,
-        historyKey: (key) => this.pressArrow(key),
-        running,
-        elapsed: status === "working" ? this.turnElapsed(view.turns.at(-1)?.startedAt ?? null) : undefined,
-        escHint,
-        pickRow: (index) => this.pickRow(index),
-      }),
-    ];
-  }
-
-  /**
-   * One of the request card's keys: the root program takes it with the conversation's turns and the time. The field for
-   * the person's own words takes the keyboard at the press itself when the key asks for it, so that what is typed right
-   * after the key goes into it.
-   *
-   * @param {CardKey} key - The key pressed.
-   */
-  private pressRequestKey(key: CardKey): void {
-    const { shown, sending } = this.model.request;
-    if (shown !== undefined && !sending && pressCardKey(shown.request, shown.choice, key).own) {
-      this.keyboard.ownField.focus();
-      this.asks.pressed();
-    }
-    this.frame.send({ type: "request", msg: { type: "key", key, turns: this.between.turns(), at: this.clock.now() } });
-  }
-
-  /** The request card for the terminal, while the agent waits on a request; undefined otherwise. */
-  private requestCard(terminal: string, palette: Palette, width: ColumnWidth): Element | undefined {
-    const { shown, sending, note } = this.model.request;
-    const focus = this.keyboard.request;
-    if (shown === undefined || shown.terminal !== terminal) return undefined;
-    this.frame.attach("request");
-    return drawRequestCard({
-      palette,
-      width,
-      mono: this.model.app.mono,
-      request: shown.request,
-      choice: shown.choice,
-      own: this.keyboard.ownField,
-      focus,
-      sending,
-      note,
-      key: (key) => this.pressRequestKey(key),
-      click: (option) =>
-        this.frame.send({ type: "request", msg: { type: "click", option, turns: this.between.turns() } }),
-    });
   }
 }
