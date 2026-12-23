@@ -373,19 +373,33 @@ describe("what the block tells", () => {
   });
 
   it("finishes a toggle while Herdr refuses to draw the block, and tells the log why", async () => {
-    const run = await started({ rows: TABS.second });
+    const run = await started({ rows: TABS.second.map((row) => ({ ...row, program: { key: CLAUDE_CODE_KEY } })) });
     run.press();
     await run.pass(10);
     run.drawFails = "the build is gone";
-    await run.pass(ENDED_MS);
+    await run.pass(2000);
     run.drawFails = undefined;
+    await run.pass(ENDED_MS);
     assert.equal(run.stranded("m/t1"), false);
     assert.equal(run.stored.get("chat-panes"), '[["c1","m/t1"]]');
     assert.deepEqual(run.notes, []);
-    assert.ok(run.logLines().includes("error: the build is gone"));
+    assert.ok(run.logLines().includes("the host refused a redraw: the build is gone"));
+    const buttons = run.shared.get(PANE_BUTTONS_SHARED) as Record<string, { label: string }>;
+    assert.deepEqual([buttons["c1"]?.label, buttons["p1"]], ["Show terminal", undefined]);
     run.press();
     await run.pass(ENDED_MS);
     assert.equal(run.tabOf("m/t1"), "A", "the next press did not turn the chat back");
+  });
+
+  it("shows no notice for a press whose redraw Herdr refuses, since its toggle runs", async () => {
+    const run = await started({ rows: TABS.second });
+    run.drawFails = "the app is busy";
+    run.press();
+    await run.pass(5);
+    run.drawFails = undefined;
+    await run.pass(ENDED_MS);
+    assert.deepEqual(run.notes, []);
+    assert.equal(run.stored.get("chat-panes"), '[["c1","m/t1"]]');
   });
 
   it("does nothing for a command that is not the toggle's", async () => {

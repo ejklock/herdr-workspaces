@@ -59,6 +59,7 @@ export class ScriptedHost {
   private phase: Phase = "none";
   private invalidated = false;
   private dropped = 0;
+  private refusal: string | undefined;
   private readonly failedTasks: unknown[] = [];
   private readonly timers: Timer[] = [];
   private readonly madeHandles: RecordedFocusHandle[] = [];
@@ -110,6 +111,15 @@ export class ScriptedHost {
   /** Makes the next `count` notifies draw nothing, as the real host does now and then. */
   dropNotifies(count: number): void {
     this.dropped = count;
+  }
+
+  /**
+   * Makes every notify throw from now on, as a host that takes no redraw of the view.
+   *
+   * @param {string | undefined} why - The message it throws; undefined takes them again.
+   */
+  refuseNotifies(why: string | undefined): void {
+    this.refusal = why;
   }
 
   /** Invalidates the view as a change of a shared value does, with no notify from the view. */
@@ -222,6 +232,7 @@ export class ScriptedHost {
   private notify(): void {
     this.refuseInRender("cx.notify()");
     this.notifies += 1;
+    if (this.refusal !== undefined) throw new Error(this.refusal);
     if (this.dropped > 0) this.dropped -= 1;
     else this.invalidated = true;
   }
