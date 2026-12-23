@@ -3,7 +3,6 @@
 ## Open
 
 * [0001 — Workspace switcher in the sidebar](0001-workspace-switcher-in-the-sidebar.md) - open
-* [0018 — Install test needs herdr.d.ts in the real app home](0018-install-test-needs-herdr-d-ts-in-the-real-app-home.md) - open
 * [0030 — Markdown preview hides frontmatter, draws Mermaid and opens from the diff pane](0030-markdown-preview-hides-frontmatter-draws-mermaid-and-opens-from-the-diff-pane.md) - in-progress
 * [0033 — Publish to npm as @ejklock/herdr-workspaces](0033-publish-to-npm-as-ejklock-herdr-workspaces.md) - in-progress
 * [0037 — A browser pane shows a web page by driving a separate headless Chrome](0037-a-browser-pane-shows-a-web-page-by-driving-a-separate-headless-chrome.md) - open
@@ -41,6 +40,7 @@
 * [0015 — SSH machine can be a workspace's core](0015-ssh-machine-can-be-a-workspace-s-core.md) - closed
 * [0016 — Tab bar uses the auto-tabs mod when the app home has it](0016-tab-bar-uses-the-auto-tabs-mod-when-the-app-home-has-it.md) - closed
 * [0017 — Terminals with no space are invisible in the sidebar](0017-terminals-with-no-space-are-invisible-in-the-sidebar.md) - closed
+* [0018 — Install test needs herdr.d.ts in the real app home](0018-install-test-needs-herdr-d-ts-in-the-real-app-home.md) - closed
 * [0019 — Changes and Files move to a stack of views in the left sidebar](0019-changes-and-files-move-to-a-stack-of-views-in-the-left-sidebar.md) - closed
 * [0020 — Open files show Markdown rendered and images](0020-open-files-show-markdown-rendered-and-images.md) - closed
 * [0021 — Diff pane in split view with syntax colors, connector band and overview ruler](0021-diff-pane-in-split-view-with-syntax-colors-connector-band-and-overview-ruler.md) - closed

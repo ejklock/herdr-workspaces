@@ -32,7 +32,7 @@ The owner found the workspaces sidebar plugin (`src/plugins/workspaces`, about 1
 
 ### Plan
 
-- B1: the workspace window mirrors every installed plugin folder and the reader helper, except the folders its open removes; the fixed list goes | files: src/plugins/workspaces/src/kernel/window.ts, src/plugins/workspaces/src/adapters/open-window.ts, src/plugins/workspaces/tests/kernel/window.test.ts | after: none
+- B1 (done, da4edc5, a95e09a, b961f5b): the workspace window mirrors every installed plugin folder and the reader helper, except the folders its open removes; the fixed list goes | files: src/plugins/workspaces/src/kernel/window.ts, src/plugins/workspaces/src/adapters/open-window.ts, src/plugins/workspaces/tests/kernel/window.test.ts | after: none
 - C1: agent-card and agent-row code leaves the shared kernel into its own files beside it | files: src/plugins/workspaces/src/kernel/{card,rows,agent-card,agent-rows}.ts, src/plugins/workspaces/tests/kernel/ | after: issue 0062
 - C2: `ui/switcher`'s shared parts move out (keys and host commands to `kernel/`, the workspace look and the store follow to one folder), with the popup height placed so no cycle forms | files: src/plugins/workspaces/src/ui/switcher/**, src/plugins/workspaces/src/ui/store-follow/**, src/plugins/workspaces/src/kernel/ | after: none
 - D1: `kernel/store.ts` splits into the file, the workspaces and the groups, when a slice already touches it | files: src/plugins/workspaces/src/kernel/store*.ts | after: none

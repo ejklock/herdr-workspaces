@@ -134,6 +134,8 @@ const planInput = {
     "mods/usage",
     "mods/pane-header",
     "mods/auto-tabs",
+    "mods/browser",
+    "helpers/reader-helper",
     "layouts/.state",
     "themes",
     "keys.json",
@@ -149,7 +151,7 @@ test("open plan: checks the window is not running, makes folders, mirrors, write
   const plan = openPlan(planInput);
   assert.deepEqual(
     plan.map((s) => s.kind),
-    ["running", "folders", "removeFolders", "remove", ...Array(16).fill("mirror"), "shared", "launch"],
+    ["running", "folders", "removeFolders", "remove", ...Array(18).fill("mirror"), "shared", "launch"],
   );
   assert.equal(plan[0].socket, `${WIN}/herdr-app.sock`);
   assert.deepEqual(
@@ -166,6 +168,8 @@ test("open plan: checks the window is not running, makes folders, mirrors, write
       ["/Users/x/.config/herdr-app/mods/usage", `${WIN}/mods/usage`, true],
       ["/Users/x/.config/herdr-app/mods/pane-header", `${WIN}/mods/pane-header`, true],
       ["/Users/x/.config/herdr-app/mods/auto-tabs", `${WIN}/mods/auto-tabs`, true],
+      ["/Users/x/.config/herdr-app/mods/browser", `${WIN}/mods/browser`, true],
+      ["/Users/x/.config/herdr-app/helpers/reader-helper", `${WIN}/helpers/reader-helper`, true],
       ["/Users/x/.config/herdr-app/layouts/Workspaces.json", `${WIN}/layouts/Workspaces.json`, false],
       ["/Users/x/.config/herdr-app/layouts/.state", `${WIN}/layouts/.state`, true],
       ["/Users/x/.config/herdr-app/keys.json", `${WIN}/keys.json`, false],
@@ -198,28 +202,61 @@ test("open plan: a source that is absent gets no step", () => {
   );
 });
 
-test("open plan: the auto-tabs mod is mirrored as a folder only when present, and probed as optional", () => {
-  assert.ok(OPTIONAL_WINDOW_SOURCES.includes("mods/auto-tabs"));
-  assert.ok(!OPTIONAL_WINDOW_SOURCES.includes("mods/workspaces"));
+test("open plan: a mod is mirrored only when present, and the probe of the optional sources names no mod", () => {
+  assert.ok(!OPTIONAL_WINDOW_SOURCES.some((path) => path.startsWith("mods/")));
   assert.ok(!OPTIONAL_WINDOW_SOURCES.includes("layouts/Workspaces.json"));
   const without = openPlan({ ...planInput, present: planInput.present.filter((p) => p !== "mods/auto-tabs") });
   assert.ok(!without.some((s) => s.to === `${WIN}/mods/auto-tabs`));
-  assert.equal(without.filter((s) => s.kind === "mirror").length, 15);
+  assert.equal(without.filter((s) => s.kind === "mirror").length, 17);
 });
 
-test("open plan: every mod the mirrored layout names is probed as optional, the editor's search, the chat's two, the usage mod and the agents plugin's pane header included", () => {
-  for (const mod of ["mods/editor-search", "mods/chat", "mods/chat-view", "mods/usage", "mods/pane-header"]) {
-    assert.ok(OPTIONAL_WINDOW_SOURCES.includes(mod), mod);
-    const without = openPlan({ ...planInput, present: planInput.present.filter((p) => p !== mod) });
-    assert.ok(!without.some((s) => s.to === `${WIN}/${mod}`), mod);
-  }
+test("open plan: every mod folder of the main home is mirrored, one the project does not name included", () => {
+  const plan = openPlan({ ...planInput, present: ["mods/browser", "mods/someone-elses", "mods/workspaces"] });
+  assert.deepEqual(
+    plan.filter((s) => s.kind === "mirror" && s.to.startsWith(`${WIN}/mods/`)).map((s) => [s.from, s.to, s.dir]),
+    ["workspaces", "browser", "someone-elses"].map((mod) => [
+      `/Users/x/.config/herdr-app/mods/${mod}`,
+      `${WIN}/mods/${mod}`,
+      true,
+    ]),
+  );
+});
+
+test("open plan: a mod folder the open removes is not mirrored back from the main home", () => {
+  const plan = openPlan({
+    ...planInput,
+    present: ["mods/my-files", "mods/My-Changes", "mods/my-diff", "mods/my-notes"],
+  });
+  assert.deepEqual(
+    plan.filter((s) => s.kind === "mirror").map((s) => s.to),
+    [`${WIN}/mods/workspaces`, `${WIN}/mods/my-notes`, `${WIN}/layouts/Workspaces.json`],
+  );
+});
+
+test("open plan: the chat's helper is mirrored into a folder made for it, and neither is there without it", () => {
+  const foldersOf = (plan) => plan.find((s) => s.kind === "folders").paths;
+  const helper = {
+    kind: "mirror",
+    dir: true,
+    spare: "the chat's helper",
+    from: "/Users/x/.config/herdr-app/helpers/reader-helper",
+  };
+  const withHelper = openPlan({ ...planInput, present: ["helpers/reader-helper"] });
+  assert.deepEqual(
+    withHelper.find((s) => s.kind === "mirror" && s.from === helper.from),
+    { ...helper, to: `${WIN}/helpers/reader-helper` },
+  );
+  assert.ok(foldersOf(withHelper).includes(`${WIN}/helpers`));
+  const without = openPlan({ ...planInput, present: [] });
+  assert.ok(!foldersOf(without).includes(`${WIN}/helpers`));
+  assert.ok(!without.some((s) => s.kind === "mirror" && s.to.startsWith(`${WIN}/helpers`)));
 });
 
 test("open plan: the layout clicks folder is optional and only listed when present", () => {
   assert.ok(OPTIONAL_WINDOW_SOURCES.includes("layouts/.state"));
   const without = openPlan({ ...planInput, present: planInput.present.filter((p) => p !== "layouts/.state") });
   assert.ok(!without.some((s) => s.to === `${WIN}/layouts/.state`));
-  assert.equal(without.filter((s) => s.kind === "mirror").length, 15);
+  assert.equal(without.filter((s) => s.kind === "mirror").length, 17);
 });
 
 test("open plan: the earlier lower-case layout file is removed before the mirror copies the new one", () => {

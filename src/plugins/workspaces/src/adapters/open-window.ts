@@ -16,6 +16,7 @@ import {
   STEP_LABELS,
   TITLE,
   failure,
+  notCopied,
   planOpen,
   stepProgram,
   type PlannedStep,
@@ -28,8 +29,18 @@ type Host = typeof runHost;
 // its socket (or a deadline passes) or its open fails.
 const opening = new Set<string>();
 
-/** Which of the optional sources exist in the main home, as the relative paths `planOpen` takes. */
+/** The mod folders installed in the main home, a linked one included, as paths relative to it; throws when they cannot be listed. */
+async function installedMods(host: Host, mainHome: string): Promise<string[]> {
+  const args = ["-L", `${mainHome}/mods`, "-mindepth", "1", "-maxdepth", "1", "-type", "d", "!", "-name", ".*"];
+  const listing = await host({ verb: "exec", command: "/usr/bin/find", args });
+  if (listing.code !== 0) throw new Error(failure("Listing the installed mods", listing.stderr));
+  const root = `${mainHome}/`;
+  return listing.stdout.split("\n").flatMap((path) => (path.startsWith(root) ? [path.slice(root.length)] : []));
+}
+
+/** The mod folders and the optional sources the main home holds, as the relative paths `planOpen` takes. */
 async function presentSources(host: Host, mainHome: string): Promise<string[]> {
+  const mods = await installedMods(host, mainHome);
   const found = await Promise.all(
     OPTIONAL_WINDOW_SOURCES.map(async (path) =>
       (await host({ verb: "exec", command: "/bin/test", args: ["-e", `${mainHome}/${path}`] })).code === 0
@@ -37,7 +48,7 @@ async function presentSources(host: Host, mainHome: string): Promise<string[]> {
         : undefined,
     ),
   );
-  return found.filter((path) => path !== undefined);
+  return [...mods, ...found.filter((path) => path !== undefined)];
 }
 
 // A live Herdr answers on its socket; nc exits 0 once it connected, whatever the stale file a crash left behind.
@@ -76,6 +87,21 @@ function reasonOf(error: unknown): string {
 }
 
 /**
+ * Runs the steps one after the other; gives the first failure, or undefined. A source the window can open without that
+ * did not copy whole is told to the person, and the steps go on.
+ */
+async function runSteps(host: Host, steps: readonly PlannedStep[]): Promise<string | undefined> {
+  for (const step of steps) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- each step needs the one before it done
+    const reason = await runStep(host, step).catch(reasonOf);
+    if (reason === undefined) continue;
+    if (step.kind !== "mirror" || step.spare === undefined) return failure(STEP_LABELS[step.kind], reason);
+    host({ verb: "notify", notice: notCopied(step.spare, reason) });
+  }
+  return undefined;
+}
+
+/**
  * Runs the plan: gives { error } naming the step that failed, { launched: true } with the window's socket once the
  * window was started, or {} when nothing was started (already open here or elsewhere, or no window folder for the id).
  */
@@ -96,12 +122,8 @@ async function startOpen(host: Host, command: OpenWindowCommand): Promise<OpenSt
       host({ verb: "notify", notice: ALREADY_RUNNING });
       return {};
     }
-    for (const step of plan.steps) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- the steps run one after the other, and the first failure stops the open
-      const reason = await runStep(host, step).catch(reasonOf);
-      if (reason !== undefined) return { error: failure(STEP_LABELS[step.kind], reason) };
-    }
-    return { launched: true, socket: plan.socket };
+    const error = await runSteps(host, plan.steps);
+    return error === undefined ? { launched: true, socket: plan.socket } : { error };
   } catch (error) {
     return { error: failure("Opening the window", reasonOf(error)) };
   }
