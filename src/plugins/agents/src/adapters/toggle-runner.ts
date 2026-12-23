@@ -94,7 +94,7 @@ class StepRunner {
     const { host, ran } = this;
     for (const planned of steps) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- each step runs once the one before shows
-      if ("command" in planned && planned.command === "pane.split") await this.otherSplitShows();
+      await this.otherSplitShows(planned);
       const before = this.panes();
       const step = resolve(planned, before, host.memory.chats());
       if (step === undefined) {
@@ -107,12 +107,18 @@ class StepRunner {
       if (!(await this.tried(step, before))) return;
       // oxlint-disable-next-line eslint/no-await-in-loop -- as above
       if (!(await this.keepBesideAnchor(step))) return;
-      const after = this.panes();
-      host.memory.remember(remembered(host.memory.chats(), step, before, after));
-      if (step.command === "pane.split" && this.split !== undefined) this.split.shown = true;
-      const focus = focusAfter(step, before, after);
-      if (focus !== undefined) host.run(focus.command, focus.args);
+      this.follow(step, before);
     }
+  }
+
+  /** What a step that landed leaves to do: its chat pane is known from here on, and the pane it means gets the focus. */
+  private follow(step: Step, before: readonly PaneRow[]): void {
+    const { host, split } = this;
+    const after = this.panes();
+    host.memory.remember(remembered(host.memory.chats(), step, before, after));
+    if (step.command === "pane.split" && split !== undefined) split.shown = true;
+    const focus = focusAfter(step, before, after);
+    if (focus !== undefined) host.run(focus.command, focus.args);
   }
 
   /**
@@ -128,10 +134,11 @@ class StepRunner {
   }
 
   /**
-   * Waits while the split of another run is on its way: a chat pane does not say which split opened it, so of two on their
+   * Before a split, waits while the split of another run is on its way: a chat pane does not say which split opened it, so of two on their
    * way at once each run could take the other's. One that does not show within the landing limit is waited for no longer.
    */
-  private async otherSplitShows(): Promise<void> {
+  private async otherSplitShows(next: Step | PendingSwap): Promise<void> {
+    if ("swapLeft" in next || next.command !== "pane.split") return;
     const { last } = this.host.splits;
     for (
       let waited = 0;
