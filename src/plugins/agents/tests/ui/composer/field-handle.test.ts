@@ -169,3 +169,52 @@ describe("the keyboard of a field made again", () => {
     assert.equal(newest().focuses, 0);
   });
 });
+
+describe("a field made again that said nothing of the keyboard it was given", () => {
+  /** A handle whose field was made again with the keyboard, and has not said so. */
+  function remadeUnheard(): ReturnType<typeof makeComposerField> {
+    resetBench();
+    const handle = makeComposerField("Ask", 4);
+    handle.focus();
+    keyboard.focusIsLate = true;
+    handle.remake("Message");
+    return handle;
+  }
+
+  it("is given it again, once", () => {
+    const handle = remadeUnheard();
+    assert.equal(handle.unanswered(), true);
+    handle.settle(true);
+    assert.equal(newest().focuses, 2);
+    assert.equal(handle.unanswered(), false);
+    handle.settle(true);
+    assert.equal(newest().focuses, 2);
+  });
+
+  it("is not given it again once the focus left the chat, nor is the next field made", () => {
+    const handle = remadeUnheard();
+    handle.settle(false);
+    assert.equal(newest().focuses, 1);
+    assert.equal(handle.unanswered(), false);
+    handle.remake("Reply");
+    assert.equal(newest().focuses, 0);
+  });
+
+  it("is not given it again after it said it has it or lost it", () => {
+    for (const event of ["focus", "blur"] as const) {
+      const handle = remadeUnheard();
+      tell(newest(), event);
+      assert.equal(handle.unanswered(), false);
+      handle.settle(true);
+      assert.equal(newest().focuses, 1);
+    }
+  });
+
+  it("waits for no word when the field was made again without the keyboard", () => {
+    const handle = makeComposerField("Ask", 4);
+    handle.remake("Message");
+    assert.equal(handle.unanswered(), false);
+    handle.settle(true);
+    assert.equal(newest().focuses, 0);
+  });
+});

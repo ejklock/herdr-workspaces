@@ -6,6 +6,7 @@
 // node test runs it against a focus that is a fake.
 import type { Adapters } from "@herdr-ade/view-program";
 import type { KeyboardWatch } from "#chat-view/scroll.ts";
+import type { ComposerField } from "#ui/composer/field.ts";
 import type { KeyboardCommand, Msg } from "#ui/conversation/model.ts";
 import type { HostFocus } from "#ui/own-pane/model.ts";
 import { focusIsAway } from "#ui/own-pane/update.ts";
@@ -47,6 +48,28 @@ function focusedElsewhere(
   } catch (error) {
     failed(error);
     return false;
+  }
+}
+
+/**
+ * Settles the keyboard a remake gave the composer's field before any draw attached it, right after the draw that does:
+ * the field gets it again, unless the focus went away from the chat's pane meanwhile. It throws nothing.
+ *
+ * @param {Pick<ComposerField, "settle">} field - The composer's text field.
+ * @param {Pick<KeyboardDeps, "hostFocus" | "report">} deps - The host's focus, and where a failure is written.
+ * @param {string | undefined} ownPane - The chat's own pane; undefined while it knows none.
+ */
+export function settleField(
+  field: Pick<ComposerField, "settle">,
+  { hostFocus, report }: Pick<KeyboardDeps, "hostFocus" | "report">,
+  ownPane: string | undefined,
+): void {
+  const failed = (error: unknown): void => report(`The keyboard was not given again: ${String(error)}`);
+  const here = !focusedElsewhere(hostFocus, ownPane, failed);
+  try {
+    field.settle(here);
+  } catch (error) {
+    failed(error);
   }
 }
 

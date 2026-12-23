@@ -39,10 +39,20 @@ export function takeKeyboard(next: KeyboardHolder): void {
 
 /** Leaves the keyboard with nothing: what held it was drawn no more, and hears it as a blur. */
 export function loseKeyboard(): void {
+  loseUntold()?.lost?.();
+}
+
+/**
+ * Leaves the keyboard with nothing before what was given it was ever drawn: the window painted a frame of its own first,
+ * with the chat as last drawn, so what was given it hears neither that it had it nor that it lost it (Herdr 0.1.21).
+ *
+ * @returns {KeyboardHolder | undefined} What held it.
+ */
+export function loseUntold(): KeyboardHolder | undefined {
   const before = keyboard.holder;
   keyboard.holder = undefined;
   for (let at = heldBack.length - 1; at >= 0; at -= 1) if (heldBack[at]?.holder === before) heldBack.splice(at, 1);
-  before?.lost?.();
+  return before;
 }
 
 /** Ends a draw: delivers the focus events that were held back through the draw that followed the one they were given in. */

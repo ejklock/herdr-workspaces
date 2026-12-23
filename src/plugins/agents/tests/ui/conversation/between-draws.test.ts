@@ -43,7 +43,11 @@ const REQUESTED: Partial<Model> = {
 function made(held?: string) {
   const frame = new DrawnFrame();
   const asks = new KeyboardWatch();
-  const now: { held: string | undefined; state: SessionState } = { held, state: CONVERSATION };
+  const now: { held: string | undefined; state: SessionState; unanswered: boolean } = {
+    held,
+    state: CONVERSATION,
+    unanswered: false,
+  };
   const sent: Msg[] = [];
   const focused: KeyboardHolder[] = [];
   const asked: unknown[][] = [];
@@ -57,7 +61,7 @@ function made(held?: string) {
     frame,
     asks,
     session: { state: () => now.state },
-    field: { holds: () => now.held },
+    field: { holds: () => now.held, unanswered: () => now.unanswered },
     fieldNow: () => ({ held: now.held, text: "/he", caret: 3, shell: false, now: 9 }),
     keyboard: { request: taking("request"), pane: taking("pane"), field: taking("field") },
     composer: {
@@ -209,6 +213,19 @@ describe("the ask for the keyboard a draw sends", () => {
     assert.equal(between.askDrawn(), undefined);
     now.state = CONVERSATION;
     assert.equal(between.askDrawn(), 4);
+  });
+});
+
+describe("a field given the keyboard before it was drawn", () => {
+  it("is unsettled from the draw that attaches it, while it says nothing", () => {
+    const { between, frame, draw, now } = made();
+    now.unanswered = true;
+    draw(chat());
+    assert.equal(between.fieldUnsettled(), false);
+    frame.attach("field");
+    assert.equal(between.fieldUnsettled(), true);
+    now.unanswered = false;
+    assert.equal(between.fieldUnsettled(), false);
   });
 });
 

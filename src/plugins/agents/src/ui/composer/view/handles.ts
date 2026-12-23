@@ -12,6 +12,37 @@ export type ComposerFieldHandle = ComposerField & {
 };
 
 /**
+ * Whether the field in use has the keyboard now, through the fields made one after another: as its own focus and blur
+ * events last said, or as a remake that gave it the keyboard did, until its focus event, which Herdr sends only after a
+ * draw attached it. It is read as a remake runs, since the loop may hold that command for some frames after the draw
+ * that asked for it.
+ */
+class FieldKeyboard {
+  held = false;
+  /** Whether the last remake's give still waits for the field's word. */
+  unanswered = false;
+
+  /** The field in use said that it gained or lost the keyboard. */
+  said(held: boolean): void {
+    this.held = held;
+    this.unanswered = false;
+  }
+
+  /** The field in use was replaced: whether the new one is to be given the keyboard. */
+  passOn(): boolean {
+    this.unanswered = this.held;
+    return this.held;
+  }
+
+  /** A give still unanswered is over: whether the field is to be given the keyboard again, which it is only `here`. */
+  settle(here: boolean): boolean {
+    if (!this.unanswered) return false;
+    this.said(here);
+    return here;
+  }
+}
+
+/**
  * Makes the field of the input card: one row that grows with its text up to `maxRows`, empty and holding no terminal's
  * draft until it is filled.
  *
@@ -24,25 +55,19 @@ export function makeComposerField(placeholder: string, maxRows: number): Compose
   let events: FieldEvents | undefined;
   let holds: string | undefined;
   let says = placeholder;
-  // Whether the field in use has the keyboard now: as its own focus and blur events last said, or as a remake that gave it
-  // the keyboard did, until its focus event, which Herdr may send a frame later. It is read as a remake runs, since the
-  // loop may hold that command for some frames after the draw that asked for it.
-  let holdsKeyboard = false;
+  const keyboard = new FieldKeyboard();
 
   const make = (text: string): TextareaState => {
     const made = TextareaState.new({ placeholder: text });
     made.set_auto_grow(1, maxRows);
     // A field that was replaced can still be told it gained or lost the keyboard; that is no news of the field in use.
-    made.on("focus", () => {
+    const said = (held: boolean) => (): void => {
       if (made !== state) return;
-      holdsKeyboard = true;
-      events?.focused(true);
-    });
-    made.on("blur", () => {
-      if (made !== state) return;
-      holdsKeyboard = false;
-      events?.focused(false);
-    });
+      keyboard.said(held);
+      events?.focused(held);
+    };
+    made.on("focus", said(true));
+    made.on("blur", said(false));
     made.on("change", () => events?.changed(made.value()));
     made.on("submit", (event) => events?.submitted(event.shift === true, made.value()));
     made.on("paste_other", () => events?.pastedOther());
@@ -71,13 +96,14 @@ export function makeComposerField(placeholder: string, maxRows: number): Compose
     placeCaret: (caret) => state.set_selected_range({ start: caret, end: caret }),
     focus: () => state.focus(),
     remake: (next) => {
-      const keyboard = holdsKeyboard;
       says = next;
       state.release();
       state = make(next);
-      // The new field holds the keyboard from the moment it is given it, so a remake before its focus event passes it on.
-      holdsKeyboard = keyboard;
-      if (keyboard) state.focus();
+      if (keyboard.passOn()) state.focus();
+    },
+    unanswered: () => keyboard.unanswered,
+    settle: (here) => {
+      if (keyboard.settle(here)) state.focus();
     },
     listen: (listener) => {
       events = listener;

@@ -21,7 +21,7 @@ import { updateSubAgent } from "#ui/sub-agent/update.ts";
 export type BetweenDrawsParts = {
   readonly frame: DrawnFrame;
   readonly session: Pick<ChatSession, "state">;
-  readonly field: Pick<ComposerField, "holds">;
+  readonly field: Pick<ComposerField, "holds" | "unanswered">;
   /** Reads what the field is now, with the time. */
   readonly fieldNow: () => FieldNow;
   /** What takes the keyboard, by its name. */
@@ -71,6 +71,8 @@ export type BetweenDraws = {
    * waits only for a drawn conversation: it leaves the other pane even when what holds the keyboard is not drawn.
    */
   readonly askDrawn: () => number | undefined;
+  /** Whether the last draw attached a field that was given the keyboard before any draw did and said nothing of it since. */
+  readonly fieldUnsettled: () => boolean;
 };
 
 /** The conversation the session holds now; undefined in any other state. */
@@ -152,5 +154,6 @@ export function betweenDraws(parts: BetweenDrawsParts): BetweenDraws {
       if (chosen(frame, callId)) focusHolder();
     },
     askDrawn: () => parts.asks.due(frame.model.keyboard.due, attachedIn(frame, shown())),
+    fieldUnsettled: () => frame.holds("field") && field.unanswered(),
   };
 }

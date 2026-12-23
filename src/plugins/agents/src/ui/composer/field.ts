@@ -35,6 +35,16 @@ export type ComposerField = {
    * arrive, are not heard.
    */
   readonly remake: (placeholder: string) => void;
+  /** Whether a remake gave the field in use the keyboard and the field said nothing of it since. */
+  readonly unanswered: () => boolean;
+  /**
+   * Settles a give the field has not answered, once a draw attached the field; nothing while there is none. Herdr takes
+   * the keyboard, with no word, from a field it was given to when the window paints a frame before the chat draws that
+   * field (seen in 0.1.21 with the next draw 250 ms late), so the field is given it again.
+   *
+   * @param {boolean} here - Whether the focus is still with the chat; when it is not, the field counts as without it.
+   */
+  readonly settle: (here: boolean) => void;
   /**
    * Starts sending the field's events to `events`, through every field the handle makes.
    *

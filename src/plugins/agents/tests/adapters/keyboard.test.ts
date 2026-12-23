@@ -4,7 +4,7 @@
 // that was left says whether it had the keyboard, and moves nothing.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { keyboardAdapters } from "#adapters/keyboard.ts";
+import { keyboardAdapters, settleField, type KeyboardDeps } from "#adapters/keyboard.ts";
 import { KeyboardWatch } from "#chat-view/scroll.ts";
 import type { HostFocus } from "#ui/own-pane/model.ts";
 
@@ -18,7 +18,7 @@ function mounted() {
   };
   const host: { focus: HostFocus | null; broken: string | undefined } = { focus: null, broken: undefined };
   const watch = new KeyboardWatch();
-  const adapters = keyboardAdapters({
+  const deps: KeyboardDeps = {
     focusHolder: () => {
       if (focus.broken !== undefined) throw new Error(focus.broken);
       focus.given += 1;
@@ -33,10 +33,11 @@ function mounted() {
     },
     watch,
     report: (line) => void lines.push(line),
-  });
+  };
+  const adapters = keyboardAdapters(deps);
   const give = (seq: number, tiedPane?: string) => adapters["keyboard.give"]({ type: "keyboard.give", seq, tiedPane });
   const viewLeft = () => adapters["keyboard.viewLeft"]({ type: "keyboard.viewLeft" });
-  return { give, viewLeft, watch, focus, host, lines };
+  return { deps, give, viewLeft, watch, focus, host, lines };
 }
 
 const applied = (seq: number) => ({ type: "keyboard", msg: { type: "applied", seq } });
@@ -223,5 +224,38 @@ describe("the sub-agent's view that was left", () => {
       'The command "keyboard.viewLeft" failed: Error: released',
       'The command "keyboard.viewLeft" failed: Error: gone',
     ]);
+  });
+});
+
+describe("the field given the keyboard before it was drawn", () => {
+  /** Settles a field with the host's focus at `at`; answers what the field was told. */
+  const settled = (at: HostFocus | null, own: string | undefined): readonly boolean[] => {
+    const { deps, host } = mounted();
+    const told: boolean[] = [];
+    host.focus = at;
+    settleField({ settle: (here) => void told.push(here) }, deps, own);
+    return told;
+  };
+
+  it("has it here while the focus is on the chat's pane, on nothing, or the chat knows no pane of its own", () => {
+    assert.deepEqual(settled(onPane("p1"), "p1"), [true]);
+    assert.deepEqual(settled(null, "p1"), [true]);
+    assert.deepEqual(settled(onPane("p2"), undefined), [true]);
+  });
+
+  it("does not have it here once the focus is on another pane or a terminal in none", () => {
+    assert.deepEqual(settled(onPane("p2"), "p1"), [false]);
+    assert.deepEqual(settled(onTerminalInNoPane, "p1"), [false]);
+  });
+
+  it("throws nothing when the field does, and writes the reason", () => {
+    const { deps, lines } = mounted();
+    const field = {
+      settle: () => {
+        throw new Error("released");
+      },
+    };
+    settleField(field, deps, "p1");
+    assert.deepEqual(lines, ["The keyboard was not given again: Error: released"]);
   });
 });

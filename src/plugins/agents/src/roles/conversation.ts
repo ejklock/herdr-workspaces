@@ -43,7 +43,7 @@ import {
   menuAdapters,
 } from "#adapters/composer.ts";
 import { appAdapters } from "#adapters/app.ts";
-import { keyboardAdapters } from "#adapters/keyboard.ts";
+import { keyboardAdapters, settleField, type KeyboardDeps } from "#adapters/keyboard.ts";
 import {
   dropClaims,
   focusSource,
@@ -337,9 +337,20 @@ export default class ChatView extends View {
       link.session.hide();
       areas.release();
     };
+    const keyboardDeps: KeyboardDeps = {
+      focusHolder: between.focusHolder,
+      viewHadKeyboard: () => (frame.holds("pane") ? keyboard.pane.is_focused() : frame.takePaneHeld()),
+      hostFocus: focused,
+      watch: asks,
+      report: (message) => log.write("chat-view", message),
+    };
     // From a task right after the draw, since a render sends the program nothing; the program has the keyboard given by a
     // command, which runs with the ones asked before it.
     this.sendAskDrawn = () => {
+      // Before the ask, which may be for something else than the field.
+      if (between.fieldUnsettled()) {
+        cx.timer.after(0, () => settleField(field, keyboardDeps, frame.model.ownPane.own));
+      }
       const seq = between.askDrawn();
       if (seq !== undefined) cx.timer.after(0, () => frame.send({ type: "keyboard", msg: { type: "drawn", seq } }));
     };
@@ -390,13 +401,7 @@ export default class ChatView extends View {
             terminal: terminalNamedBy(given),
             report: (message) => log.write("chat-view", message),
           }),
-          ...keyboardAdapters({
-            focusHolder: between.focusHolder,
-            viewHadKeyboard: () => (frame.holds("pane") ? keyboard.pane.is_focused() : frame.takePaneHeld()),
-            hostFocus: focused,
-            watch: asks,
-            report: (message) => log.write("chat-view", message),
-          }),
+          ...keyboardAdapters(keyboardDeps),
           ...paneAdapters(paneDeps),
           ...clocksAdapters({
             clocks,
