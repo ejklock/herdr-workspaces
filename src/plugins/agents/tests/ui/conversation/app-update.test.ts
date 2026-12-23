@@ -6,9 +6,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { initialModel, type AppMsg, type AppSeen, type Command, type Model } from "#ui/conversation/model.ts";
-import { conversationProgram, type ConversationHost } from "#ui/conversation/program.ts";
+import type { ConversationHost } from "#ui/conversation/program.ts";
 import { update } from "#ui/conversation/update.ts";
-import type { ScreenHandles } from "#ui/conversation/view.ts";
+import { programDrawnBy } from "./resting-field.ts";
 
 const ROW = { address: "t1", status: "idle", program: { name: "Claude Code", key: "claude-code", agent: true } };
 const AGENT = { address: "t1", status: "working", program: { name: "Claude Code" } } as const;
@@ -238,7 +238,7 @@ describe("a recheck that comes due", () => {
 describe("the program as its pane opens", () => {
   it("asks for the agent programs and the machines once each", () => {
     const host = { app: (): AppSeen => SEEN, macOS: false, local: () => undefined } as unknown as ConversationHost;
-    const [, commands] = conversationProgram(host, {} as ScreenHandles).init({ terminal: "t1" });
+    const [, commands] = programDrawnBy(host).init({ terminal: "t1" });
     const asked = commands.filter((command) => command.type.startsWith("app."));
     assert.deepEqual(asked, [{ type: "app.programs" }, { type: "app.machines" }]);
   });
@@ -253,7 +253,7 @@ describe("the program as its pane opens", () => {
       macOS: true,
       local: (): undefined => undefined,
     } as unknown as ConversationHost;
-    const [model] = conversationProgram(host, {} as ScreenHandles).init({ terminal: "t1" });
+    const [model] = programDrawnBy(host).init({ terminal: "t1" });
     assert.deepEqual(
       { terminal: model.terminal, macOS: model.macOS, branch: model.branch, local: model.local },
       { terminal: "t1", macOS: true, branch: "main", local: undefined },
@@ -263,7 +263,7 @@ describe("the program as its pane opens", () => {
   it("holds the machines read before it opened", () => {
     const app = (): AppSeen => ({ ...SEEN, local: undefined });
     const host = { app, macOS: false, local: () => ["m1"] } as unknown as ConversationHost;
-    const [model] = conversationProgram(host, {} as ScreenHandles).init({ terminal: "t1" });
+    const [model] = programDrawnBy(host).init({ terminal: "t1" });
     assert.deepEqual(model.local, ["m1"]);
   });
 });

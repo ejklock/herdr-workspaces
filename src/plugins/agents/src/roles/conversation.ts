@@ -47,11 +47,13 @@ import { keyboardAdapters } from "#adapters/keyboard.ts";
 import { dropClaims, focusSource, paneAdapters, paneReading, type PaneDeps } from "#adapters/own-pane.ts";
 import { conversationAdapters, linkSession, loopReports, sessionSource } from "#adapters/session.ts";
 import { terminalReads } from "#adapters/terminals.ts";
-import { ChatScreen } from "#chat-view/main.ts";
 import { betweenDraws } from "#ui/conversation/between-draws.ts";
 import { DrawnFrame } from "#ui/conversation/drawn-frame.ts";
 import { makeComposerField } from "#ui/composer/view/handles.ts";
+import { DrawnRows } from "#ui/conversation/drawn-rows.ts";
+import { MeasuredSizes } from "#ui/conversation/measured-sizes.ts";
 import { conversationProgram, pinnedBy, terminalNamedBy } from "#ui/conversation/program.ts";
+import { conversationView } from "#ui/conversation/view.ts";
 import { drawReadings } from "#ui/conversation/readings.ts";
 import { fileSize } from "#ui/composer/attachments.ts";
 import {
@@ -77,7 +79,9 @@ import { RequestDesk } from "#chat-view/requests.ts";
 import { requestAdapters } from "#adapters/request.ts";
 import { scrollAdapters } from "#adapters/scroll.ts";
 import { subAgentAdapters } from "#adapters/sub-agent.ts";
-import type { KeyboardHandles } from "#ui/conversation/view.ts";
+import { ScrollAreas } from "#ui/conversation/view/areas.ts";
+import type { ChatHandles, KeyboardHandles } from "#ui/conversation/view/handles.ts";
+import { chatPresses } from "#ui/conversation/view/presses.ts";
 
 /**
  * A name that no other call gives, in this chat view or in another: the time and a random number. It names each fetch of
@@ -200,14 +204,15 @@ function makeOwnField(submitted: (text: string) => void): TextareaState {
 }
 
 /**
- * The chat pane's view: each copy's look at the agents' queues and, in a chat pane, the root program mounted over a
- * screen, whose keyboard handles it makes, lends through the program and releases. The hidden copy of the layout only
+ * The chat pane's view: each copy's look at the agents' queues and, in a chat pane, the root program, whose handles it
+ * makes and releases. The hidden copy of the layout only
  * looks: it draws nothing, holds no pane and never takes the keyboard.
  */
 export default class ChatView extends View {
   /** This copy's own look at the agents for the messages queued behind a turn; its timer ends with the copy. */
   private queueLook: LookTask | undefined;
-  private screen: ChatScreen | undefined;
+  /** Ends the session and releases the scroll areas; undefined for the hidden copy, which has neither. */
+  private leaveConversation: (() => void) | undefined;
   private keyboard: KeyboardHandles | undefined;
   /** The small views of the words that move with the clock; undefined for the hidden copy, which draws none. */
   private clocks: ClockSlots<ClockEntity> | undefined;
@@ -250,15 +255,17 @@ export default class ChatView extends View {
     const parts = { frame, asks, session: link.session, keyboard, composer: store.composer };
     const between = betweenDraws({ ...parts, field, fieldNow, statusLists });
     const clocks = new ClockSlots<ClockEntity>();
-    const screen = new ChatScreen({
-      ...parts,
-      between,
+    const pressed = { ...parts, between, clock };
+    const handles: ChatHandles = {
+      ...pressed,
       clocks,
-      layoutOptions,
-      clock,
       focusWatch,
-      pinnedFor: pinnedBy(given),
-    });
+      rows: new DrawnRows({ session: link.session, layoutOptions, pinnedFor: pinnedBy(given) }),
+      sizes: new MeasuredSizes(),
+      areas: new ScrollAreas(),
+      presses: chatPresses(pressed),
+    };
+    const { rows, areas } = handles;
     const program = conversationProgram(
       {
         ...drawReadings({
@@ -277,9 +284,9 @@ export default class ChatView extends View {
           const follows = held !== undefined || terminalNamedBy(given) !== undefined;
           return { held, lists: follows ? reads.statusLists() : NO_LISTS, at: clock.now() };
         },
-        subAgentDrawn: (state, callId) => screen.subAgentDrawn(state, callId),
-        framePictures: (state, shown, open) => screen.framePictures(state, shown, open),
-        scroll: { look: () => screen.scrollLook() },
+        subAgentDrawn: (state, callId) => rows.subAgentDrawn(state, callId),
+        framePictures: (state, shown, open) => rows.framePictures(state, shown, open),
+        scroll: { look: () => areas.look({ ...parts, between }) },
         pane: paneReading(
           { focused, panes, shared: sharedValue, now: clock.now },
           paneToken,
@@ -304,7 +311,7 @@ export default class ChatView extends View {
           menu: between.menuSeen,
         }),
       },
-      { frame, screen },
+      { view: conversationView, handles },
     );
     const log = new LogWriter({ appHome, readTextFile: (path) => readTextFile(path), writeTextFile }, "agents.log");
     const paneDeps: PaneDeps = {
@@ -313,7 +320,11 @@ export default class ChatView extends View {
       report: (message) => log.write("chat-view", message),
     };
     this.leavePanes = () => dropClaims(paneDeps, paneToken);
-    this.screen = screen;
+    // The session stops its follows before the areas its conversation is drawn in go.
+    this.leaveConversation = () => {
+      link.session.hide();
+      areas.release();
+    };
     // From a task right after the draw, since a render sends the program nothing; the program has the keyboard given by a
     // command, which runs with the ones asked before it.
     this.sendAskDrawn = () => {
@@ -322,7 +333,7 @@ export default class ChatView extends View {
     };
     this.keyboard = keyboard;
     this.clocks = clocks;
-    // Armed after what can throw above, so a screen that fails to build leaves no timer, and before the program starts, so
+    // Armed after what can throw above, so a copy that fails to start leaves no timer, and before the program starts, so
     // a queued message can go out before the first draw.
     this.queueLook = lookAtQueue(cx);
     this.mounted = startProgram(
@@ -413,16 +424,16 @@ export default class ChatView extends View {
 
   /**
    * The loop stops first, with the sources of the session's and the composer's changes, so a late change reaches no
-   * listener of a screen being released, no claim is written after this copy's are dropped and no small view is made after
+   * listener of a copy being released, no claim is written after this copy's are dropped and no small view is made after
    * they are released. The look at the queues and the small views' timers stop next, once the program is closed and before
-   * the screen is released, so a release that throws leaves no timer running. The keyboard's handles are released last.
+   * the session and the scroll areas go, so a release that throws leaves no timer running. The keyboard's handles are released last.
    */
   override close(): void {
     this.mounted?.close();
     this.leavePanes?.();
     this.queueLook?.cancel();
     this.clocks?.clear();
-    this.screen?.close();
+    this.leaveConversation?.();
     if (this.keyboard !== undefined) for (const handle of Object.values(this.keyboard)) handle.release();
   }
 }

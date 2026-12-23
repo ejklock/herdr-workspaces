@@ -1,7 +1,7 @@
 // The composer's field for a test that has none: its source starts and says nothing, its reading asks for nothing, what the
 // completion menu follows is nothing, and the adapters of its commands are there over a field and a store nothing calls,
 // as are those of a chat that shows no picture, of a chat with no scroll area and of an app that never answers.
-import type { Adapters, SourceSub } from "@herdr-ade/view-program";
+import type { Adapters, Program, SourceSub } from "@herdr-ade/view-program";
 import type { Composer } from "#ui/composer/store.ts";
 import {
   fieldAdapters,
@@ -27,14 +27,17 @@ import type {
   MenuCommand,
   MenuSeen,
 } from "#ui/composer/model.ts";
+import { conversationProgram, type ConversationHost } from "#ui/conversation/program.ts";
 import {
   initialModel,
   type AgentNow,
   type AppCommand,
   type AppSeen,
   type ClocksCommand,
+  type Command,
   type FieldNow,
   type KeyboardCommand,
+  type Model,
   type Msg,
 } from "#ui/conversation/model.ts";
 import type { ImagesCommand } from "#ui/images/model.ts";
@@ -174,3 +177,16 @@ export const restingFieldAdapters = (): Adapters<
   }),
   ...listAdapters({ choose: () => undefined, report: () => undefined }),
 });
+
+/**
+ * The root program with a view of the test's own in place of the chat's, which needs the kit.
+ *
+ * @param {ConversationHost} host - What the program reads and listens to.
+ * @param {(model: Model, dispatch: (msg: Msg) => void) => string} [draw] - Draws a model; what it answers is the tree.
+ * @returns {Program<Model, Msg, Command, undefined>} The program, to be mounted on a scripted host.
+ */
+export const programDrawnBy = (
+  host: ConversationHost,
+  draw: (model: Model, dispatch: (msg: Msg) => void) => string = () => "drawn",
+): Program<Model, Msg, Command, undefined> =>
+  conversationProgram(host, { view: (model, _handles, dispatch) => draw(model, dispatch), handles: undefined });

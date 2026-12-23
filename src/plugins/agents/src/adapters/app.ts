@@ -64,7 +64,7 @@ export function appAdapters(deps: AppDeps): Adapters<AppCommand, Msg> {
       try {
         deps.askDraw();
       } catch {
-        // A screen that cannot be asked takes the machines at its next draw.
+        // A chat that cannot be asked takes the machines at its next draw.
       }
       return toApp({ type: "machines" });
     },

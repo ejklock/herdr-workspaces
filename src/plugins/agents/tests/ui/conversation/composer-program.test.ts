@@ -13,12 +13,10 @@ import { SharedComposer } from "#ui/composer/store.ts";
 import type { ImageSource } from "#chat-view/images.ts";
 import type { ChatSession, SessionState } from "#chat-view/session.ts";
 import type { ComposerModel, ComposerMsg } from "#ui/composer/model.ts";
-import { DrawnFrame } from "#ui/conversation/drawn-frame.ts";
 import type { Command, Msg, Seen, Model } from "#ui/conversation/model.ts";
-import { conversationProgram } from "#ui/conversation/program.ts";
 
 import { recordingField } from "../composer/recording-field.ts";
-import { idleField, restingAgent, restingField, restingFieldAdapters } from "./resting-field.ts";
+import { programDrawnBy, idleField, restingAgent, restingField, restingFieldAdapters } from "./resting-field.ts";
 
 const answered = { code: 0, stdout: "", stderr: "" };
 
@@ -79,19 +77,13 @@ function mounted(store: SharedComposer) {
   const draws: SessionState[] = [];
   const models: ComposerModel[] = [];
   const sender: { send: ((msg: ComposerMsg) => void) | undefined } = { send: undefined };
-  const frame = new DrawnFrame();
-  const handles = {
-    frame,
-    screen: {
-      draw: ({ session, composer }: Model) => {
-        draws.push(session);
-        models.push(composer);
-        sender.send = (msg) => frame.send({ type: "composer", msg });
-        return session.kind as never;
-      },
-    },
+  const draw = ({ session, composer }: Model, dispatch: (msg: Msg) => void): string => {
+    draws.push(session);
+    models.push(composer);
+    sender.send = (msg) => dispatch({ type: "composer", msg });
+    return session.kind;
   };
-  const program = conversationProgram(
+  const program = programDrawnBy(
     {
       seen: () => nothingShown,
       fieldSeen: restingField,
@@ -100,7 +92,7 @@ function mounted(store: SharedComposer) {
       composer: composerSource(store, { terminal: () => "t1", shown: () => undefined }, recordingField().field),
       field: idleField,
     },
-    handles,
+    draw,
   );
   const log = new LogWriter(
     {

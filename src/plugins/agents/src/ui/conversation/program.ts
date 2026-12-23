@@ -5,9 +5,9 @@
 // agent's status for the request card and the running pill and, in a pane opened for a sub-agent, look for it. Read at each
 // draw: what the chat sees, what its field holds, the rows of the messages not yet shown, what the view of a sub-agent and
 // the pictures of a frame are about to show, and what the drawing shows of the app, which is also read as the pane opens.
-// The agent programs Herdr knows and the local machines are asked for as the pane opens. The screen lent to the program
-// draws the state the session last reported.
-import { reading, type Program, type SourceSub, type Sub, type TickSub } from "@herdr-ade/view-program";
+// The agent programs Herdr knows and the local machines are asked for as the pane opens. The view is given to it and not
+// imported, so its tests run with no kit.
+import { reading, type Drawn, type Program, type SourceSub, type Sub, type TickSub } from "@herdr-ade/view-program";
 import type { ImageSource } from "#chat-view/images.ts";
 import type { PendingMessage } from "#chat-view/pending.ts";
 import type { Disclosure } from "#chat-view/rows.ts";
@@ -24,7 +24,6 @@ import {
   type Seen,
 } from "#ui/conversation/model.ts";
 import { update } from "#ui/conversation/update.ts";
-import { conversationView, type ScreenHandles } from "#ui/conversation/view.ts";
 import type { FramedPictures } from "#ui/images/model.ts";
 import type { PaneLook } from "#ui/own-pane/model.ts";
 import type { ScrollLook } from "#ui/scroll/model.ts";
@@ -127,17 +126,23 @@ export function pinnedBy(props: unknown): string | undefined {
   return nameOf(typeof props === "object" && props !== null && "subAgent" in props ? props.subAgent : undefined);
 }
 
+/** How the program is drawn: its view, and what each draw is made through. */
+export type Drawing<Handles> = {
+  readonly view: (model: Model, handles: Handles, dispatch: (msg: Msg) => void) => Drawn;
+  readonly handles: Handles;
+};
+
 /**
  * Makes the root program.
  *
  * @param {ConversationHost} host - What the program reads and listens to.
- * @param {ScreenHandles} handles - The frame that takes the model of each draw, and the screen that draws it.
- * @returns {Program<Model, Msg, Command, ScreenHandles>} The program, ready to be mounted.
+ * @param {Drawing<Handles>} drawing - The view, the chat's own in a pane, and what it draws through.
+ * @returns {Program<Model, Msg, Command, Handles>} The program, ready to be mounted.
  */
-export function conversationProgram(
+export function conversationProgram<Handles>(
   host: ConversationHost,
-  handles: ScreenHandles,
-): Program<Model, Msg, Command, ScreenHandles> {
+  { view, handles }: Drawing<Handles>,
+): Program<Model, Msg, Command, Handles> {
   const followMenu: TickSub<Msg> = {
     key: "menuFollow",
     kind: "tick",
@@ -204,7 +209,8 @@ export function conversationProgram(
       return [pinned, [...commands, { type: "app.programs" }, { type: "app.machines" }]];
     },
     update,
-    view: (model, ctx) => conversationView(model, ctx.handles, ctx.dispatch),
+    view: (model, ctx) => view(model, ctx.handles, ctx.dispatch),
+    handles: () => handles,
     subscriptions: (model) => [
       host.session,
       host.composer,
@@ -239,6 +245,5 @@ export function conversationProgram(
       ...subAgentSubs(model),
       ...imagesSubs(model),
     ],
-    handles: () => handles,
   };
 }

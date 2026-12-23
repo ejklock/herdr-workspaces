@@ -7,11 +7,9 @@ import { mountOnScriptedHost } from "@herdr-ade/view-program/testing";
 import type { Adapters, Program, SourceSub } from "@herdr-ade/view-program";
 import { paneAdapters, paneReading } from "#adapters/own-pane.ts";
 import { FocusWatch } from "#chat-view/scroll.ts";
-import { DrawnFrame } from "#ui/conversation/drawn-frame.ts";
 import type { Command, Model, Msg, Seen } from "#ui/conversation/model.ts";
-import { conversationProgram, SCROLL_POLL_MS } from "#ui/conversation/program.ts";
-import type { ScreenHandles } from "#ui/conversation/view.ts";
-import { idleField, restingAgent, restingField, restingFieldAdapters } from "./resting-field.ts";
+import { SCROLL_POLL_MS } from "#ui/conversation/program.ts";
+import { programDrawnBy, idleField, restingAgent, restingField, restingFieldAdapters } from "./resting-field.ts";
 
 const NOW = 1_800_000_000_000;
 
@@ -39,23 +37,19 @@ function mounted(pairs?: readonly (readonly [string, string])[]) {
     watch,
     "t1",
   );
-  const handles = { frame: new DrawnFrame(), screen: { draw: () => "drawn" } } as unknown as ScreenHandles;
-  const program = conversationProgram(
-    {
-      seen: () => nothingShown,
-      session: idle("session"),
-      composer: idle("composer"),
-      fieldSeen: restingField,
-      ...restingAgent,
-      field: idleField,
-      pane,
-      focusCommands: idle("focusCommands"),
-    },
-    handles,
-  );
+  const program = programDrawnBy({
+    seen: () => nothingShown,
+    session: idle("session"),
+    composer: idle("composer"),
+    fieldSeen: restingField,
+    ...restingAgent,
+    field: idleField,
+    pane,
+    focusCommands: idle("focusCommands"),
+  });
   /** For each look, whether the root model that came out is the one that went in. */
   const kept: boolean[] = [];
-  const watched: Program<Model, Msg, Command, ScreenHandles> = {
+  const watched: Program<Model, Msg, Command, undefined> = {
     ...program,
     update: (model, msg) => {
       const step = program.update(model, msg);

@@ -7,10 +7,9 @@ import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import type { SessionAdapter, SessionState, ShownTerminal } from "#chat-view/session.ts";
 import { composerAdapters, type ComposerStore } from "#adapters/composer.ts";
 import { conversationAdapters, linkSession, sessionSource, type SessionLink } from "#adapters/session.ts";
-import { DrawnFrame } from "#ui/conversation/drawn-frame.ts";
 import type { AppSeen, Command, Msg, ObserveCommand, Seen, Model } from "#ui/conversation/model.ts";
-import { conversationProgram, MENU_FOLLOW_MS } from "#ui/conversation/program.ts";
-import { idleField, restingAgent, restingField, restingFieldAdapters } from "./resting-field.ts";
+import { MENU_FOLLOW_MS } from "#ui/conversation/program.ts";
+import { idleField, programDrawnBy, restingAgent, restingField, restingFieldAdapters } from "./resting-field.ts";
 
 /** The composer's source for a test that has no composer: it starts, and says nothing. */
 const idleComposer: SourceSub<Msg> = { key: "composer", kind: "source", start: () => () => undefined };
@@ -53,14 +52,9 @@ function fakeScreen() {
   const drawn: SessionState[] = [];
   return {
     drawn,
-    handles: {
-      frame: new DrawnFrame(),
-      screen: {
-        draw: ({ session }: Model) => {
-          drawn.push(session);
-          return session.kind as never;
-        },
-      },
+    draw: ({ session }: Model): string => {
+      drawn.push(session);
+      return session.kind;
     },
   };
 }
@@ -81,7 +75,7 @@ describe("the session as the root program's source", () => {
   it("draws once for one change of the session, with the state it reported", async () => {
     const link = failingLink();
     const screen = fakeScreen();
-    const program = conversationProgram(
+    const program = programDrawnBy(
       {
         seen: () => nothingShown,
         session: sessionSource(link, () => undefined),
@@ -90,7 +84,7 @@ describe("the session as the root program's source", () => {
         ...restingAgent,
         field: idleField,
       },
-      screen.handles,
+      screen.draw,
     );
     const host = mountOnScriptedHost(program, { adapters: withComposer(conversationAdapters(link)), commandFailed });
     await settled(host);
@@ -113,7 +107,7 @@ describe("the session as the root program's source", () => {
     };
     let seen: Seen = nothingShown;
     const screen = fakeScreen();
-    const program = conversationProgram(
+    const program = programDrawnBy(
       {
         seen: () => seen,
         session: sessionSource(counted, () => undefined),
@@ -122,7 +116,7 @@ describe("the session as the root program's source", () => {
         ...restingAgent,
         field: idleField,
       },
-      screen.handles,
+      screen.draw,
     );
     const host = mountOnScriptedHost(program, { adapters: withComposer(conversationAdapters(link)), commandFailed });
     await settled(host);
@@ -148,7 +142,7 @@ describe("the session as the root program's source", () => {
       },
     };
     const screen = fakeScreen();
-    const program = conversationProgram(
+    const program = programDrawnBy(
       {
         seen: () => nothingShown,
         session: sessionSource(counted, () => undefined),
@@ -157,7 +151,7 @@ describe("the session as the root program's source", () => {
         ...restingAgent,
         field: idleField,
       },
-      screen.handles,
+      screen.draw,
     );
     const host = mountOnScriptedHost(program, { adapters: withComposer(conversationAdapters(link)), commandFailed });
     await settled(host);
@@ -187,7 +181,7 @@ describe("telling the session what the chat sees", () => {
         state.rendersAtObserve.push(host?.renders ?? 0);
       },
     };
-    const program = conversationProgram(
+    const program = programDrawnBy(
       {
         seen: () => state.seen,
         session: sessionSource(link, () => undefined),
@@ -196,7 +190,7 @@ describe("telling the session what the chat sees", () => {
         ...restingAgent,
         field: idleField,
       },
-      screen.handles,
+      screen.draw,
     );
     host = mountOnScriptedHost(program, { adapters: withComposer(adapters), commandFailed, renderGuard: "throw" });
     return { host, state };
@@ -241,7 +235,7 @@ describe("the completion menu's follow on the root program", () => {
         return () => undefined;
       },
     };
-    const program = conversationProgram(
+    const program = programDrawnBy(
       {
         seen: () => nothingShown,
         session: talking,
@@ -255,7 +249,7 @@ describe("the completion menu's follow on the root program", () => {
         fieldNow: () => ({ held: "t1", text: "/", caret: 1, shell: false, now: time }),
         field: idleField,
       },
-      screen.handles,
+      screen.draw,
     );
     const adapters = {
       ...withComposer({ observe: () => undefined }),

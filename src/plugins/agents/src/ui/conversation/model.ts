@@ -301,7 +301,7 @@ export type ObserveCommand = {
 /**
  * What the program asks of the host: the session's look, a method of the shared composer, something done to the composer's
  * field, a read or a pick of the completion menu, a recall or a caret of the sent messages' arrows, the showing of a
- * sub-agent's conversation by the list, what the request card asks of the screen, what the sub-agent's part asks, what
+ * sub-agent's conversation by the list, what the request card asks of the terminal's screen, what the sub-agent's part asks, what
  * the pictures' part asks, what the scroll's part asks, what the pane's part asks, what the asks for the keyboard need,
  * the small views of the words that move with the clock or what the program asks of the app.
  */

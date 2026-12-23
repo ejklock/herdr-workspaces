@@ -7,11 +7,10 @@ import type { Turn } from "@herdr-ade/agent-port";
 import type { SessionState } from "#chat-view/session.ts";
 import type { AgentRow, Status, StatusLists } from "#chat-view/state.ts";
 import { initialModel, type FieldNow, type Model, type Msg, type SeenRow } from "#ui/conversation/model.ts";
-import { conversationProgram, type ConversationHost } from "#ui/conversation/program.ts";
+import type { ConversationHost } from "#ui/conversation/program.ts";
 import { cardTerminalOf, menuSeenOf, shownTerminal } from "#ui/conversation/target.ts";
 import { update } from "#ui/conversation/update.ts";
-import type { ScreenHandles } from "#ui/conversation/view.ts";
-import { restingAgent } from "./resting-field.ts";
+import { programDrawnBy, restingAgent } from "./resting-field.ts";
 
 const row = (address: string): SeenRow => ({ address, status: "idle", program: undefined });
 
@@ -213,10 +212,10 @@ describe("a tick of the watch of a pane opened for a sub-agent", () => {
 describe("the watches a copy wants", () => {
   const ticksOf = (model: Model): string[] => {
     const host = { ...restingAgent, session: { key: "s", kind: "source" }, composer: { key: "c", kind: "source" } };
-    const wanted = conversationProgram(
-      { ...host, field: { key: "f", kind: "source" } } as unknown as ConversationHost,
-      {} as ScreenHandles,
-    ).subscriptions(model);
+    const wanted = programDrawnBy({
+      ...host,
+      field: { key: "f", kind: "source" },
+    } as unknown as ConversationHost).subscriptions(model);
     return wanted.flatMap((sub) => {
       if (sub.kind !== "tick") return [];
       const msg = sub.toMsg();

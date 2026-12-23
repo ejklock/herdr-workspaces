@@ -19,6 +19,7 @@ import {
   transcript,
 } from "./bench-mounted.ts";
 import {
+  argOf,
   begin,
   click,
   freshTerminal,
@@ -147,9 +148,6 @@ function watched(chat: Chat): string[] {
   };
   return done;
 }
-
-const argOf = (node: ElementNode | undefined, name: string): unknown =>
-  node?.calls.find((call) => call.name === name)?.args[0];
 
 /** Every picture drawn now, in drawing order. */
 function pictures(tree: ElementNode | string): ElementNode[] {
