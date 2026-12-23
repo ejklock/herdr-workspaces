@@ -371,11 +371,11 @@ function leftItsPane({ keyboard, ownPane: { own } }: Model, { focused, terminalI
  * A tick's look: the pane's part takes what it read of the focus and the panes first, which may end the ask that waits
  * for the keyboard, then the look's time may give up the keyboard on its way, then the scroll's part takes the area.
  */
-function lookStep(model: Model, { pane, scroll }: Extract<Msg, { type: "look" }>): Step {
+function lookStep(model: Model, { pane, scroll, clocksDue }: Extract<Msg, { type: "look" }>): Step {
   const [held, asked] = paneStep(model, { type: "look", look: pane });
   const kept = leftItsPane(held, pane) ? wantEnded(held) : held;
   const [next, commands] = scrollStep(landingAt(kept, pane.now), { type: "look", look: scroll });
-  return [next, [...asked, ...commands]];
+  return [next, [...asked, ...commands, ...(clocksDue ? [{ type: "clocks.settle" } as const] : [])]];
 }
 
 /** A change the session reports, which the scroll's part takes too, before the draw that shows it. */
@@ -436,6 +436,8 @@ export function update(model: Model, msg: Msg): Step {
       return appStep(model, msg.seen);
     case "appEvent":
       return appEventStep(model, msg.msg);
+    case "clocksMade":
+      return [{ ...model, clocksMade: model.clocksMade + 1 }, []];
     case "commandFailed":
       return [model, []];
     default:

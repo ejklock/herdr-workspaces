@@ -24,7 +24,7 @@ import type { PinnedLook, SubAgentDrawn } from "#ui/sub-agent/model.ts";
 
 /**
  * How often the scroll area is looked at, to pin it to the newest row and to see when the top is reached, and with it the
- * focus and the panes, from which the copy learns its pane.
+ * focus and the panes, from which the copy learns its pane, and the words that move with the clock, for their small views.
  */
 export const SCROLL_POLL_MS = 100;
 
@@ -67,10 +67,12 @@ export type ConversationHost = {
   readonly macOS: boolean;
   /** Reads what decides the field's text and placeholder, and what the field is now. */
   readonly fieldSeen: () => FieldSeen;
-  /** The main scroll area, looked at on each tick of the scroll's watch, which first does what the host does as often. */
+  /** The main scroll area, looked at on each tick of the scroll's watch. */
   readonly scroll: { readonly look: () => ScrollLook };
   /** Reads the focus, the chat panes and the shared claims, at each tick of the scroll's watch. */
   readonly pane: () => PaneLook;
+  /** Whether the last draw's words that move with the clock are not the ones that have a small view, at each such tick. */
+  readonly clocksDue: () => boolean;
   /** Reads the messages sent that the conversation of this state does not show yet, as the clock judges them now. */
   readonly pending: (session: SessionState) => readonly PendingMessage[];
   /** Reads what the completion menu follows, with the time, at each tick of the follow. */
@@ -123,7 +125,7 @@ export function pinnedBy(props: unknown): string | undefined {
  * Makes the root program.
  *
  * @param {ConversationHost} host - What the program reads and listens to.
- * @param {ScreenHandles} handles - The screen the program draws through, and the keyboard's handles it lends the screen.
+ * @param {ScreenHandles} handles - The screen the program draws through, and the keyboard's handles and the small views' slots it lends the screen.
  * @returns {Program<Model, Msg, Command, ScreenHandles>} The program, ready to be mounted.
  */
 export function conversationProgram(
@@ -152,7 +154,12 @@ export function conversationProgram(
     key: SCROLL_TICK,
     kind: "tick",
     ms: SCROLL_POLL_MS,
-    toMsg: (): Msg => ({ type: "look", scroll: host.scroll.look(), pane: host.pane() }),
+    toMsg: (): Msg => ({
+      type: "look",
+      scroll: host.scroll.look(),
+      pane: host.pane(),
+      clocksDue: host.clocksDue(),
+    }),
   };
   let draws = 0;
   // Numbered, so that every draw is told, also one that shows what the last did: the update knows what was drawn before.

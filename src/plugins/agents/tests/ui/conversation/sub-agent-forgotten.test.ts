@@ -215,7 +215,9 @@ describe("the sub-agent shown when the session changes", () => {
     assert.deepEqual(asked.model.keyboard, { asks: 2, due: 2, picked: false, endsAtAnotherPane: true });
     assert.deepEqual(asked.commands, []);
 
-    const looked = run(asked.model, [{ type: "look", scroll: restingAgent.scroll.look(), pane: otherPaneFocused }]);
+    const looked = run(asked.model, [
+      { type: "look", scroll: restingAgent.scroll.look(), clocksDue: false, pane: otherPaneFocused },
+    ]);
     assert.equal(looked.model.keyboard.due, undefined);
   });
 

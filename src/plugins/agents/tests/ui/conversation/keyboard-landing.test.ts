@@ -93,6 +93,7 @@ const cardShows: Msg = { type: "request", msg: { type: "looked", terminal: "t1",
 const lookAt = (now: number): Msg => ({
   type: "look",
   scroll: restingAgent.scroll.look(),
+  clocksDue: false,
   pane: {
     token: "this-copy",
     focused: undefined,

@@ -80,6 +80,7 @@ function mounted(store: SharedComposer) {
   const sender: { send: ((msg: ComposerMsg) => void) | undefined } = { send: undefined };
   const handles = {
     keyboard: {} as ScreenHandles["keyboard"],
+    clocks: {} as ScreenHandles["clocks"],
     screen: {
       draw: (session: SessionState, { composer }: LentParts) => {
         draws.push(session);

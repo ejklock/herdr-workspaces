@@ -16,8 +16,9 @@ export type ClockMaker<H extends ClockHandle> = (key: string, read: () => string
 
 /**
  * The small views of the chat's moving words, by place. A draw asks for each place it writes moving words in with
- * `slot`; the chat's timer then calls `settle`, which makes the views the draw asked for and releases those it no longer
- * asked for. Only `settle` makes or releases a view, as Herdr allows that from a timer and not while drawing.
+ * `slot`. While `due` says those places are not the ones that have a view, a command calls `settle`, which releases the
+ * views no longer asked for and makes those the draw asked for. Only `settle` makes a view, as Herdr allows that from a
+ * task and not while drawing.
  */
 export class ClockSlots<H extends ClockHandle> {
   private readonly reads = new Map<string, () => string>();
@@ -55,29 +56,35 @@ export class ClockSlots<H extends ClockHandle> {
   }
 
   /**
-   * Makes a view for each place the newest draw asked for that has none, and releases the views of places it did not
-   * ask for.
+   * Whether `settle` has something to do.
    *
-   * @param {ClockMaker<H>} make - Makes a place's view; the chat passes the context of the timer that calls this.
-   * @returns {boolean} True when a view was made, so the chat draws once more to mount it in place of the words.
+   * @returns {boolean} True when the places the newest draw asked for are not the ones that have a view.
    */
-  settle(make: ClockMaker<H>): boolean {
-    let madeOne = false;
-    for (const key of this.asked) {
-      if (this.made.has(key)) continue;
-      this.made.set(
-        key,
-        make(key, () => this.reads.get(key)?.() ?? ""),
-      );
-      madeOne = true;
-    }
+  due(): boolean {
+    return this.made.size !== this.asked.size || [...this.asked].some((key) => !this.made.has(key));
+  }
+
+  /**
+   * Releases the views of the places the newest draw did not ask for, and makes a view for each place it asked for that
+   * has none. A view that cannot be made leaves its place due, with those made before it kept.
+   *
+   * @param {ClockMaker<H>} make - Makes a place's view.
+   * @throws {unknown} What `make` threw.
+   */
+  settle(make: ClockMaker<H>): void {
     for (const [key, handle] of this.made) {
       if (this.asked.has(key)) continue;
       handle.release();
       this.made.delete(key);
       this.reads.delete(key);
     }
-    return madeOne;
+    for (const key of this.asked) {
+      if (this.made.has(key)) continue;
+      this.made.set(
+        key,
+        make(key, () => this.reads.get(key)?.() ?? ""),
+      );
+    }
   }
 
   /** Releases every view, as the chat closes. */

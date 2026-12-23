@@ -27,7 +27,14 @@ import type {
   MenuCommand,
   MenuSeen,
 } from "#ui/composer/model.ts";
-import { initialModel, type AppCommand, type AppSeen, type KeyboardCommand, type Msg } from "#ui/conversation/model.ts";
+import {
+  initialModel,
+  type AppCommand,
+  type AppSeen,
+  type ClocksCommand,
+  type KeyboardCommand,
+  type Msg,
+} from "#ui/conversation/model.ts";
 import type { ImagesCommand } from "#ui/images/model.ts";
 import type { OwnPaneCommand, PaneLook } from "#ui/own-pane/model.ts";
 import type { RequestHostCommand } from "#ui/request/model.ts";
@@ -88,6 +95,7 @@ export const restingAgent = {
   macOS: false,
   scroll: { look: restingScroll },
   pane: restingPane,
+  clocksDue: (): boolean => false,
   focusCommands: restingCommands,
   pending: (): readonly never[] => [],
   waiting: (): undefined => undefined,
@@ -113,6 +121,7 @@ export const restingFieldAdapters = (): Adapters<
   | ScrollCommand
   | OwnPaneCommand
   | KeyboardCommand
+  | ClocksCommand
   | AppCommand,
   Msg
 > => ({
@@ -131,6 +140,7 @@ export const restingFieldAdapters = (): Adapters<
     sleep: unanswered,
     report: () => undefined,
   }),
+  "clocks.settle": () => undefined,
   "keyboard.give": () => undefined,
   "keyboard.viewLeft": () => undefined,
   ...paneAdapters({

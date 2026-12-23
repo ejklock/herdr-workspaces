@@ -55,6 +55,7 @@ function fakeScreen() {
     drawn,
     handles: {
       keyboard: {} as ScreenHandles["keyboard"],
+      clocks: {} as ScreenHandles["clocks"],
       screen: {
         draw: (session: SessionState) => {
           drawn.push(session);

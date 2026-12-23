@@ -57,6 +57,7 @@ const editQueued = (terminal: string | undefined): Msg => ({
 const arrival = (claims: PaneLook["claims"]): Msg => ({
   type: "look",
   scroll: restingAgent.scroll.look(),
+  clocksDue: false,
   pane: {
     token: "me",
     focused: "p1",

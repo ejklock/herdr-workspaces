@@ -204,7 +204,7 @@ export type CardEnv = {
   running: string | undefined;
   /**
    * The turn's time after a dot while the agent works ("· 42s"), as words or as the small view that keeps it moving (see
-   * `clock-slots.ts`); undefined otherwise or when no line says when the turn started.
+   * `ui/clocks/slots.ts`); undefined otherwise or when no line says when the turn started.
    */
   elapsed: string | Entity | undefined;
   /** "Esc interrupt" while the next Esc in the chat would interrupt the agent; undefined otherwise. */

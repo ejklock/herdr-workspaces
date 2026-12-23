@@ -1,10 +1,27 @@
 // A host context with real timers for what runs the chat view outside the scripted host, which has no key bindings or
 // sleep, and whose focus handles move the bench's keyboard (`bench-events.ts`). A draw is never asked for by it: the caller draws by itself, and `notifies` counts the asks.
+// A small view it makes has a context of its own, as Herdr's tasks belong to the view that starts them: its asks for a draw are
+// counted apart, and letting go of it ends its timers.
 
+import { madeByHost } from "@herdr-ade/view-program/testing";
 import { keyboard, takeKeyboard } from "./bench-events.ts";
 
 type Handle = { cancel(): void; is_done(): boolean };
 type Tick = (cx: unknown) => void;
+
+/** The part of a view the context starts and a test draws. */
+type SmallView = { init?(props: unknown, cx: unknown): void; render(cx: unknown): unknown };
+
+/** What the chat holds of a small view it made, which a drawn tree shows as the text `toString` gives. */
+type SmallEntity = { set_props(): void; release(): boolean; toString(): string };
+
+/** A small view the context made: what the chat holds of it, the view, its own context and how many times it was released. */
+export type BenchChild = {
+  readonly entity: SmallEntity;
+  readonly view: SmallView;
+  readonly cx: BenchContext;
+  releases: number;
+};
 
 /** What the chat view is given as its context, and how many times it asked for a draw. */
 export type BenchContext = {
@@ -18,7 +35,9 @@ export type BenchContext = {
   /** Every focus handle the context made, in order, with how many times each was released. */
   readonly focusHandles: { releases: number }[];
   bind_keys(): void;
-  "new"(): { set_props(): void; release(): boolean };
+  /** Every small view the context made, in order. */
+  readonly children: BenchChild[];
+  "new"(Class: new () => SmallView, props?: unknown): SmallEntity;
 };
 
 /**
@@ -26,6 +45,7 @@ export type BenchContext = {
  */
 export function makeContext(): BenchContext & { cancelAll(): void } {
   const handles = new Set<Handle>();
+  const stops: (() => void)[] = [];
   const keep = (handle: Handle): Handle => {
     handles.add(handle);
     return handle;
@@ -67,10 +87,29 @@ export function makeContext(): BenchContext & { cancelAll(): void } {
       return handle;
     },
     bind_keys: () => undefined,
-    new: () => ({ set_props: () => undefined, release: () => true }),
+    children: [],
+    new: (Class, props) => {
+      const own = makeContext();
+      const name = `[small view ${cx.children.length + 1}]`;
+      const entity: SmallEntity = {
+        toString: () => name,
+        set_props: () => undefined,
+        release: () => {
+          child.releases += 1;
+          own.cancelAll();
+          return true;
+        },
+      };
+      const child: BenchChild = { entity, view: madeByHost(() => new Class()), cx: own, releases: 0 };
+      child.view.init?.(props, own);
+      cx.children.push(child);
+      stops.push(own.cancelAll);
+      return entity;
+    },
     cancelAll: () => {
       for (const handle of handles) handle.cancel();
       handles.clear();
+      for (const stop of stops.splice(0)) stop();
     },
   };
   return cx;

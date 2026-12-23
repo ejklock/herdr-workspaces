@@ -47,7 +47,7 @@ export type SubAgentEnv = {
   now: number;
   /**
    * What a place mounts for a running sub-agent's moving words: a small view that keeps them moving, or the words now
-   * (see `clock-slots.ts`). Absent, the words are drawn as they read at `now`.
+   * (see `ui/clocks/slots.ts`). Absent, the words are drawn as they read at `now`.
    */
   ticking?(key: string, read: () => string): Entity | string;
   /** What a sub-agent did so far, from its own transcript; undefined while it is not read. */

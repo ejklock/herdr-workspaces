@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { ClockSlots } from "../../src/chat-view/clock-slots.ts";
+import { ClockSlots } from "#ui/clocks/slots.ts";
 
 /** A small view as the tests see it: its place, what it reads, and whether it was released. */
 type Fake = { key: string; read: () => string; released: boolean; release(): boolean };
@@ -26,21 +26,25 @@ function draw(clocks: ClockSlots<Fake>, places: Readonly<Record<string, string>>
 }
 
 describe("the small views of the words that move with the clock", () => {
-  it("draws the words themselves until the timer made the place's view, then asks for one more draw", () => {
+  it("draws the words themselves, and is due, until the place's view is made", () => {
     const { clocks, made, make } = slots();
+    assert.equal(clocks.due(), false);
     assert.deepEqual(draw(clocks, { "card-elapsed": "· 3s" }), { "card-elapsed": "· 3s" });
-    assert.equal(clocks.settle(make), true);
+    assert.equal(clocks.due(), true);
+    clocks.settle(make);
+    assert.equal(clocks.due(), false);
     assert.equal(made.length, 1);
     assert.equal(made[0]?.read(), "· 3s");
     assert.equal(draw(clocks, { "card-elapsed": "· 3s" })["card-elapsed"], made[0]);
   });
 
-  it("asks for no draw on a tick that changed nothing, and keeps the views it made", () => {
+  it("keeps the views it made while the draws write the same places", () => {
     const { clocks, made, make } = slots();
     draw(clocks, { "card-elapsed": "· 3s", "sub-agent-list-a-stats": "2 tool uses · 4 s" });
     clocks.settle(make);
-    assert.equal(clocks.settle(make), false);
-    assert.equal(clocks.settle(make), false);
+    draw(clocks, { "card-elapsed": "· 4s", "sub-agent-list-a-stats": "2 tool uses · 5 s" });
+    assert.equal(clocks.due(), false);
+    clocks.settle(make);
     assert.equal(made.length, 2);
     assert.equal(
       made.some((view) => view.released),
@@ -61,7 +65,9 @@ describe("the small views of the words that move with the clock", () => {
     draw(clocks, { "card-elapsed": "· 3s", "sub-agent-list-a-stats": "4 s" });
     clocks.settle(make);
     draw(clocks, { "card-elapsed": "· 4s" });
-    assert.equal(clocks.settle(make), false);
+    assert.equal(clocks.due(), true);
+    clocks.settle(make);
+    assert.equal(clocks.due(), false);
     assert.deepEqual(
       made.map((view) => [view.key, view.released]),
       [
@@ -84,6 +90,40 @@ describe("the small views of the words that move with the clock", () => {
     assert.equal(second, "· 3s");
   });
 
+  it("releases the view of one place and makes that of another when a draw writes the second in place of the first", () => {
+    const { clocks, made, make } = slots();
+    draw(clocks, { "sub-agent-list-a-stats": "4 s" });
+    clocks.settle(make);
+    draw(clocks, { "sub-agent-list-b-stats": "1 s" });
+    assert.equal(clocks.due(), true);
+    clocks.settle(make);
+    assert.deepEqual(
+      made.map((view) => [view.key, view.released]),
+      [
+        ["sub-agent-list-a-stats", true],
+        ["sub-agent-list-b-stats", false],
+      ],
+    );
+  });
+
+  it("stays due for the places whose view could not be made, and releases what no draw writes all the same", () => {
+    const { clocks, made, make } = slots();
+    draw(clocks, { "sub-agent-list-a-stats": "4 s" });
+    clocks.settle(make);
+    draw(clocks, { "card-elapsed": "· 3s" });
+    assert.throws(
+      () =>
+        clocks.settle(() => {
+          throw new Error("no view");
+        }),
+      /no view/,
+    );
+    assert.equal(made[0]?.released, true);
+    assert.equal(clocks.due(), true);
+    clocks.settle(make);
+    assert.equal(clocks.due(), false);
+  });
+
   it("releases every view when the chat closes", () => {
     const { clocks, made, make } = slots();
     draw(clocks, { "card-elapsed": "· 3s", "sub-agent-header-stats": "4 s" });
@@ -93,6 +133,6 @@ describe("the small views of the words that move with the clock", () => {
       made.every((view) => view.released),
       true,
     );
-    assert.equal(clocks.settle(make), false);
+    assert.equal(clocks.due(), false);
   });
 });

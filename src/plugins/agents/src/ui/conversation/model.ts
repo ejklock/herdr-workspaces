@@ -127,6 +127,8 @@ export type Model = {
   readonly agentPrograms: readonly string[];
   /** The machines that run on this computer, as last listed by any pane; undefined until a listing answered. */
   readonly local: readonly string[] | undefined;
+  /** How many times small views were made for the words that move with the clock, each of which asks for the draw that mounts them. */
+  readonly clocksMade: number;
 };
 
 /**
@@ -182,6 +184,9 @@ export type KeyboardCommand =
    */
   | { readonly type: "keyboard.viewLeft" };
 
+/** Makes the small views of the words that move with the clock which the last draw has none for, and lets go of those it does not draw. */
+export type ClocksCommand = { readonly type: "clocks.settle" };
+
 /** What happened to the chat's place in the app, or was read of the app once as the pane opened. */
 export type AppMsg =
   /** The chat was given a size. */
@@ -222,8 +227,13 @@ export type Msg =
   | { readonly type: "images"; readonly msg: ImagesMsg | undefined }
   /** What the scroll's part of the program is sent: the rows read before a draw, a press of its button and what its commands answered. */
   | { readonly type: "scroll"; readonly msg: ScrollMsg }
-  /** What a tick of the scroll's watch read: the main area for the scroll's part, the focus and the panes for the pane's. */
-  | { readonly type: "look"; readonly scroll: ScrollLook; readonly pane: PaneLook }
+  /**
+   * What a tick of the scroll's watch read: the main area for the scroll's part, the focus and the panes for the pane's,
+   * and whether the last draw's words that move with the clock are not the ones that have a small view.
+   */
+  | { readonly type: "look"; readonly scroll: ScrollLook; readonly pane: PaneLook; readonly clocksDue: boolean }
+  /** Small views were made for words that move with the clock, which a draw is to mount in place of the words. */
+  | { readonly type: "clocksMade" }
   /** What the pane's part of the program is sent: a "focus" command of the host and what its commands answered. */
   | { readonly type: "pane"; readonly msg: OwnPaneMsg }
   /** What is sent to the asks for the keyboard. */
@@ -245,8 +255,8 @@ export type ObserveCommand = {
  * What the program asks of the host: the session's look, a method of the shared composer, something done to the composer's
  * field, a read or a pick of the completion menu, a recall or a caret of the sent messages' arrows, the showing of a
  * sub-agent's conversation by the list, what the request card asks of the screen, what the sub-agent's part asks, what
- * the pictures' part asks, what the scroll's part asks, what the pane's part asks, what the asks for the keyboard need or
- * what the program asks of the app.
+ * the pictures' part asks, what the scroll's part asks, what the pane's part asks, what the asks for the keyboard need,
+ * the small views of the words that move with the clock or what the program asks of the app.
  */
 export type Command =
   | ObserveCommand
@@ -261,6 +271,7 @@ export type Command =
   | ScrollCommand
   | OwnPaneCommand
   | KeyboardCommand
+  | ClocksCommand
   | AppCommand;
 
 /** The model before the session has said anything. */
@@ -285,4 +296,5 @@ export const initialModel: Model = {
   entered: false,
   agentPrograms: [],
   local: undefined,
+  clocksMade: 0,
 };

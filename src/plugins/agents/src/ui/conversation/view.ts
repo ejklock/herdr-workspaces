@@ -3,6 +3,8 @@
 import type { Element, FocusHandle } from "gpui-kit";
 import type { TextareaState } from "gpui-base";
 import type { SessionState } from "#chat-view/session.ts";
+import type { ClockSlots } from "#ui/clocks/slots.ts";
+import type { ClockEntity } from "#ui/clocks/view/clock-text.ts";
 import type { ComposerFieldHandle } from "#ui/composer/view/handles.ts";
 import type { ComposerModel, ComposerMsg } from "#ui/composer/model.ts";
 import type { KeyboardAsks, KeyboardMsg, Model, Msg } from "#ui/conversation/model.ts";
@@ -32,11 +34,13 @@ export type KeyboardHandles = {
  * The parts of the program's model the screen draws besides the session's state: the input card's, the request card's,
  * the sub-agent's, the pictures' and the scroll's, each with the way to send it a message, the running pill's mark, which
  * takes none, and what the drawing shows of the app, with whether the chat's content has entered, the agent programs and
- * the machines that run here, and the way to say the chat was given a size. With them come the keyboard's handles and the
- * asks for the keyboard: a click makes one, and the screen says once a draw is to give it.
+ * the machines that run here, and the way to say the chat was given a size. With them come the keyboard's handles, the
+ * asks for the keyboard (a click makes one, and the screen says once a draw is to give it) and the slots of the small views
+ * that draw the words that move with the clock.
  */
 export type LentParts = {
   readonly keyboard: KeyboardHandles;
+  readonly clocks: ClockSlots<ClockEntity>;
   readonly composer: Lent<ComposerModel, ComposerMsg>;
   readonly request: Lent<RequestModel, RequestMsg>;
   readonly pill: PillMark;
@@ -52,11 +56,12 @@ export type LentParts = {
 
 /**
  * The retained host objects the root program draws through: the screen, which draws a state of the session with those
- * parts, and the keyboard's handles it lends the screen at each draw.
+ * parts, and the keyboard's handles and the slots of the small views it lends the screen at each draw.
  */
 export type ScreenHandles = {
   readonly screen: { draw(session: SessionState, parts: LentParts): Element };
   readonly keyboard: KeyboardHandles;
+  readonly clocks: ClockSlots<ClockEntity>;
 };
 
 /**
@@ -70,6 +75,7 @@ export type ScreenHandles = {
 export const conversationView = (model: Model, handles: ScreenHandles, dispatch: (msg: Msg) => void): Element =>
   handles.screen.draw(model.session, {
     keyboard: handles.keyboard,
+    clocks: handles.clocks,
     composer: { model: model.composer, send: (msg) => dispatch({ type: "composer", msg }) },
     request: { model: model.request, send: (msg) => dispatch({ type: "request", msg }) },
     pill: model.pill.mark,

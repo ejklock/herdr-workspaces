@@ -116,8 +116,9 @@ import { ChatSession, type SessionState } from "./session.ts";
 import { shownTerminalOf } from "./shown.ts";
 import { MAIN_ENTRY, type ListKey } from "./subagent-keys.ts";
 import { cardElapsed, conversationEndSpacer } from "#ui/pill/running-pill.ts";
-import { ClockSlots } from "./clock-slots.ts";
-import { makeClockText, type ClockEntity } from "./clock-view.ts";
+import { ClockSlots } from "#ui/clocks/slots.ts";
+import { makeClockText, type ClockEntity } from "#ui/clocks/view/clock-text.ts";
+import { clocksAdapters } from "#adapters/clocks.ts";
 import type { EscapeNow } from "#ui/composer/escape-key.ts";
 import { cardInputs, escapeNow } from "#ui/composer/card-inputs.ts";
 import { initialPill, type PillLook, type PillMark } from "#ui/pill/model.ts";
@@ -449,8 +450,8 @@ class ChatScreen {
   private subScroll: ScrollHandle | undefined;
   /** The running pill's mark as the last draw was lent it. */
   private drawnPill: PillMark = initialPill.mark;
-  /** The small views of the words that move with the clock: the turn's time and the running sub-agents' times. */
-  private readonly clocks = new ClockSlots<ClockEntity>();
+  /** The small views of the words that move with the clock, the turn's time and the running sub-agents' times, as the last draw was lent them. */
+  private clocks: ClockSlots<ClockEntity> | undefined;
   /** The layout's options in Settings > Look, as the last draw was lent them. */
   private options: Readonly<Record<string, boolean | string>> = {};
   /** The code font of the settings, as the last draw was lent it; empty when they name none. */
@@ -497,16 +498,13 @@ class ChatScreen {
   }
 
   /**
-   * What the tick of the scroll's watch reads of the chat. The tick is the chat's one look that repeats, so before it
-   * reads the area it settles the small views of the clocks.
+   * What the tick of the scroll's watch reads of the chat.
    *
    * @returns {ScrollLook} The area now, untracked while the chat is not laid out or draws something else in its place,
    *   the messages not yet shown, and whether the session's recheck is due: 30 s on one turn, or 3 s after a send the
    *   conversation does not show yet.
    */
   scrollLook(): ScrollLook {
-    const cx = this.asyncContext;
-    if (cx !== undefined) this.settleClocks(cx);
     const state = this.session?.state();
     const kindAndEpoch = state?.kind === "conversation" ? `${state.kind} ${state.epoch}` : String(state?.kind);
     const drawn = !this.hidden && this.mainDrawn;
@@ -519,12 +517,11 @@ class ChatScreen {
     };
   }
 
-  /** Releases what the screen holds: the session, the scroll areas and the clocks. */
+  /** Releases what the screen holds: the session and the scroll areas. */
   close(): void {
     this.session?.hide();
     this.scroll?.release();
     this.subScroll?.release();
-    this.clocks.clear();
   }
 
   /** The kit's state of the input card's text field in use now, which the card draws and the menu and the history read. */
@@ -917,12 +914,13 @@ class ChatScreen {
    * Draws the chat for the state the session last reported. It calls nothing of the session that starts work.
    *
    * @param {SessionState} view - The state to draw.
-   * @param {LentParts} parts - The keyboard's handles, the composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, the request card's part, the sub-agent's, the pictures' and the scroll's, each with the way to send it a message, `keyboardAsks`, the ask for the keyboard that waits with the way to say a frame drew what takes it, the running pill's mark and what was read of the app before this draw, with whether the content has entered, the agent programs, the machines that run here and the way to say the chat was given a size. Each card's actions use the sender the last draw was lent.
+   * @param {LentParts} parts - The keyboard's handles, the slots of the small views that draw the words that move with the clock, the composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, the request card's part, the sub-agent's, the pictures' and the scroll's, each with the way to send it a message, `keyboardAsks`, the ask for the keyboard that waits with the way to say a frame drew what takes it, the running pill's mark and what was read of the app before this draw, with whether the content has entered, the agent programs, the machines that run here and the way to say the chat was given a size. Each card's actions use the sender the last draw was lent.
    * @returns {Element} The chat's root element.
    */
   draw(view: SessionState, parts: LentParts): Element {
-    const { keyboard, composer, request, pill, subAgent, images, scroll, keyboardAsks, app } = parts;
+    const { keyboard, clocks, composer, request, pill, subAgent, images, scroll, keyboardAsks, app } = parts;
     this.keyboard = keyboard;
+    this.clocks = clocks;
     this.dueAsk = keyboardAsks.model.due;
     this.duePicked = keyboardAsks.model.picked;
     this.sendKeyboard = keyboardAsks.send;
@@ -955,9 +953,9 @@ class ChatScreen {
     this.drawnComposer = composer.model;
     this.cardTerminal = shown?.terminal;
     this.cardAgent = (shown && seen.row?.program?.name) ?? "the agent";
-    this.clocks.begin();
+    clocks.begin();
     const content = this.content(view, chat, { palette, pictures: pictureEnv(images) });
-    this.clocks.end();
+    clocks.end();
     return (
       v_flex()
         .id("chat-root")
@@ -1368,13 +1366,13 @@ class ChatScreen {
   }
 
   /**
-   * What a draw mounts where words move with the clock: the place's small view once the timer made it, else the words now.
+   * What a draw mounts where words move with the clock: the place's small view once it is made, else the words now.
    *
    * @param {string} key - The place, unique in one draw.
    * @param {() => string} read - The place's words now.
    */
   private ticking(key: string, read: () => string): Entity | string {
-    const slot = this.clocks.slot(key, read);
+    const slot = this.clocks?.slot(key, read) ?? read();
     return typeof slot === "string" ? slot : slot.entity;
   }
 
@@ -1387,14 +1385,6 @@ class ChatScreen {
   private turnElapsed(startedAt: number | null): Entity | string | undefined {
     if (startedAt === null) return undefined;
     return this.ticking("card-elapsed", () => cardElapsed(startedAt, Date.now()));
-  }
-
-  /**
-   * Makes the small views the last draw asked for and releases those it no longer did, from the timer, where Herdr allows
-   * that; a view made draws the chat once more, so it is mounted in place of the words.
-   */
-  private settleClocks(cx: AsyncContext): void {
-    if (this.clocks.settle((_key, read) => makeClockText(cx, read))) cx.notify();
   }
 
   /**
@@ -1783,6 +1773,8 @@ export default class ChatView extends View {
   private queueLook: LookTask | undefined;
   private screen: ChatScreen | undefined;
   private keyboard: KeyboardHandles | undefined;
+  /** The small views of the words that move with the clock; undefined for the hidden copy, which draws none. */
+  private clocks: ClockSlots<ClockEntity> | undefined;
   private mounted: ProgramCopy | undefined;
   /** Drops what this copy claims of the panes; undefined for the hidden copy, which claims none. */
   private leavePanes: (() => void) | undefined;
@@ -1809,6 +1801,7 @@ export default class ChatView extends View {
       request: cx.focus_handle(),
       ownField: makeOwnField((text) => screen.submitOwnWords(text)),
     };
+    const clocks = new ClockSlots<ClockEntity>();
     const store = sharedComposer();
     const program = conversationProgram(
       {
@@ -1831,6 +1824,7 @@ export default class ChatView extends View {
           // A pane opened for one sub-agent is named by no pair: the toggle's are the panes it opened over a terminal.
           pinnedBy(given) === undefined ? terminalNamedBy(given) : undefined,
         ),
+        clocksDue: () => clocks.due(),
         focusCommands: focusSource(nextCommand, clock.now),
         pending: (state) => screen.pendingOf(state),
         images: images.source,
@@ -1842,7 +1836,7 @@ export default class ChatView extends View {
           menu: () => screen.menuSeen(),
         }),
       },
-      { screen, keyboard },
+      { screen, keyboard, clocks },
     );
     const log = new LogWriter({ appHome, readTextFile: (path) => readTextFile(path), writeTextFile }, "agents.log");
     const paneDeps: PaneDeps = {
@@ -1853,6 +1847,7 @@ export default class ChatView extends View {
     this.leavePanes = () => dropClaims(paneDeps, paneToken);
     this.screen = screen;
     this.keyboard = keyboard;
+    this.clocks = clocks;
     // Armed after what can throw above, so a screen that fails to build leaves no timer, and before the program starts, so
     // a queued message can go out before the first draw.
     this.queueLook = lookAtQueue(cx);
@@ -1905,6 +1900,11 @@ export default class ChatView extends View {
             report: (message) => log.write("chat-view", message),
           }),
           ...paneAdapters(paneDeps),
+          ...clocksAdapters({
+            clocks,
+            make: (read) => makeClockText(cx, read),
+            report: (message) => log.write("chat-view", message),
+          }),
           ...scrollAdapters({
             session: link.session,
             screen: { askRecheckDraw: () => screen.askDraw() },
@@ -1944,14 +1944,15 @@ export default class ChatView extends View {
 
   /**
    * The loop stops first, with the sources of the session's and the composer's changes, so a late change reaches no
-   * listener of a screen being released and no claim is written after this copy's are dropped. The look at the queues
-   * stops next, once the program is closed and before the screen is released, so a release that throws leaves no timer
-   * running. The keyboard's handles are released last.
+   * listener of a screen being released, no claim is written after this copy's are dropped and no small view is made after
+   * they are released. The look at the queues and the small views' timers stop next, once the program is closed and before
+   * the screen is released, so a release that throws leaves no timer running. The keyboard's handles are released last.
    */
   override close(): void {
     this.mounted?.close();
     this.leavePanes?.();
     this.queueLook?.cancel();
+    this.clocks?.clear();
     this.screen?.close();
     if (this.keyboard !== undefined) for (const handle of Object.values(this.keyboard)) handle.release();
   }

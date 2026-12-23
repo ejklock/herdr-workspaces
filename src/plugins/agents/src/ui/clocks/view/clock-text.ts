@@ -1,9 +1,9 @@
-// The small view that draws one place's moving words (see `clock-slots.ts`): it looks at them four times a second and
+// The small view that draws one place's moving words (see `../slots.ts`): it looks at them four times a second and
 // draws itself again only when they changed, so the chat around it is not drawn again. Its words take the style of the
 // element the chat mounts it in.
 import { View } from "gpui-kit";
 import type { AsyncContext, Context, Entity, ViewClass } from "gpui-kit";
-import type { ClockHandle } from "./clock-slots.ts";
+import type { ClockHandle } from "#ui/clocks/slots.ts";
 
 /** How often a small view looks at its words, in milliseconds. */
 const LOOK_MS = 250;
