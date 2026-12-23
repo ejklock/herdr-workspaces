@@ -14,7 +14,7 @@ import { queuedActions, type QueuedRow } from "#ui/composer/store.ts";
 import { ENTER, ENTER_RISE, FOLD, STATUS_PULSE, TOOL_RAN_THEME_KEY, type Palette } from "@herdr-ade/look";
 import { images, type ImageEnv } from "#ui/images/view/draw-images.ts";
 import { SMALL_TEXT, SPACE, icon } from "#ui/conversation/view/primitives.ts";
-import type { PendingMessage } from "./pending.ts";
+import type { PendingMessage } from "#chat-view/pending.ts";
 import {
   type Disclosure,
   type FoldedRow,
@@ -26,13 +26,13 @@ import {
   type TurnRows,
   type WorkedRow,
   type AgentTextRow,
-} from "./rows.ts";
+} from "#chat-view/rows.ts";
 import { INDENT as RESULT_IMAGE_INDENT, TOOL_TEXT, drawEdit, drawToolCall } from "./draw-tools.ts";
 import { drawSubAgentRow, type SubAgentEnv } from "#ui/sub-agent/view/draw-subagents.ts";
 import { drawRequestRow } from "#ui/request/view/draw-request-row.ts";
 import { accentBubble, drawCardsEdit, drawCardsToolCall, groupCard } from "./draw-cards.ts";
 import { fenceBlock } from "./draw-shell.ts";
-import { shellFences } from "./shell-syntax.ts";
+import { shellFences } from "#chat-view/shell-syntax.ts";
 import type { ColumnWidth, ConversationLook } from "#kernel/options.ts";
 
 /** Type sizes: the reading text, then tool titles, labels and code. */

@@ -82,7 +82,7 @@ import {
   type QueuedRow,
   type SendMode,
 } from "#ui/composer/store.ts";
-import { drawPending, drawQueued, drawTurn, type DrawEnv } from "./draw.ts";
+import { drawPending, drawQueued, drawTurn, type DrawEnv } from "#ui/conversation/view/draw.ts";
 import type { ImageEnv } from "#ui/images/view/draw-images.ts";
 import { SPACE } from "#ui/conversation/view/primitives.ts";
 import {

@@ -24,7 +24,7 @@ import {
   type EditRow,
   type ToolCallRow,
   type ToolResultRow,
-} from "./rows.ts";
+} from "#chat-view/rows.ts";
 
 /** What the drawing of a tool call needs from the view: the colors, the font for code, and the rows it keeps open. */
 export type ToolDrawEnv = {

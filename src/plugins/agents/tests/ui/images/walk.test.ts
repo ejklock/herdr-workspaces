@@ -8,12 +8,12 @@ import type { ImageReference, ToolCallItem, ToolView, Turn, TurnItem } from "@he
 import { Palette } from "@herdr-ade/look";
 import { ConversationRows, Disclosure, type ChatRows, type ChatRow } from "../../../src/chat-view/rows.ts";
 import { promptOf } from "../../../src/chat-view/subagent-lines.ts";
-import type { DrawEnv } from "../../../src/chat-view/draw.ts";
+import type { DrawEnv } from "../../../src/ui/conversation/view/draw.ts";
 import type { ConversationLook, ToolCallsShown } from "../../../src/kernel/options.ts";
 import { picturesShown } from "../../../src/ui/images/walk.ts";
 
 // Loaded once the stand-ins for the kit are registered, which a static import would come before.
-const { drawTurn } = await import("../../../src/chat-view/draw.ts");
+const { drawTurn } = await import("../../../src/ui/conversation/view/draw.ts");
 
 /** A picture told apart from every other by where its text starts. */
 const picture = (at: number): ImageReference => ({

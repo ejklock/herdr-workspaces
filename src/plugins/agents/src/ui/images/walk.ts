@@ -1,6 +1,6 @@
 // The pictures a frame of the chat shows, listed before it is built, so that they are asked for outside the drawing. It
-// repeats the choices of `#chat-view/draw.ts`: which rows hold pictures that are drawn, and which folded rows have their
-// content drawn. Pure: it imports no Herdr and no kit, and reads only what it is given.
+// repeats the choices of `#ui/conversation/view/draw.ts`: which rows hold pictures that are drawn, and which folded
+// rows have their content drawn. Pure: it imports no Herdr and no kit, and reads only what it is given.
 import type { ImageReference } from "@herdr-ade/agent-port";
 import type {
   AgentTextRow,

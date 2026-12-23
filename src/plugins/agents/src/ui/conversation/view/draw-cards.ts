@@ -17,7 +17,7 @@ import {
   type EditRow,
   type ToolCallRow,
   type ToolResultRow,
-} from "./rows.ts";
+} from "#chat-view/rows.ts";
 
 const CARD_RADIUS = 12;
 const WELL_RADIUS = 8;

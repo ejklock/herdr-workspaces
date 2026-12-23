@@ -14,7 +14,7 @@ import {
   type Color,
   type Palette,
 } from "@herdr-ade/look";
-import { commandOutputLines, type CallContent, type Disclosure, type ToolCallRow } from "./rows.ts";
+import { commandOutputLines, type CallContent, type Disclosure, type ToolCallRow } from "#chat-view/rows.ts";
 import {
   consoleLines,
   legibleOn,
@@ -22,7 +22,7 @@ import {
   shellTokens,
   type ShellToken,
   type ShellTokenKind,
-} from "./shell-syntax.ts";
+} from "#chat-view/shell-syntax.ts";
 
 /** The prompt, the comments and the "…": the text at half strength. */
 const SHELL_DIM: Color = legibleOn(SHELL_BLACK, SHELL_DIM_BASE);
