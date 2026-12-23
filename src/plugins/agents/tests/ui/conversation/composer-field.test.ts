@@ -263,41 +263,41 @@ describe("Enter in the field", () => {
 });
 
 describe("a press followed by typing before its command runs", () => {
-  it("sends nothing for Enter, leaves what was typed in the field, and sends it on the next Enter", async () => {
+  it("sends the text of the Enter, leaves what was typed since in the field, and sends that on the next Enter", async () => {
     const chat = await openChat();
     type(chat, "hello");
     enter(chat);
     type(chat, "hello and more");
     await quiet(chat);
-    assert.deepEqual(sends(), []);
-    assert.equal(fieldOf(chat).text, "hello and more");
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
+    assert.equal(fieldOf(chat).text, " and more");
     assert.equal(works(drawn(chat.view, chat.cx), "Send"), true);
     enter(chat);
-    await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    await drawnUntil(chat.view, chat.cx, () => sends().length > 1);
     await quiet(chat);
-    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello and more"]]);
+    assert.deepEqual(sends().slice(1), [["send", chat.terminal, "--", " and more"]]);
   });
 
-  it("sends nothing for the Send button, leaves what was typed in the field, and keeps the button working", async () => {
+  it("sends the text of the Send button's press, leaves what was typed since in the field, and keeps the button working", async () => {
     const chat = await openChat();
     type(chat, "hello");
     click(chat, "Send");
     type(chat, "hello and more");
     await quiet(chat);
-    assert.deepEqual(sends(), []);
-    assert.equal(fieldOf(chat).text, "hello and more");
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
+    assert.equal(fieldOf(chat).text, " and more");
     assert.equal(works(drawn(chat.view, chat.cx), "Send"), true);
   });
 
-  it("queues nothing for Cmd or Ctrl and Enter while the agent works, and leaves what was typed in the field", async () => {
+  it("queues the text of Cmd or Ctrl and Enter while the agent works, and leaves what was typed since in the field", async () => {
     const chat = await openChat("working");
     type(chat, "later");
     enterWithModifier(chat);
     type(chat, "later and more");
     await quiet(chat);
-    assert.equal(works(drawn(chat.view, chat.cx), "Send now"), false);
+    assert.equal(works(drawn(chat.view, chat.cx), "Send now"), true);
     assert.deepEqual(sends(), []);
-    assert.equal(fieldOf(chat).text, "later and more");
+    assert.equal(fieldOf(chat).text, " and more");
   });
 
   it("switches the card's Send off from the press, before the store has started the send", async () => {

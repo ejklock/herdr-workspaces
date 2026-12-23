@@ -132,30 +132,31 @@ describe("a press the store has already answered", () => {
   });
 });
 
-describe("a press whose text is no longer the draft", () => {
+describe("a press whose text is no longer the whole draft", () => {
   for (const producer of PRODUCERS) {
-    it(`${producer} sends nothing when more was typed after it, keeps the card enabled, and a press with the new text sends once`, async () => {
+    it(`${producer} sends its text when more was typed after it, keeps the rest, and a press with the rest sends that once`, async () => {
       const made = setup();
       made.composer.edit("t1", "hello");
       made.composer.edit("t1", "hello and more");
       await pressed(made, producer, "hello", "idle");
-      assert.deepEqual(made.calls, []);
-      assert.equal(made.composer.draft("t1"), "hello and more");
+      assert.deepEqual(sendsOf(made.calls), [["send", "t1", "--", "hello"]]);
+      assert.equal(made.composer.draft("t1"), " and more");
       assert.equal(made.composer.card("t1", "idle").enabled, true);
-      await pressed(made, producer, "hello and more", "idle");
-      assert.deepEqual(sendsOf(made.calls), [["send", "t1", "--", "hello and more"]]);
+      await pressed(made, producer, " and more", "idle");
+      assert.deepEqual(sendsOf(made.calls).slice(1), [["send", "t1", "--", " and more"]]);
       assert.equal(made.composer.draft("t1"), "");
     });
 
-    it(`${producer} queues nothing when more was typed after it while the agent works`, async () => {
+    it(`${producer} queues its text, or steers with it, when more was typed after it while the agent works, and keeps the rest`, async () => {
       const made = setup();
       made.composer.setMode("t1", "queue");
       made.composer.edit("t1", "later and more");
       await pressed(made, producer, "later", "working");
-      assert.equal(made.composer.draft("t1"), "later and more");
+      const steers = producer === "submitOther";
+      assert.equal(made.composer.draft("t1"), " and more");
       assert.equal(made.composer.card("t1", "working").enabled, true);
-      assert.deepEqual(queuedTexts(made.composer), []);
-      assert.deepEqual(made.calls, []);
+      assert.deepEqual(queuedTexts(made.composer), steers ? [] : ["later"]);
+      assert.deepEqual(sendsOf(made.calls), steers ? [["send", "t1", "--", "later"]] : []);
     });
   }
 

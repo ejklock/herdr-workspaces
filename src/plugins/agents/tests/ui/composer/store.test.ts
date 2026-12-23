@@ -2287,7 +2287,7 @@ describe("a message typed while the agent works", () => {
     );
   });
 
-  it("is not queued while a send is in flight, which keeps the draft", async () => {
+  it("is queued while a send is in flight, and stays there once that landed", async () => {
     const { composer, answer } = setup();
     const inFlight = held();
     answer.next = inFlight.answer;
@@ -2295,10 +2295,10 @@ describe("a message typed while the agent works", () => {
     const sending = composer.submit("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
     composer.edit("t1", "second");
     await composer.submitOther("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
-    assert.deepEqual(rows(composer), []);
-    assert.equal(composer.draft("t1"), "second");
+    assert.equal(composer.draft("t1"), "");
     inFlight.release();
     await sending;
+    assert.deepEqual(rows(composer), ["second"]);
   });
 
   it("still stops the agent for an empty draft, whichever the switch says, and the empty draft queues nothing", async () => {
@@ -3334,7 +3334,7 @@ describe("a queued message whose send is answered with a failure", () => {
 });
 
 describe("the buttons of a queued row", () => {
-  const row = (state: "waiting" | "sending" | "unknown", issued = false) => ({
+  const row = (state: "waiting" | "next" | "sending" | "unknown", issued = false) => ({
     id: 1,
     text: "one",
     files: [],
@@ -3348,6 +3348,15 @@ describe("the buttons of a queued row", () => {
       edit: true,
       remove: true,
       sendNow: true,
+    });
+  });
+
+  it("say the message goes next, with no Send now, while it follows the send in flight", () => {
+    assert.deepEqual(queuedActions(row("next")), {
+      note: "Queued · sends next",
+      edit: true,
+      remove: true,
+      sendNow: false,
     });
   });
 

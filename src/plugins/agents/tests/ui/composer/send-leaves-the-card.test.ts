@@ -133,6 +133,189 @@ describe("the card at the press of a send", () => {
   });
 });
 
+describe("what is typed after Enter, before the press reaches the store", () => {
+  it("stays in the card, and the text of the press goes out", async () => {
+    const { composer, press, answers, calls, pending } = card();
+    composer.edit("t1", "onetw");
+    const sent = press("one");
+    assert.equal(composer.draft("t1"), "tw");
+    assert.deepEqual(pending(), ["one"]);
+    await answers(OK);
+    await sent;
+    assert.deepEqual(calls, [["send", "t1", "--", "one"]]);
+    assert.equal(composer.draft("t1"), "tw");
+  });
+
+  it("stays in the card when the press queues, and a shell command typed next is one", async () => {
+    const { composer, calls } = card();
+    composer.edit("t1", "one!ls");
+    await composer.submitOther("t1", "one", "send", "working", BANG, SHOWN);
+    assert.deepEqual(
+      composer.card("t1", "working").queued.map(({ text }) => text),
+      ["one"],
+    );
+    assert.equal(composer.draft("t1"), "!ls");
+    assert.equal(composer.card("t1", "working").shell, true);
+    assert.deepEqual(calls, []);
+  });
+
+  it("goes after the text of the press when that did not go out", async () => {
+    const { composer, press, answers } = card();
+    composer.edit("t1", "onetw");
+    const sent = press("one");
+    await answers(REFUSED);
+    await sent;
+    assert.equal(composer.draft("t1"), "one\ntw");
+  });
+
+  it("sends nothing for a press of blank text, or of a text the draft does not start with", async () => {
+    const { composer, press, calls } = card();
+    composer.edit("t1", "one two");
+    for (const text of ["", " ", "two", "one two three"]) await press(text);
+    assert.deepEqual(calls, []);
+    assert.equal(composer.draft("t1"), "one two");
+  });
+});
+
+describe("another message pressed while a send is in flight", () => {
+  const rows = (composer: Composer) => composer.card("t1", "idle").queued.map(({ text, state }) => [text, state]);
+
+  it("leaves the card at the press, is listed as next, and goes out as soon as the first landed", async () => {
+    const { composer, press, answers, calls } = card();
+    composer.edit("t1", "one");
+    const first = press("one");
+    composer.edit("t1", "two");
+    assert.equal(composer.card("t1", "idle").enabled, true);
+    await press("two");
+    assert.equal(composer.draft("t1"), "");
+    assert.deepEqual(rows(composer), [["two", "next"]]);
+    await answers(OK);
+    assert.deepEqual(rows(composer), [["two", "sending"]]);
+    await answers(OK);
+    await first;
+    assert.deepEqual(
+      calls.map((call) => call.at(-1)),
+      ["one", "two"],
+    );
+    assert.deepEqual(rows(composer), []);
+  });
+
+  it("goes out in the order pressed, with its files, and one removed meanwhile is left out", async () => {
+    const { composer, press, answers, calls } = card();
+    composer.edit("t1", "one");
+    const first = press("one");
+    composer.edit("t1", "two");
+    await press("two");
+    composer.edit("t1", "three");
+    await composer.attach("t1", ["/a/one.txt"]);
+    await press("three");
+    const [two] = composer.card("t1", "idle").queued;
+    assert.ok(two !== undefined);
+    composer.removeQueued("t1", two.id);
+    await answers(OK);
+    await answers(OK);
+    await first;
+    assert.deepEqual(
+      calls.map((call) => call.at(-1)),
+      ["one", "three\n\n/a/one.txt"],
+    );
+  });
+
+  it("goes out while the agent works, when the switch is on Steer", async () => {
+    const { composer, answers, calls } = card();
+    composer.edit("t1", "one");
+    const first = composer.submit("t1", "one", "send", "working", BANG, SHOWN);
+    composer.edit("t1", "two");
+    await composer.submit("t1", "two", "send", "working", BANG, SHOWN);
+    await answers(OK);
+    await answers(OK);
+    await first;
+    assert.equal(calls.length, 2);
+  });
+
+  it("waits for the turn to end when the press asks to queue", async () => {
+    const { composer, answers, calls } = card();
+    composer.edit("t1", "one");
+    const first = composer.submit("t1", "one", "send", "working", BANG, SHOWN);
+    composer.edit("t1", "two");
+    await composer.submitOther("t1", "two", "send", "working", BANG, SHOWN);
+    await answers(OK);
+    await first;
+    assert.equal(calls.length, 1);
+    assert.deepEqual(rows(composer), [["two", "waiting"]]);
+  });
+
+  it("comes back to the card after the first one when that did not go out", async () => {
+    const { composer, press, answers, calls, files } = card();
+    composer.edit("t1", "one");
+    const first = press("one");
+    composer.edit("t1", "two");
+    await composer.attach("t1", ["/a/two.txt"]);
+    await press("two");
+    composer.edit("t1", "three");
+    await press("three");
+    composer.edit("t1", "typing");
+    await answers(REFUSED);
+    await first;
+    assert.equal(composer.draft("t1"), "one\ntwo\nthree\ntyping");
+    assert.deepEqual(files(), ["/a/two.txt"]);
+    assert.deepEqual(rows(composer), []);
+    assert.equal(calls.length, 1);
+  });
+
+  it("follows a queued message that is being sent, and stays behind it when that did not go out", async () => {
+    for (const [answer, sent] of [
+      [OK, 2],
+      [REFUSED, 1],
+    ] as const) {
+      const { composer, press, answers, calls } = card();
+      composer.edit("t1", "queued");
+      await composer.submitOther("t1", "queued", "send", "working", BANG, SHOWN);
+      const looked = composer.observe("t1", "idle", SHOWN);
+      composer.edit("t1", "two");
+      await press("two");
+      await answers(answer);
+      if (sent === 2) await answers(OK);
+      await looked;
+      assert.equal(calls.length, sent);
+      assert.deepEqual(
+        rows(composer).map(([text]) => text),
+        sent === 2 ? [] : ["queued", "two"],
+      );
+    }
+  });
+
+  it("is refused in shell mode, while the agent waits for the person, and while a paste or a stop is in flight", async () => {
+    const shell = card();
+    shell.composer.edit("t1", "one");
+    const first = shell.press("one");
+    shell.composer.edit("t1", "!ls");
+    await shell.press("!ls");
+    assert.equal(shell.composer.draft("t1"), "!ls");
+    shell.composer.edit("t1", "two");
+    await shell.composer.submit("t1", "two", "send", "blocked", BANG, SHOWN);
+    assert.equal(shell.composer.draft("t1"), "two");
+    await shell.answers(OK);
+    await first;
+
+    const pasting = card();
+    pasting.composer.edit("t1", "look");
+    const pasted = pasting.composer.pasteWithoutText("t1");
+    await pasting.press("look");
+    assert.equal(pasting.composer.draft("t1"), "look");
+    await pasting.answers(OK);
+    await pasted;
+
+    const stopping = card();
+    stopping.composer.edit("t1", "go on");
+    const stopped = stopping.composer.interrupt("t1", "working");
+    await stopping.composer.submit("t1", "go on", "send", "working", BANG, SHOWN);
+    assert.equal(stopping.composer.draft("t1"), "go on");
+    await stopping.answers(OK);
+    await stopped;
+  });
+});
+
 describe("a send that did not go out", () => {
   const endings: {
     title: string;

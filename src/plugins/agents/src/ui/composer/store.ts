@@ -102,10 +102,10 @@ export type Card = {
 export type SendMode = "steer" | "queue";
 
 /**
- * Where a queued message stands: it waits for its turn to end, its send is in flight, or its send has gone unanswered for
+ * Where a queued message stands: it waits for its turn to end, it is next after the send in flight, its send is in flight, or its send has gone unanswered for
  * so long that it is not known whether it landed. A message in the last state is never sent again by itself.
  */
-export type QueuedState = "waiting" | "sending" | "unknown";
+export type QueuedState = "waiting" | "next" | "sending" | "unknown";
 
 /**
  * A queued message as the card lists it: the text, the names of its files, where it stands and whether its `hc send` was
@@ -114,6 +114,7 @@ export type QueuedState = "waiting" | "sending" | "unknown";
 export type QueuedRow = { id: number; text: string; files: readonly string[]; state: QueuedState; issued: boolean };
 
 const QUEUED_NOTE = "Queued · sends when the turn ends";
+const NEXT_NOTE = "Queued · sends next";
 const SENDING_NOTE = "Sending…";
 const UNKNOWN_NOTE = "May have been sent · check the terminal";
 
@@ -121,7 +122,8 @@ const UNKNOWN_NOTE = "May have been sent · check the terminal";
 export type QueuedActions = { note: string; edit: boolean; remove: boolean; sendNow: boolean };
 
 /**
- * The note and the buttons of a queued row. A row that waits has all three buttons. One whose send is being made ready
+ * The note and the buttons of a queued row. A row that waits has all three buttons, and one that is next after the send
+ * in flight has no Send now, as it goes by itself. One whose send is being made ready
  * can only be removed, which stops it; once `hc send` was issued it has none, as the message may be about to land, and
  * one whose send went unanswered for long can only be removed: the message may be in the terminal already.
  *
@@ -131,6 +133,7 @@ export type QueuedActions = { note: string; edit: boolean; remove: boolean; send
 export function queuedActions(row: QueuedRow): QueuedActions {
   if (row.state === "sending") return { note: SENDING_NOTE, edit: false, remove: !row.issued, sendNow: false };
   if (row.state === "unknown") return { note: UNKNOWN_NOTE, edit: false, remove: true, sendNow: false };
+  if (row.state === "next") return { note: NEXT_NOTE, edit: true, remove: true, sendNow: false };
   return { note: QUEUED_NOTE, edit: true, remove: true, sendNow: true };
 }
 
@@ -198,7 +201,12 @@ type Entry = {
   heldBack: boolean;
   triedAt: number;
   pasteBase: { base: string | undefined } | undefined;
+  /** The queued messages that go out as soon as the send in flight landed, in the order pressed. */
+  following: readonly Following[];
 };
+
+/** A message pressed while a send was in flight, by its id in the queue, with the status and the conversation at its press. */
+type Following = { id: number; status: Status | undefined; shown: Shown | undefined };
 
 /** What the card reads for a terminal nothing was typed, attached or switched for; it is only read, never changed. */
 const UNTOUCHED: Readonly<Entry> = {
@@ -215,6 +223,7 @@ const UNTOUCHED: Readonly<Entry> = {
   heldBack: false,
   triedAt: 0,
   pasteBase: undefined,
+  following: [],
 };
 
 /** How a press treats text a person left in the terminal's prompt: look for it first, or send over it. */
@@ -305,7 +314,7 @@ type CardSend = {
  * A send of one terminal that has not answered: the queued message it carries (undefined for the card's own draft) and
  * the time `hc send` was issued, which stays undefined while the prompt is read or the keys of a handshake are sent.
  */
-type Flight = { queued: QueuedMessage | undefined; issuedAt: number | undefined };
+type Flight = { sends: boolean; queued: QueuedMessage | undefined; issuedAt: number | undefined };
 
 /** Thrown inside a send of a queued message that was removed or edited before `hc send` was issued; nothing was sent. */
 class Withdrawn extends Error {}
@@ -446,7 +455,8 @@ export class SharedComposer {
 /**
  * The input cards of every terminal: the draft, the attached files and shell mode each keeps, and what a press runs.
  *
- * A press while one is in flight for the same terminal is refused, so a message is never sent twice.
+ * A terminal has one press in flight at most: a message pressed during a send waits in the queue for it, and any other
+ * press meanwhile is refused, so a message is never sent twice.
  */
 export class Composer {
   private readonly deps: ComposerDeps;
@@ -570,7 +580,8 @@ export class Composer {
     const stopping = stop && stopWaits;
     return {
       button: stop ? "stop" : "send",
-      enabled: !stopping && !this.inFlight.has(terminal) && pressWorks(stop, status, filled, shellFiles),
+      enabled:
+        !stopping && pressWorks(stop, status, filled, shellFiles) && this.takesPress(terminal, stop, entry.shell),
       stopping,
       stopWaits,
       state: STATE_WORDS[status ?? "idle"],
@@ -590,6 +601,16 @@ export class Composer {
         issued: this.issuedFor(terminal, id),
       })),
     };
+  }
+
+  /**
+   * Whether a press can be taken now: always with nothing in flight, and during a send for one more message, which waits
+   * in the queue meanwhile. A Stop or a paste in flight takes none (the message would go without the pasted file), and
+   * neither can wait: another Stop, and a shell command, which the queue does not hold.
+   */
+  private takesPress(terminal: string, stop: boolean, shell: boolean): boolean {
+    const flight = this.inFlight.get(terminal);
+    return flight === undefined || (flight.sends && !stop && !shell);
   }
 
   /**
@@ -735,14 +756,13 @@ export class Composer {
   /**
    * Presses the card's button: Stop interrupts the agent's turn, Send puts the draft and the attached files into the
    * terminal. A Stop that succeeded is not repeated: another Stop does nothing until the agent has been seen out of
-   * work (see `observe`), and a Stop that failed can be pressed again. The press carries the text the field held and the button the card showed, and is acted on only while that
-   * text is the terminal's draft and the card shows that button: a text that was sent or queued already, typed over
-   * since, or that belongs to another pane's field does nothing, and neither does a press of a button the card no
-   * longer shows (a Send whose card turned into Stop, which never stops the turn). A press that does nothing for either
-   * reason announces the change, so every field takes the draft. A second press of the same text never goes out twice
-   * and a press that was followed by typing is made again. What is typed after the send started stays in the draft.
-   * Does nothing when the button is disabled,
-   * which includes an empty text and shell mode with files attached: a shell command has no way to carry files. A send
+   * work (see `observe`), and a Stop that failed can be pressed again. The press carries the text the field held and the button the
+   * card showed, and is acted on only while the terminal's draft is that text or starts with it and the card shows that
+   * button: a text that was sent or queued already, or that belongs to another pane's field does nothing, and neither
+   * does a press of a button the card no longer shows (a Send whose card turned into Stop, which never stops the turn). A
+   * press that does nothing for either reason announces the change, so every field takes the draft. A second press of the
+   * same text never goes out twice. What is typed after the press stays in the draft, as the next message. Does nothing
+   * when the button is disabled, which includes an empty text and shell mode with files attached: a shell command has no way to carry files. A send
    * first copies each file beside a terminal of another machine, one after the other, and sends nothing if a copy fails.
    * A send that worked clears the draft (unless
    * more was typed meanwhile), the files it carried and shell mode; a press that failed keeps the draft and the files and
@@ -760,8 +780,11 @@ export class Composer {
    * queue mode it joins the terminal's queue with its files, the draft and the files clear, and it is sent when the turn
    * ends (see `observe`). Shell mode never queues, and an idle agent has no turn to queue behind.
    *
+   * A message pressed while another send is in flight leaves the card too: it is listed in the queue and goes out as soon
+   * as that send landed. When that send is the card's own and did not go out, it comes back to the card after its text.
+   *
    * @param {string} terminal - The terminal's address.
-   * @param {string} text - What the field held at the press; the press does nothing unless it is the terminal's draft now.
+   * @param {string} text - What the field held at the press; the press does nothing unless the terminal's draft starts with it.
    * @param {Button} button - The button the card showed at the press; the press does nothing unless the card shows it now.
    * @param {Status | undefined} status - The agent's status; undefined when it reports none.
    * @param {string} shellPrefix - What the agent expects before a shell command, put before the message in shell mode.
@@ -792,7 +815,7 @@ export class Composer {
    * here. When the notice came from a queued message's send, that message is the one sent over the draft.
    *
    * @param {string} terminal - The terminal's address.
-   * @param {string} text - What the field held at the press; the press does nothing unless it is the terminal's draft now.
+   * @param {string} text - What the field held at the press; the press does nothing unless the terminal's draft starts with it.
    * @param {Button} button - The button the card showed at the press; the press does nothing unless the card shows it now.
    * @param {Status | undefined} status - The agent's status; undefined when it reports none.
    * @param {string} shellPrefix - What the agent expects before a shell command, put before the message in shell mode.
@@ -845,7 +868,7 @@ export class Composer {
    * agent works, or pressed again after a send, does nothing; only the Stop button stops.
    *
    * @param {string} terminal - The terminal's address.
-   * @param {string} text - What the field held at the press; the press does nothing unless it is the terminal's draft now.
+   * @param {string} text - What the field held at the press; the press does nothing unless the terminal's draft starts with it.
    * @param {Button} button - The button the card showed at the press; anything but Send does nothing.
    * @param {Status | undefined} status - The agent's status; undefined when it reports none.
    * @param {string} shellPrefix - What the agent expects before a shell command, put before the message in shell mode.
@@ -870,7 +893,7 @@ export class Composer {
    * queue behind and it sends at once, as Enter does. It never stops the agent.
    *
    * @param {string} terminal - The terminal's address.
-   * @param {string} text - What the field held at the press; the press does nothing unless it is the terminal's draft now.
+   * @param {string} text - What the field held at the press; the press does nothing unless the terminal's draft starts with it.
    * @param {Button} button - The button the card showed at the press; anything but Send does nothing.
    * @param {Status | undefined} status - The agent's status; undefined when it reports none.
    * @param {string} shellPrefix - What the agent expects before a shell command, put before the message in shell mode.
@@ -931,14 +954,19 @@ export class Composer {
     if (!card.enabled) return;
     const entry = this.entry(terminal);
     if (card.button === "send" && card.switchable && (card.mode === "queue") !== other) {
-      this.queueDraft(terminal, entry);
+      this.queueDraft(terminal, entry, text);
       return;
     }
     if (card.button === "stop") {
       await this.inFlightWith(terminal, entry, () => this.stopTurn(terminal));
       return;
     }
-    const send = this.takeOut(terminal, entry, card.shell ? shellPrefix : undefined, shown, policy);
+    if (this.inFlight.has(terminal)) {
+      const { id } = this.queueDraft(terminal, entry, text);
+      entry.following = [...entry.following, { id, status, shown }];
+      return;
+    }
+    const send = this.takeOut(terminal, entry, text, card.shell ? shellPrefix : undefined, shown, policy);
     let landed = false;
     await this.inFlightWith(
       terminal,
@@ -952,25 +980,35 @@ export class Composer {
         if (landed) this.release(send.taken.chips.map((file) => file.path));
         else this.putBack(terminal, entry, send);
       },
+      true,
     );
+    await this.sendFollowing(terminal, entry);
+  }
+
+  /** Sends the next message pressed during the send that just landed, which sends the one after it in turn; one removed or edited meanwhile is passed over. */
+  private async sendFollowing(terminal: string, entry: Entry): Promise<void> {
+    const at = entry.following.findIndex(({ id }) => this.queue.list(terminal).some((message) => message.id === id));
+    const next = entry.following[at];
+    entry.following = next === undefined ? [] : entry.following.slice(at + 1);
+    if (next !== undefined) await this.sendQueued(terminal, next.id, next.status, next.shown, "check");
   }
 
   /**
-   * Takes the text and the files out of the card for a send, before anything is asked of `hc`, and keeps the message as
+   * Takes the text of the press and the files out of the card for a send, before anything is asked of `hc`, and keeps the message as
    * pending: `hc send` answers after 0.2 s while Claude Code works and 1.7 s while it is idle, and the card is free
    * from the press.
    */
   private takeOut(
     terminal: string,
     entry: Entry,
+    text: string,
     shellPrefix: string | undefined,
     shown: Shown | undefined,
     policy: PromptPolicy,
   ): CardSend {
-    const taken: Taken = { draft: entry.draft, chips: entry.chips, pasteBase: entry.pasteBase };
-    entry.draft = "";
+    const taken: Taken = { draft: text, chips: entry.chips, pasteBase: entry.pasteBase };
+    this.leaveRest(entry, text);
     entry.chips = [];
-    entry.shell = false;
     entry.pasteBase = undefined;
     if (entry.heldFor === undefined) entry.held = undefined;
     // A message after a paste may go over the prompt's text or not, which the prompt is read for first.
@@ -982,8 +1020,8 @@ export class Composer {
   }
 
   /**
-   * Puts what a send took back in the card, before what was typed and attached since: it was written first, and the caret
-   * stays with the newer text. A terminal that closed meanwhile has no card, so its pasted pictures are removed.
+   * Puts what a send took back in the card, before what was pressed, typed and attached since: it was written first, and
+   * the caret stays with the newer text. A terminal that closed meanwhile has no card, so its pasted pictures are removed.
    */
   private putBack(terminal: string, entry: Entry, { taken, pending }: CardSend): void {
     if (pending !== undefined) this.awaiting.withdraw(terminal, pending);
@@ -991,9 +1029,12 @@ export class Composer {
       this.release(taken.chips.map((chip) => chip.path));
       return;
     }
-    entry.draft = hasText(entry.draft) ? `${taken.draft}\n${entry.draft}` : taken.draft;
-    const back = new Set(taken.chips.map((chip) => chip.path));
-    entry.chips = [...taken.chips, ...entry.chips.filter((chip) => !back.has(chip.path))];
+    const followed = entry.following.flatMap(({ id }) => this.takeQueued(terminal, entry, id) ?? []);
+    entry.following = [];
+    const texts = [taken.draft, ...followed.map(({ text }) => text), entry.draft];
+    entry.draft = texts.filter((text, at) => at === 0 || hasText(text)).join("\n");
+    const chips = [...taken.chips, ...followed.flatMap(({ files }) => files), ...entry.chips];
+    entry.chips = [...new Map(chips.map((chip) => [chip.path, chip])).values()];
     entry.pasteBase = taken.pasteBase;
     entry.shell = entry.draft.startsWith(SHELL_MARK);
   }
@@ -1161,15 +1202,16 @@ export class Composer {
 
   /**
    * Runs one press with the terminal marked in flight, and records its failure, if any, on the card. `ended` runs once
-   * the press is over, however it ended, before the change is announced.
+   * the press is over, however it ended, before the change is announced; `sends` says the press sends a message.
    */
   private async inFlightWith(
     terminal: string,
     entry: Entry,
     act: () => Promise<string | undefined>,
     ended: () => void = () => undefined,
+    sends = false,
   ): Promise<void> {
-    this.inFlight.set(terminal, { queued: undefined, issuedAt: undefined });
+    this.inFlight.set(terminal, { sends, queued: undefined, issuedAt: undefined });
     entry.error = undefined;
     let failure: string | undefined;
     try {
@@ -1198,34 +1240,46 @@ export class Composer {
   }
 
   /**
-   * Whether the text a press carries is the terminal's draft now. A press is acted on only while it is: a text that was
-   * already sent or queued, was typed over, or belongs to another pane's field is not the draft, so it is never sent or
+   * Whether the text a press carries is the terminal's draft now, or how it starts: a press reaches the store after the
+   * chat's next draw (20 to 170 ms later in Herdr 0.1.21), and what is typed meanwhile is the next message. A press is
+   * acted on only while it is: a text that was already sent or queued, was changed since, or belongs to another pane's field is not the draft, so it is never sent or
    * queued again, whichever way and however late the press reached the store.
    */
   private isDraft(terminal: string, text: string): boolean {
-    return (this.entries.get(terminal)?.draft ?? "") === text;
+    const draft = this.entries.get(terminal)?.draft ?? "";
+    return draft === text || (hasText(text) && draft.startsWith(text));
   }
 
-  /** Moves the draft and the files into the terminal's queue, where they wait for the turn to end. */
-  private queueDraft(terminal: string, entry: Entry): void {
-    this.queue.add(terminal, { text: entry.draft, files: entry.chips });
-    entry.draft = "";
+  /** Leaves in the draft what was typed after the text of a press, before the press reached the store. */
+  private leaveRest(entry: Entry, text: string): void {
+    entry.draft = entry.draft.slice(text.length);
+    entry.shell = entry.draft.startsWith(SHELL_MARK);
+  }
+
+  /** Moves the text of the press and the files into the terminal's queue, where they wait for the turn to end. */
+  private queueDraft(terminal: string, entry: Entry, text: string): QueuedMessage {
+    const queued = this.queue.add(terminal, { text, files: entry.chips });
+    this.leaveRest(entry, text);
     entry.chips = [];
     entry.error = undefined;
     entry.pasteBase = undefined;
     entry.turnRunning = true;
     if (entry.heldFor === undefined) entry.held = undefined;
     this.deps.changed();
+    return queued;
   }
 
   /**
-   * Where a queued message stands: it waits, its send is being made ready or is in flight, or the send was issued and went
+   * Where a queued message stands: it waits, it follows the send in flight, its send is being made ready or is in flight, or the send was issued and went
    * unanswered for 15 seconds or failed after that long, so it is not known whether it landed.
    */
   private stateOf(terminal: string, id: number): QueuedState {
     if (this.unconfirmed.has(id)) return "unknown";
     const flight = this.inFlight.get(terminal);
-    if (flight?.queued?.id !== id) return "waiting";
+    if (flight?.queued?.id !== id) {
+      const follows = this.entries.get(terminal)?.following.some((message) => message.id === id);
+      return follows === true ? "next" : "waiting";
+    }
     return this.sinceIssued(flight) >= UNKNOWN_AFTER_MS ? "unknown" : "sending";
   }
 
@@ -1308,7 +1362,7 @@ export class Composer {
   ): Promise<void> {
     const entry = this.entry(terminal);
     this.unconfirmed.delete(message.id);
-    const flight: Flight = { queued: message, issuedAt: undefined };
+    const flight: Flight = { sends: true, queued: message, issuedAt: undefined };
     this.inFlight.set(terminal, flight);
     entry.error = undefined;
     entry.triedAt = this.deps.now();
@@ -1329,7 +1383,9 @@ export class Composer {
     }
     if (outcome.kind !== "sent" && pending !== undefined) this.awaiting.withdraw(terminal, pending);
     this.settleQueued(terminal, entry, message, outcome, flight);
+    if (outcome.kind === "failed" || outcome.kind === "held") entry.following = [];
     this.deps.changed();
+    await this.sendFollowing(terminal, entry);
   }
 
   /** Records how the send of a queued message ended: it leaves the queue when it landed, and is otherwise listed as it stands. */
