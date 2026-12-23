@@ -3288,11 +3288,43 @@ if [ "${DARK_BACK:-0}" -lt "$PLACE_PIXELS" ]; then
 fi
 echo "sub-agents: ‹ main in place of the pane brought the main conversation and its card back in the dark theme ($DARK_BACK pixels changed)"
 choose_appearance Light settings-appearance-subagents-place-light
+  return 0
+}
+unit "a sub-agent opens in place of the pane and Esc brings the main conversation back" --needs "Claude Code takes the prompt and shows its final text in a Herdr terminal" --needs "the chat lists the sub-agents of a turn and opens them" --needs "the dark appearance draws the chat, the sub-agents and the tool views" --needs "the tool views of an edit turn open, with diffs" --needs "the chat's width and look chosen in Settings move the column" check_sub_agents_in_place
+
+# a_transcript_has <text>: true once a user line of a transcript holds the text.
+a_transcript_has() {
+  grep -rhF --include='*.jsonl' '"type":"user"' "$HOME/.claude/projects" 2> /dev/null | grep -qF -- "$1"
+}
+
+check_conversation_over_sub_agent() {
+# --- Another conversation started in the terminal while a sub-agent shows in place of the pane: the sub-agent is of the
+# conversation that ended, so the chat shows the new one with its input card, and what is typed next, with no click, goes out.
+echo "=== chat: another conversation starts over a sub-agent in place of the pane"
+open_last_sub_agent
+card_shot "$SHOTS/subagents-place-before-clear.png"
+hc send "$SUB_T" "/clear" > /dev/null
+sleep 3
+hc send "$SUB_T" "first words of another conversation" > /dev/null
+wait_for "Claude Code to write the other conversation" 60 a_transcript_has "first words of another conversation" || sub_agents_fail "Claude Code wrote no other conversation"
+wait_for "the chat to show its input card" 60 send_is_back || sub_agents_fail "the chat shows no input card for the other conversation"
+sleep 2
+xdotool type --delay 80 -- "typed with no click"
+sleep 1
+card_shot "$SHOTS/subagents-place-other-conversation.png"
+xdotool key Return
+wait_for "the transcript to hold the typed text" 60 a_transcript_has "typed with no click" || sub_agents_fail "the text typed after another conversation started over a sub-agent did not go out"
+echo "sub-agents: another conversation started over a sub-agent in place of the pane took what was typed next"
+  return 0
+}
+unit "another conversation started over a sub-agent in place of the pane takes the keyboard" --needs "a sub-agent opens in place of the pane and Esc brings the main conversation back" check_conversation_over_sub_agent
+
+restore_sub_agents_view() {
 choose_subagents_view chat settings-subagents-chat
 app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
   return 0
 }
-unit "a sub-agent opens in place of the pane and Esc brings the main conversation back" --needs "Claude Code takes the prompt and shows its final text in a Herdr terminal" --needs "the chat lists the sub-agents of a turn and opens them" --needs "the dark appearance draws the chat, the sub-agents and the tool views" --needs "the tool views of an edit turn open, with diffs" --needs "the chat's width and look chosen in Settings move the column" check_sub_agents_in_place
+unit "the sub-agents show in the chat again" --needs "a sub-agent opens in place of the pane and Esc brings the main conversation back" restore_sub_agents_view
 
 # picture_pixels <png>: how many magenta pixels the chat holds in a shot (8% tolerance).
 picture_pixels() {

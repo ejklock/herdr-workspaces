@@ -388,6 +388,17 @@ What Herdr 0.1.21 answers:
 - Parking a tab's only terminal removes the tab; `terminals()` still lists the terminal and its process is alive (the
   sidebar shows it under Unplaced), and its old pane id is gone, so nothing can be split in its place.
 
+## The idle readings
+
+`run.sh idle` runs `idle-proof.sh`: four Claude Codes on the fake server, each with one finished turn, in four tabs behind a
+fifth one. It reads the CPU time each process name uses over a minute (`IDLE_SECONDS`) with the four terminals hidden, turns
+each pane into its chat, hides them and reads again; each reading is an `idle-cpu:` line, in milliseconds of CPU per second.
+With `IDLE_TIMERS=1` it counts instead how many repeating timers of each period the four hidden chats run (`idle-timers:`
+lines). It judges no reading. To compare two commits, run both checkouts at the same time, so both meet the same load:
+
+    AGENTS_OUT=<dir a> sem --id se-heavy -j 2 --fg sh <checkout a>/test/agents/run.sh idle
+    AGENTS_OUT=<dir b> sem --id se-heavy -j 2 --fg sh <checkout b>/test/agents/run.sh idle
+
 ## The composer proof
 
 `run.sh composer` runs `composer-proof.sh` in the same container as the `herdr` mode: Claude Code on its fake server in
@@ -410,8 +421,10 @@ hold is a failed line of the report, and the checks that wait on it are skipped:
   fake model server was sent the command's text. The pick's shot shows the field as `/hello-there `.
 - Typing `@pla` opens the files with a row named `notes/plan.md`, again above Send; Tab picks it, `please` is typed and
   Return sends: a user line of the transcript reads exactly `@notes/plan.md please`.
+- Another tab is shown and the chat's again: a text typed next, with no click, goes out. The mods are then installed again
+  four times over the open chat, and a text typed after each, and one typed after another tab and back, go out too.
 
-The shots, `00-prompt-line.png` to `08-after-send.png`, go to `$AGENTS_OUT/composer/shots` and the log to
+The shots, `00-prompt-line.png` to `13-after-reload-and-a-tab.png`, go to `$AGENTS_OUT/composer/shots` and the log to
 `$AGENTS_OUT/composer/composer-proof.log`. The accessibility tree names only buttons, so what no check reads is read
 from the shots: the placeholder (`Ask anything. @ files, / commands`), which row is highlighted and the look of the rows.
 Run it with `sem --id se-heavy --fg sh test/agents/run.sh composer`.
