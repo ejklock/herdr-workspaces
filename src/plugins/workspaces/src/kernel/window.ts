@@ -74,7 +74,7 @@ export function windowShared(
   };
 }
 
-type WindowSource = { path: string; dir: boolean; optional?: true; mod?: string };
+type WindowSource = { path: string; dir: boolean; optional?: true; spare?: string };
 
 const OWN_MOD = "mods/workspaces";
 
@@ -83,7 +83,7 @@ const HELPER = "helpers/reader-helper";
 
 /** What a window needs of the main home beside its mods. */
 const WINDOW_SOURCES: readonly WindowSource[] = [
-  { path: HELPER, dir: true, optional: true },
+  { path: HELPER, dir: true, optional: true, spare: "the chat's helper" },
   { path: "layouts/Workspaces.json", dir: false },
   { path: "layouts/.state", dir: true, optional: true },
   { path: "keys.json", dir: false, optional: true },
@@ -106,7 +106,7 @@ function sourcesOf(present: readonly string[]): WindowSource[] {
   const mods = present.filter((path) => path.startsWith("mods/") && !leftOut.has(path.toLowerCase()));
   return [
     { path: OWN_MOD, dir: true },
-    ...mods.map((path) => ({ path, dir: true, mod: path.slice("mods/".length) })),
+    ...mods.map((path) => ({ path, dir: true, spare: `the mod ${path.slice("mods/".length)}` })),
     ...WINDOW_SOURCES.filter((s) => !s.optional || present.includes(s.path)),
   ];
 }
@@ -117,8 +117,8 @@ export type OpenStep =
   | { kind: "folders"; paths: string[] }
   | { kind: "removeFolders"; paths: string[] }
   | { kind: "remove"; path: string }
-  /** `mod` names an installed mod the window can open without. */
-  | { kind: "mirror"; from: string; to: string; dir: boolean; mod?: string }
+  /** `spare` names, for the person, a source the window can open without. */
+  | { kind: "mirror"; from: string; to: string; dir: boolean; spare?: string }
   | { kind: "shared"; path: string; id: string | null | undefined; mainHome: string }
   | { kind: "launch"; command: string; args: string[] };
 
@@ -154,7 +154,7 @@ export function openPlan({
     from: `${mainHome}/${s.path}`,
     to: `${home}/${s.path}`,
     dir: s.dir,
-    ...(s.mod === undefined ? {} : { mod: s.mod }),
+    ...(s.spare === undefined ? {} : { spare: s.spare }),
   }));
   return [
     { kind: "running", socket: `${home}/herdr-app.sock` },

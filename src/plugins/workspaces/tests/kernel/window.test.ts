@@ -235,7 +235,12 @@ test("open plan: a mod folder the open removes is not mirrored back from the mai
 
 test("open plan: the chat's helper is mirrored into a folder made for it, and neither is there without it", () => {
   const foldersOf = (plan) => plan.find((s) => s.kind === "folders").paths;
-  const helper = { kind: "mirror", dir: true, from: "/Users/x/.config/herdr-app/helpers/reader-helper" };
+  const helper = {
+    kind: "mirror",
+    dir: true,
+    spare: "the chat's helper",
+    from: "/Users/x/.config/herdr-app/helpers/reader-helper",
+  };
   const withHelper = openPlan({ ...planInput, present: ["helpers/reader-helper"] });
   assert.deepEqual(
     withHelper.find((s) => s.kind === "mirror" && s.from === helper.from),

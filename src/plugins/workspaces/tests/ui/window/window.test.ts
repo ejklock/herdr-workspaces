@@ -204,8 +204,8 @@ describe("running a window open", () => {
     });
     await openWorkspaceWindow(open("base"), host.run);
     assert.deepEqual(host.notices, [
-      { title: "The window opens without the whole mod broken", body: "symlink has no referent", level: "error" },
-      { title: "The window opens without the whole mod slow", body: "timed out", level: "error" },
+      { title: "The window opens without all of the mod broken", body: "symlink has no referent", level: "error" },
+      { title: "The window opens without all of the mod slow", body: "timed out", level: "error" },
     ]);
     assert.ok(host.execs.some((call) => call.args.at(-1) === `${WINDOW_HOME}/base/mods/chat/`));
     assert.ok(host.execs.some((call) => call.command === "/usr/bin/open"));

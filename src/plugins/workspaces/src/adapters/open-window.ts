@@ -16,7 +16,7 @@ import {
   STEP_LABELS,
   TITLE,
   failure,
-  modNotCopied,
+  notCopied,
   planOpen,
   stepProgram,
   type PlannedStep,
@@ -87,16 +87,16 @@ function reasonOf(error: unknown): string {
 }
 
 /**
- * Runs the steps one after the other; gives the first failure, or undefined. A mod the window can open without that did
- * not copy whole is told to the person, and the steps go on.
+ * Runs the steps one after the other; gives the first failure, or undefined. A source the window can open without that
+ * did not copy whole is told to the person, and the steps go on.
  */
 async function runSteps(host: Host, steps: readonly PlannedStep[]): Promise<string | undefined> {
   for (const step of steps) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- each step needs the one before it done
     const reason = await runStep(host, step).catch(reasonOf);
     if (reason === undefined) continue;
-    if (step.kind !== "mirror" || step.mod === undefined) return failure(STEP_LABELS[step.kind], reason);
-    host({ verb: "notify", notice: modNotCopied(step.mod, reason) });
+    if (step.kind !== "mirror" || step.spare === undefined) return failure(STEP_LABELS[step.kind], reason);
+    host({ verb: "notify", notice: notCopied(step.spare, reason) });
   }
   return undefined;
 }

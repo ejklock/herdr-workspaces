@@ -22,14 +22,14 @@ export type PlannedStep = Exclude<OpenStep, { kind: "running" }>;
 export type ProgramStep = Exclude<PlannedStep, { kind: "shared" }>;
 
 /**
- * What the person is told when a mod the window can open without did not copy whole.
+ * What the person is told when a source the window can open without did not copy whole.
  *
- * @param {string} mod - The mod's folder name.
+ * @param {string} spare - What the source is called.
  * @param {string} reason - Why the copy failed.
  * @returns {Notice} The notification.
  */
-export const modNotCopied = (mod: string, reason: string): Notice => ({
-  title: `The window opens without the whole mod ${mod}`,
+export const notCopied = (spare: string, reason: string): Notice => ({
+  title: `The window opens without all of ${spare}`,
   body: reason.trim() || "no details",
   level: "error",
 });
@@ -56,7 +56,7 @@ export const failure = (step: string, detail: unknown): string => `${step}: ${St
 /**
  * The program a step runs. A folder is mirrored with its deletions (a file gone from a mod goes from the copy too; a mod
  * uninstalled from the main home stays in the window's) and symlinks followed, since a mod, keys.json and settings.json
- * are often links. A mod's hidden folders stay out: the browser writes and deletes its frames in one while a page moves,
+ * are often links. A folder's own hidden folders stay out: the browser writes and deletes its frames in one while a page moves,
  * which fails the copy, and a linked checkout holds its history in another.
  *
  * @param {ProgramStep} step - A step that runs a program.
@@ -70,13 +70,7 @@ export function stepProgram(step: ProgramStep): { command: string; args: string[
       return step.dir
         ? {
             command: "/usr/bin/rsync",
-            args: [
-              "-aL",
-              "--delete",
-              ...(step.mod === undefined ? [] : ["--exclude=/.*/"]),
-              `${step.from}/`,
-              `${step.to}/`,
-            ],
+            args: ["-aL", "--delete", "--exclude=/.*/", `${step.from}/`, `${step.to}/`],
           }
         : { command: "/bin/cp", args: ["-f", step.from, step.to] };
     case "remove":

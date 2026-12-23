@@ -70,6 +70,8 @@ test(
     symlinkSync(join(userHome, "nowhere"), join(main, "mods/dangling"));
     write(join(main, "mods/half/main.js"));
     symlinkSync(join(userHome, "nowhere"), join(main, "mods/half/gone"));
+    write(join(main, "helpers/reader-helper/1.0/reader-helper"));
+    symlinkSync(join(userHome, "nowhere"), join(main, "helpers/reader-helper/gone"));
     write(join(windowMods, "only-here/main.js"));
 
     const host = realHost();
@@ -86,7 +88,7 @@ test(
     assert.deepEqual(readdirSync(join(windowMods, "half")), ["main.js"]);
     assert.deepEqual(
       host.notices.map((notice) => notice.title),
-      ["The window opens without the whole mod half"],
+      ["The window opens without all of the mod half", "The window opens without all of the chat's helper"],
     );
     assert.ok(host.wasLaunched());
   },
