@@ -23,7 +23,7 @@ import {
   type Chat,
 } from "../conversation/card-driver.ts";
 import { transcriptWithSubAgent } from "../conversation/sub-agent-transcript.ts";
-import { caretOf, placeCaret, typeWithCaret } from "./completion-menu-driver.ts";
+import { caretOf, typeWithCaret } from "./completion-menu-driver.ts";
 
 afterEach(resetBench);
 

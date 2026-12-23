@@ -43,7 +43,7 @@ import {
   type Chat,
 } from "./card-driver.ts";
 import { longTranscript } from "./long-transcript.ts";
-import { hasCard, keyboardOnView, subAgentShown, withSubAgentOpen } from "./sub-agent-driver.ts";
+import { hasCard, keyboardOnView, withSubAgentOpen } from "./sub-agent-driver.ts";
 import { transcriptWithSubAgent } from "./sub-agent-transcript.ts";
 
 const { takeKeyboard, endDraw } = await import("./bench-events.ts");

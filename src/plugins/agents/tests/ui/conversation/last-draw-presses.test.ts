@@ -2,7 +2,7 @@
 // one: a folded row's header, and Esc by the completion menu.
 import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
-import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
+import { findNode } from "@herdr-ade/view-program/testing";
 import { drawn, drawnUntil, resetBench } from "./bench-mounted.ts";
 import {
   argOf,

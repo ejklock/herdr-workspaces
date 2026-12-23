@@ -3,7 +3,7 @@
 // the app for.
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
+import { findNode } from "@herdr-ade/view-program/testing";
 import type { FollowLine } from "@herdr-ade/agent-port";
 import {
   appSettings,

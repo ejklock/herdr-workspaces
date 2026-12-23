@@ -72,7 +72,7 @@ function followArea(
   area: Pick<AreaLook, "offset" | "viewport" | "content" | "before">,
   earlierAvailable: boolean,
 ): Followed {
-  const { offset, viewport, content, before } = area;
+  const { offset, viewport, before } = area;
   if (viewport <= 0) return { pinned, jump: !pinned, scrollToBottom: false, askEarlier: false };
   const ends = atEnd(area);
   const follows = ends || (pinned && !movedUp(area));

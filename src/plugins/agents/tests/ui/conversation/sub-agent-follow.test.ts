@@ -45,8 +45,11 @@ function watched(chat: Chat): { draws: Draw[]; outside: () => number } {
   const draws: Draw[] = [];
   const areaIn = (tree: ElementNode): ElementNode | undefined =>
     findNode(tree, (node) => idOf(node) === "chat-sub-agent-scroll");
-  const scrollsOf = (area: ElementNode): number[] =>
-    (area.calls.find((call) => call.name === "track_scroll")?.args[0] as { scrolls: number[] }).scrolls;
+  const scrollsOf = (area: ElementNode): number[] => {
+    const tracked = area.calls.find((call) => call.name === "track_scroll");
+    assert.ok(tracked !== undefined, "the area tracks no scroll");
+    return (tracked.args[0] as { scrolls: number[] }).scrolls;
+  };
   // The scrolls made before the watch, when the view is drawn already, are none of its draws'.
   const drawnAlready = areaIn(drawn(chat.view, chat.cx));
   let scrolls = drawnAlready && scrollsOf(drawnAlready);
