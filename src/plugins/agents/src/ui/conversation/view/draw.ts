@@ -75,7 +75,7 @@ export type DrawEnv = {
   width: ColumnWidth;
   /** The width the conversation's column was measured at; the column's own largest width until it is. */
   column: number;
-  columnMeasured(width: number): void;
+  columnMeasured(width: number, cx: Context): void;
   images: ImageEnv;
   /** What a sub-agent's row asks of the view; a row drawn without it shows only what the parent's transcript says. */
   subAgents?: SubAgentEnv;
@@ -447,6 +447,6 @@ export function drawTurn(env: DrawEnv, turn: TurnRows): Element {
     .top(entering ? ENTER_RISE : 0)
     .transition("opacity", ENTER)
     .transition("top", ENTER)
-    .on_size_change((size) => env.columnMeasured(size.width))
+    .on_size_change((size, cx) => env.columnMeasured(size.width, cx))
     .children(turn.rows.map((row) => draw(env, row)));
 }

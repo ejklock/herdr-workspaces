@@ -1,24 +1,41 @@
-// How wide the mounted chat view draws an opened picture as its column is measured, and which key bindings the copies of
-// one process ask the app for.
+// How wide the mounted chat view draws an opened picture as its column is measured, what the chat still does while that
+// width changes at every frame, as when a pane's divider is dragged, and which key bindings the copies of one process ask
+// the app for.
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import type { FollowLine } from "@herdr-ade/agent-port";
-import { appSettings, drawn, drawnUntil, listTerminals, resetBench, start, transcript } from "./bench-mounted.ts";
+import {
+  appSettings,
+  arriving,
+  drawn,
+  drawnOnce,
+  drawnUntil,
+  letAnswersRun,
+  listTerminals,
+  resetBench,
+  start,
+  transcript,
+} from "./bench-mounted.ts";
 import {
   argOf,
   asksOver,
   begin,
+  enter,
   every,
   freshTerminal,
   handlerOf,
   idOf,
+  openChat,
   opened,
   quiet,
+  sends,
+  type,
   type Chat,
 } from "./card-driver.ts";
 import { helper, installHelper } from "./bench-herdr.ts";
 import { boundKeys } from "./bench-context.ts";
+import { longTranscript } from "./long-transcript.ts";
 
 afterEach(() => {
   resetBench();
@@ -128,6 +145,67 @@ describe("a picture opened larger", () => {
       }
     });
   }
+});
+
+describe("the zoom of the app changed over an opened picture", () => {
+  it("is taken off the widths measured in the frames drawn at it", async () => {
+    const chat = await withPictureOpen();
+    await measured(chat, 500);
+    assert.deepEqual(pictureWidths(chat), [424]);
+
+    appSettings.zoom = 1.25;
+    await drawnOnce(chat.view, chat.cx);
+    await measured(chat, 750);
+    assert.deepEqual(pictureWidths(chat), [524]);
+  });
+});
+
+/** The frames within which what was asked must be done; it takes two or three, and more only on a loaded machine. */
+const MOST_FRAMES = 60;
+
+/** The frames within which the lines that arrive are read, which the stand-in may wait a second for. */
+const ARRIVAL_FRAMES = 400;
+
+/**
+ * Draws the chat with its column narrower at every frame, each frame saying the width it was laid out at before any task
+ * runs, until `done` holds; answers whether it came to hold while the width still changed.
+ */
+async function heldWhileNarrowing(chat: Chat, done: () => boolean, most = MOST_FRAMES): Promise<boolean> {
+  for (let frame = 0; frame < most && !done(); frame += 1) {
+    const turns = every(drawn(chat.view, chat.cx), (node) => String(idOf(node)).startsWith("turn-"));
+    for (const turn of turns) handlerOf(turn, "on_size_change")({ width: 700 - frame, height: 100 }, chat.cx);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- each frame's tasks run before the next frame
+    await letAnswersRun();
+    // oxlint-disable-next-line eslint/no-await-in-loop -- each frame's tasks run before the next frame
+    await new Promise((resolve) => setTimeout(resolve, 8));
+  }
+  return done();
+}
+
+describe("a chat whose column narrows at every frame", () => {
+  it("sends what Enter is pressed on before the width settles", async () => {
+    const chat = await openChat();
+    await quiet(chat);
+    type(chat, "hello");
+    enter(chat);
+    assert.ok(await heldWhileNarrowing(chat, () => sends().length > 0), "nothing was sent");
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
+  });
+
+  it("shows a turn that arrives before the width settles", async () => {
+    const chat = await openChat();
+    await quiet(chat);
+    const opacities = (): unknown[] =>
+      every(drawn(chat.view, chat.cx), (node) => String(idOf(node)).startsWith("turn-")).map((node) =>
+        argOf(node, "opacity"),
+      );
+    const before = opacities().length;
+    arriving.lines = longTranscript(3).slice(longTranscript(2).length);
+    const arrived = (): boolean => opacities().length > before;
+    assert.ok(await heldWhileNarrowing(chat, arrived, ARRIVAL_FRAMES), "no turn arrived");
+    assert.equal(opacities().at(-1), 0, "the turn that arrived is not drawn at its start");
+    assert.ok(await heldWhileNarrowing(chat, () => opacities().at(-1) === 1), "the turn never entered");
+  });
 });
 
 describe("two copies of the chat in one process", () => {

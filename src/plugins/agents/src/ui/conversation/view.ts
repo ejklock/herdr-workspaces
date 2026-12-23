@@ -2,12 +2,13 @@
 // itself is the screen's, so the view needs only the shape of what it was lent.
 import type { Element, FocusHandle } from "gpui-kit";
 import type { TextareaState } from "gpui-base";
+import type { Disclosure } from "#chat-view/rows.ts";
 import type { SessionState } from "#chat-view/session.ts";
 import type { ClockSlots } from "#ui/clocks/slots.ts";
 import type { ClockEntity } from "#ui/clocks/view/clock-text.ts";
 import type { ComposerFieldHandle } from "#ui/composer/view/handles.ts";
 import type { ComposerModel, ComposerMsg } from "#ui/composer/model.ts";
-import type { KeyboardAsks, KeyboardMsg, Model, Msg, RowsModel, RowsMsg } from "#ui/conversation/model.ts";
+import type { KeyboardAsks, KeyboardMsg, Model, Msg, RowsMsg } from "#ui/conversation/model.ts";
 import type { ImagesModel, ImagesMsg } from "#ui/images/model.ts";
 import type { PillMark } from "#ui/pill/model.ts";
 import type { RequestModel, RequestMsg } from "#ui/request/model.ts";
@@ -32,7 +33,7 @@ export type KeyboardHandles = {
 
 /**
  * The parts of the program's model the screen draws besides the session's state: the input card's, the request card's,
- * the sub-agent's, the pictures', the scroll's and the rows', which says the ones open and the column's width, each with
+ * the sub-agent's, the pictures', the scroll's and the rows', which says the ones open, each with
  * the way to send it a message, the running pill's mark, which takes none, and what the drawing shows of the app, with
  * whether the chat's content has entered, the agent programs and the machines that run here, and the way to say the chat
  * was given a size. With them come the keyboard's handles, the asks for the keyboard (a click makes one, and the screen
@@ -47,7 +48,7 @@ export type LentParts = {
   readonly subAgent: Lent<SubAgentModel, SubAgentMsg>;
   readonly images: Lent<ImagesModel, ImagesMsg>;
   readonly scroll: Lent<ScrollModel, ScrollMsg>;
-  readonly rows: Lent<RowsModel, RowsMsg>;
+  readonly rows: Lent<Disclosure, RowsMsg>;
   readonly keyboardAsks: Lent<KeyboardAsks, KeyboardMsg>;
   readonly app: Pick<Model, "terminal" | "app" | "branch" | "macOS" | "entered" | "agentPrograms" | "local"> & {
     /** Says the chat was given a size. */
@@ -83,10 +84,7 @@ export const conversationView = (model: Model, handles: ScreenHandles, dispatch:
     subAgent: { model: model.subAgent, send: (msg) => dispatch({ type: "subAgent", msg }) },
     images: { model: model.images, send: (msg) => dispatch({ type: "images", msg }) },
     scroll: { model: model.scroll, send: (msg) => dispatch({ type: "scroll", msg }) },
-    rows: {
-      model: { disclosure: model.disclosure, column: model.column },
-      send: (msg) => dispatch({ type: "rows", msg }),
-    },
+    rows: { model: model.disclosure, send: (msg) => dispatch({ type: "rows", msg }) },
     keyboardAsks: { model: model.keyboard, send: (msg) => dispatch({ type: "keyboard", msg }) },
     app: {
       terminal: model.terminal,

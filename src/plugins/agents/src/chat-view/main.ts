@@ -16,7 +16,7 @@ import {
   type HistoryReading,
   type MenuSeen,
 } from "#ui/composer/model.ts";
-import type { KeyboardMsg, RowsModel, RowsMsg, Seen } from "#ui/conversation/model.ts";
+import type { KeyboardMsg, RowsMsg, Seen } from "#ui/conversation/model.ts";
 import { pinnedBy, terminalNamedBy } from "#ui/conversation/program.ts";
 import { drawCard, LIST_ACTIONS, LIST_PANE_CONTEXT } from "#ui/composer/view/card.ts";
 import { historyOf, type HistoryKey } from "#ui/composer/input-history.ts";
@@ -29,6 +29,7 @@ import {
   chatWidth,
   columnWidth,
   conversationLook,
+  MEDIUM_COLUMN,
   subAgentPlace,
   subAgentViewParts,
   toolCallsShown,
@@ -117,8 +118,8 @@ const pictureEnv = ({ model, send }: Lent<ImagesModel, ImagesMsg>): ImageEnv => 
   appeared: (reference) => model.appeared.has(imageKey(reference)),
 });
 
-/** The rows' part of the program: which are open, the column's width and the way to send it a message. */
-type LentRows = Lent<RowsModel, RowsMsg>;
+/** The rows' part of the program: which are open and the way to send it a press. */
+type LentRows = Lent<Disclosure, RowsMsg>;
 
 /** What the drawing of a conversation is given besides its state: the theme, what it asks about the pictures, and its rows' part. */
 type Looks = { readonly palette: Palette; readonly pictures: ImageEnv; readonly rows: LentRows };
@@ -210,6 +211,13 @@ export class ChatScreen {
   readonly keyboardWatch = new KeyboardWatch();
   /** The composer's part of the program's model as the last draw showed it: where ↑ and ↓ stand, which the card's key context reads. */
   private drawnComposer: ComposerModel = initialComposer;
+  /**
+   * The width the conversation's column was measured at, to the half pixel at zoom 1; its medium width until it is. It is
+   * kept here and not in the program's model, as the rows' heights are: a message that changes the model owes a draw, and
+   * the loop runs no command while one is owed, so a pane's divider dragged at a new width each frame would hold a send,
+   * or a turn's entrance, until the drag ends (1 s of holding measured for an Enter pressed 1 s before that end).
+   */
+  private column = MEDIUM_COLUMN;
   private asyncContext: AsyncContext | undefined;
   /** The sub-agent this pane was opened for, as its props name it; undefined for a pane opened for none. */
   private pinnedFor: string | undefined;
@@ -682,7 +690,7 @@ export class ChatScreen {
    * Draws the chat for the state the session last reported. It calls nothing of the session that starts work.
    *
    * @param {SessionState} view - The state to draw.
-   * @param {LentParts} parts - The keyboard's handles, the slots of the small views that draw the words that move with the clock, the composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, the request card's part, the sub-agent's, the pictures', the scroll's and the rows', which says the ones open and the column's width, each with the way to send it a message, `keyboardAsks`, the ask for the keyboard that waits with the way to say a frame drew what takes it, the running pill's mark and what was read of the app before this draw, with whether the content has entered, the agent programs, the machines that run here and the way to say the chat was given a size. Each card's actions use the sender the last draw was lent.
+   * @param {LentParts} parts - The keyboard's handles, the slots of the small views that draw the words that move with the clock, the composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, the request card's part, the sub-agent's, the pictures', the scroll's and the rows', which says the ones open, each with the way to send it a message, `keyboardAsks`, the ask for the keyboard that waits with the way to say a frame drew what takes it, the running pill's mark and what was read of the app before this draw, with whether the content has entered, the agent programs, the machines that run here and the way to say the chat was given a size. Each card's actions use the sender the last draw was lent.
    * @returns {Element} The chat's root element.
    */
   draw(view: SessionState, parts: LentParts): Element {
@@ -799,7 +807,12 @@ export class ChatScreen {
     const env: DrawEnv = {
       ...this.drawEnv(this.subAgentEnv(palette, width), pictures, lent),
       entering: this.drawnScroll.entering,
-      columnMeasured: (width) => lent.send({ type: "columnMeasured", width }),
+      columnMeasured: (width, cx) => {
+        const measured = Math.round((width / this.zoom) * 2) / 2;
+        if (this.column === measured) return;
+        this.column = measured;
+        cx.notify();
+      },
     };
     const turns = rows.map((turn) => drawTurn(env, turn));
     this.drawnScroll.pending.forEach((message) => turns.push(drawPending(env, message)));
@@ -1234,7 +1247,7 @@ export class ChatScreen {
       // Read while drawing, so Herdr draws the chat again when the person changes the look in Settings > Look.
       look: subAgents.look,
       mono: subAgents.mono,
-      disclosure: rows.model.disclosure,
+      disclosure: rows.model,
       mounted: this.mounted,
       heights: this.heights,
       entering: NOTHING_ENTERS,
@@ -1245,7 +1258,7 @@ export class ChatScreen {
         this.heights.set(id, measured);
         cx.notify();
       },
-      column: rows.model.column,
+      column: this.column,
       columnMeasured: () => undefined,
       images,
       subAgents,

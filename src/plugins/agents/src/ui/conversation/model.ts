@@ -3,7 +3,6 @@
 import { Disclosure } from "#chat-view/rows.ts";
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
 import type { AgentRow, Status, TerminalProgram } from "#chat-view/state.ts";
-import { MEDIUM_COLUMN } from "#kernel/options.ts";
 import {
   initialComposer,
   type ComposerCommand,
@@ -93,8 +92,8 @@ export type KeyboardLanding = {
 /**
  * The state the session last reported, the last reading of the app that the session was told about, the input card's part,
  * the request card's, the running pill's, the sub-agent's, the pictures', the scroll's and the pane's, the asks for the
- * keyboard, the keyboard on its way to the field, which rows are open, the width of the column, what the drawing shows of
- * the app, whether the chat is laid out and has entered, and the agent programs and local machines the app was asked for.
+ * keyboard, the keyboard on its way to the field, which rows are open, what the drawing shows of the app,
+ * whether the chat is laid out and has entered, and the agent programs and local machines the app was asked for.
  */
 export type Model = {
   readonly session: SessionState;
@@ -115,8 +114,6 @@ export type Model = {
   readonly keyboardLanding: KeyboardLanding | undefined;
   /** Which rows the person opened or closed, of the conversation and of its sub-agents' alike. */
   readonly disclosure: Disclosure;
-  /** The width the conversation's column was measured at, to the half pixel at zoom 1; its medium width until it is. */
-  readonly column: number;
   /** The terminal the pane's props name; undefined for a pane that names none. */
   readonly terminal: string | undefined;
   /** The last reading of what the drawing shows of the app, without the branch and the machines, which are held apart. */
@@ -190,15 +187,11 @@ export type KeyboardCommand =
    */
   | { readonly type: "keyboard.viewLeft" };
 
-/** What the drawing of the conversation's rows is made with, a sub-agent's alike. */
-export type RowsModel = Pick<Model, "disclosure" | "column">;
-
-/** What the person does on the rows, and what was measured of them. */
-export type RowsMsg =
-  /** A press on a row that opens, or closes once open. */
-  | { readonly type: "toggled"; readonly row: { readonly id: string; readonly defaultOpen: boolean } }
-  /** A turn of the conversation was laid out at a width, in the pixels of the window. */
-  | { readonly type: "columnMeasured"; readonly width: number };
+/** What the person does on the rows: a press on one that opens, or closes once open. */
+export type RowsMsg = {
+  readonly type: "toggled";
+  readonly row: { readonly id: string; readonly defaultOpen: boolean };
+};
 
 /** Makes the small views of the words that move with the clock which the last draw has none for, and lets go of those it does not draw. */
 export type ClocksCommand = { readonly type: "clocks.settle" };
@@ -250,7 +243,7 @@ export type Msg =
   | { readonly type: "look"; readonly scroll: ScrollLook; readonly pane: PaneLook; readonly clocksDue: boolean }
   /** Small views were made for words that move with the clock, which a draw is to mount in place of the words. */
   | { readonly type: "clocksMade" }
-  /** What the drawing of the rows is sent: a press on a row that opens, or a width measured. */
+  /** What the person does on the rows of the conversation, a sub-agent's alike. */
   | { readonly type: "rows"; readonly msg: RowsMsg }
   /** What the pane's part of the program is sent: a "focus" command of the host and what its commands answered. */
   | { readonly type: "pane"; readonly msg: OwnPaneMsg }
@@ -307,7 +300,6 @@ export const initialModel: Model = {
   keyboard: { asks: 1, due: 1, picked: false, endsAtAnotherPane: false },
   keyboardLanding: undefined,
   disclosure: new Disclosure(),
-  column: MEDIUM_COLUMN,
   terminal: undefined,
   app: { options: {}, theme: {}, zoom: 1, mono: "", row: undefined, agent: undefined, status: undefined },
   branch: null,
