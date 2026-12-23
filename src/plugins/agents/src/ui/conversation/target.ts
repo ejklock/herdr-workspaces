@@ -39,6 +39,15 @@ export const cardTerminalOf = (
 ): string | undefined => held ?? shownTerminal(model)?.terminal;
 
 /**
+ * What the chat calls the agent it writes to: the program in the terminal shown.
+ *
+ * @param {Pick<Model, "terminal" | "app" | "local">} model - What says the terminal shown, with its row.
+ * @returns {string} The program's name; "the agent" while no terminal is shown or its row names no program.
+ */
+export const agentNameOf = (model: Pick<Model, "terminal" | "app" | "local">): string =>
+  (shownTerminal(model) && model.app.row?.program?.name) ?? "the agent";
+
+/**
  * What the completion menu follows: the terminal whose draft the field holds, while the chat draws its conversation, with
  * the field's text and caret. In shell mode a slash starts a path and not a command, so the menu is given no text and
  * stays closed. A message the arrows brought back opens no menu while it is shown unchanged: the composer's part decides

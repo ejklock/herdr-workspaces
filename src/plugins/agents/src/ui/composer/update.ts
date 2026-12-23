@@ -3,7 +3,7 @@
 // text, keeps whether a send was pressed and whether the field has the keyboard, and holds the completion menu, which
 // `menu-update.ts` moves, where the arrows stand among the sent messages, which `history-update.ts` moves, and the entry of
 // the list of sub-agents the keys highlighted and the time of the last Esc, which `list-update.ts` moves.
-import { sessionKey, type Shown } from "#chat-view/pending.ts";
+import { shownOf } from "#chat-view/pending.ts";
 import type { SessionState } from "#chat-view/session.ts";
 import { editedField, isHistoryMsg, updateHistory } from "#ui/composer/history-update.ts";
 import { isListMsg, updateList, withoutHighlight } from "#ui/composer/list-update.ts";
@@ -22,13 +22,6 @@ type Action = Extract<ComposerMsg, { terminal: string | undefined }>;
 
 /** The messages that send the draft, which switch the card's Send off until the store reports a change. */
 const SENDS: ReadonlySet<ComposerMsg["type"]> = new Set(["press", "sendAnyway", "submit", "submitOther"]);
-
-/** What the chat shows, for the store to keep a message it sends as pending until the transcript holds it. */
-const shownOf = (conversation: Conversation): Shown => ({
-  session: sessionKey(conversation.source),
-  turns: conversation.turns,
-  ...(conversation.askedAt === undefined ? {} : { askedAt: conversation.askedAt }),
-});
 
 /** The command of an action that sends the draft: the terminal, status, text and button at the press, and the session's shell prefix and shown turns. */
 const sending = (msg: Sending & { terminal: string }, conversation: Conversation): ComposerCommand => ({

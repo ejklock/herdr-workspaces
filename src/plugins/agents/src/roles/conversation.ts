@@ -50,6 +50,7 @@ import { terminalReads } from "#adapters/terminals.ts";
 import { ChatScreen } from "#chat-view/main.ts";
 import { makeComposerField } from "#ui/composer/view/handles.ts";
 import { conversationProgram, pinnedBy, terminalNamedBy } from "#ui/conversation/program.ts";
+import { drawReadings } from "#ui/conversation/readings.ts";
 import { fileSize } from "#ui/composer/attachments.ts";
 import {
   FIELD_MAX_ROWS,
@@ -231,10 +232,9 @@ export default class ChatView extends View {
     const screen = new ChatScreen(cx, given, {
       session: link.session,
       composer: store.composer,
-      reads: { rows: reads.rows, statusLists: reads.statusLists, local: () => localHere, layoutOptions },
+      reads: { statusLists: reads.statusLists, layoutOptions },
       fieldNow,
       clock,
-      macOS,
       focusWatch,
     });
     bindKeysOnce(cx, macOS);
@@ -248,11 +248,16 @@ export default class ChatView extends View {
     const clocks = new ClockSlots<ClockEntity>();
     const program = conversationProgram(
       {
-        seen: () => screen.seen(),
+        ...drawReadings({
+          field,
+          composer: store.composer,
+          rows: reads.rows,
+          local: () => localHere,
+          recheckDue: () => link.session.recheckDue(),
+        }),
         app: reads.appSeen,
         local: listedHere,
         macOS,
-        fieldSeen: () => screen.fieldSeen(),
         fieldNow,
         agentNow: () => {
           const held = field.holds();
@@ -271,7 +276,6 @@ export default class ChatView extends View {
         ),
         clocksDue: () => clocks.due(),
         focusCommands: focusSource(nextCommand, clock.now),
-        pending: (state) => screen.pendingOf(state),
         images: images.source,
         session: sessionSource(link, () => screen.sessionArrived()),
         composer: composerSource(store, screen.composerSeat(), field),

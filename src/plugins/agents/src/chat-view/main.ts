@@ -12,17 +12,16 @@ import {
   initialComposer,
   type ComposerModel,
   type ComposerMsg,
-  type FieldSeen,
   type HistoryReading,
   type MenuSeen,
 } from "#ui/composer/model.ts";
-import type { FieldNow, KeyboardMsg, RowsMsg, Seen } from "#ui/conversation/model.ts";
+import type { FieldNow, KeyboardMsg, RowsMsg } from "#ui/conversation/model.ts";
 import { menuSeenOf, shownTerminal } from "#ui/conversation/target.ts";
 import { pinnedBy, terminalNamedBy } from "#ui/conversation/program.ts";
 import { drawCard, LIST_ACTIONS, LIST_PANE_CONTEXT } from "#ui/composer/view/card.ts";
 import { historyOf, type HistoryKey } from "#ui/composer/input-history.ts";
 import type { MenuKey } from "#ui/composer/menu.ts";
-import { fieldPlaceholder, type Button, type Composer, type QueuedRow, type SendMode } from "#ui/composer/store.ts";
+import { enterModifier, type Button, type Composer, type QueuedRow, type SendMode } from "#ui/composer/store.ts";
 import { drawPending, drawQueued, drawTurn, type DrawEnv } from "#ui/conversation/view/draw.ts";
 import type { ImageEnv } from "#ui/images/view/draw-images.ts";
 import { SPACE } from "#ui/conversation/view/primitives.ts";
@@ -47,11 +46,10 @@ import {
 import { imageKey } from "./images.ts";
 import type { FramedPictures, ImagesModel, ImagesMsg } from "#ui/images/model.ts";
 import { picturesShown } from "#ui/images/walk.ts";
-import { sessionKey, type PendingMessage, type Shown } from "./pending.ts";
+import { shownOf, type PendingMessage, type Shown } from "./pending.ts";
 import { ConversationRows, type ChatRows, type Disclosure } from "./rows.ts";
 import { AreaWatch, FocusWatch, KeyboardWatch } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
-import { shownTerminalOf } from "./shown.ts";
 import { MAIN_ENTRY, type ListKey } from "./subagent-keys.ts";
 import { cardElapsed, conversationEndSpacer } from "#ui/pill/running-pill.ts";
 import { ClockSlots } from "#ui/clocks/slots.ts";
@@ -69,15 +67,8 @@ import { updateSubAgent } from "#ui/sub-agent/update.ts";
 import { keyboardHolder, type KeyboardHolder } from "#ui/conversation/keyboard.ts";
 import type { KeyboardHandles, Lent, LentParts } from "#ui/conversation/view.ts";
 import { pinnedStep, SUB_AGENT_MISSING } from "#ui/sub-agent/pinned.ts";
-import { listedSubAgents, promptOf, viewingPlaceholder } from "./subagent-lines.ts";
-import {
-  chatStateOf,
-  statusOfTerminal,
-  type ChatState,
-  type Status,
-  type StatusLists,
-  type TerminalRow,
-} from "./state.ts";
+import { listedSubAgents, promptOf } from "./subagent-lines.ts";
+import { chatStateOf, statusOfTerminal, type ChatState, type Status, type StatusLists } from "./state.ts";
 
 const SIDE_PADDING = 16;
 const DOT = 7;
@@ -119,18 +110,10 @@ type LentRows = Lent<Disclosure, RowsMsg>;
 /** What the drawing of a conversation is given besides its state: the theme, what it asks about the pictures, and its rows' part. */
 type Looks = { readonly palette: Palette; readonly pictures: ImageEnv; readonly rows: LentRows };
 
-/** How the key held with Enter is written in the field's placeholder and the hint: `⌘` on macOS, `Ctrl+` elsewhere. */
-const CTRL = "Ctrl+";
-const COMMAND = "⌘";
-
 /** What the screen reads of the app at the moment it needs it, rather than as the last draw was lent it. */
 export type ScreenReads = {
-  /** Every terminal the app lists. */
-  readonly rows: () => TerminalRow[];
   /** The lists a terminal's status is read from. */
   readonly statusLists: () => StatusLists;
-  /** The machines last listed as running on this computer; undefined until a listing answered. */
-  readonly local: () => ReadonlySet<string> | undefined;
   /** The layout's options in Settings > Look. */
   readonly layoutOptions: () => Record<string, boolean | string>;
 };
@@ -144,8 +127,6 @@ export type ScreenParts = {
   /** Reads what the input card's field is now, with the time. */
   readonly fieldNow: () => FieldNow;
   readonly clock: Clock;
-  /** Whether the window runs on macOS. */
-  readonly macOS: boolean;
   /** Where a click and the first layout are noted for the next look at the focus. */
   readonly focusWatch: FocusWatch;
 };
@@ -183,9 +164,7 @@ export class ChatScreen {
   /** The keyboard's handles as the last draw was lent them; undefined before the first. */
   private keyboard: KeyboardHandles | undefined;
   /** How the key held with Enter is written: `⌘` on macOS, `Ctrl+` elsewhere, as the window's platform says. */
-  private modifier = CTRL;
-  /** The name of the program in the terminal the chat shows, as the last frame saw it. */
-  private cardAgent = "the agent";
+  private modifier = enterModifier(false);
   /** The composer every chat pane shares, which keeps what a terminal's card holds after this pane closes. */
   private composer: Composer | undefined;
   /** Sends a message of the input card to the root program, which runs it as a command of the composer; lent at each draw. */
@@ -261,8 +240,6 @@ export class ChatScreen {
     const { clock } = parts;
     this.session = parts.session;
     this.clock = clock;
-    // The platform's Enter modifier from the mount, so a reader before the first draw gets the right one; each draw sets it again.
-    this.modifier = parts.macOS ? COMMAND : CTRL;
   }
 
   /**
@@ -361,42 +338,6 @@ export class ChatScreen {
    */
   submitOwnWords(text: string): void {
     this.sendRequest?.({ type: "words", text, turns: this.conversationTurns() });
-  }
-
-  /**
-   * What the chat reads of its field at each draw: the terminal shown, whether a conversation is drawn, the placeholder the
-   * card calls for and what the field is now. The root program decides from it what the field is asked to do.
-   *
-   * @returns {FieldSeen} The reading.
-   */
-  fieldSeen(): FieldSeen {
-    const handle = this.keyboard?.field;
-    const conversation = this.session?.state().kind === "conversation";
-    return {
-      shown: this.hidden ? undefined : this.seen().shown?.terminal,
-      conversation,
-      placeholder: this.wantedPlaceholder(conversation),
-      field: {
-        terminal: handle?.holds(),
-        text: handle?.value() ?? "",
-        placeholder: handle?.placeholder() ?? "",
-      },
-    };
-  }
-
-  /**
-   * What the empty field should say: what the card's state calls for, or a sub-agent's viewing line while one is viewed.
-   * Herdr gives a field its placeholder when it is made, so a new text is a new field. Undefined while the chat is not
-   * laid out, shows no conversation or acts for no terminal.
-   */
-  private wantedPlaceholder(conversation: boolean): string | undefined {
-    const { composer } = this;
-    const terminal = this.targetTerminal();
-    if (composer === undefined || this.hidden || terminal === undefined || !conversation) return undefined;
-    const viewed = this.shownAgent();
-    if (viewed !== undefined) return viewingPlaceholder(viewed.agentType);
-    const status = statusOfTerminal(terminal, this.reads.statusLists());
-    return fieldPlaceholder(composer.card(terminal, status), this.cardAgent, this.modifier);
   }
 
   /**
@@ -513,7 +454,7 @@ export class ChatScreen {
   /** What the chat shows now, for the shared composer to keep a message it sends as pending; undefined while nothing is drawn. */
   private shownNow(): Shown | undefined {
     const state = this.session?.state();
-    return this.hidden || state?.kind !== "conversation" ? undefined : this.shownOf(state);
+    return this.hidden || state?.kind !== "conversation" ? undefined : shownOf(state);
   }
 
   /** Opens the file picker and attaches what the person chooses to the terminal the card acts for. */
@@ -555,18 +496,6 @@ export class ChatScreen {
   }
 
   /**
-   * What the pending messages are judged against: the loaded turns, which session they belong to, by its value, and when
-   * this copy asked for the reading that told it that session.
-   */
-  private shownOf(state: Extract<SessionState, { kind: "conversation" }>): Shown {
-    return {
-      session: sessionKey(state.source),
-      turns: state.turns,
-      ...(state.askedAt === undefined ? {} : { askedAt: state.askedAt }),
-    };
-  }
-
-  /**
    * The messages not yet shown as the clock judges them now, in the order sent.
    *
    * @param {SessionState | undefined} state - The state the session is in.
@@ -576,7 +505,7 @@ export class ChatScreen {
   pendingOf(state: SessionState | undefined): PendingMessage[] {
     const terminal = this.targetTerminal();
     if (terminal === undefined || state?.kind !== "conversation") return [];
-    return this.composer?.pendingRows(terminal, this.shownOf(state)) ?? [];
+    return this.composer?.pendingRows(terminal, shownOf(state)) ?? [];
   }
 
   /**
@@ -586,7 +515,7 @@ export class ChatScreen {
    */
   private settlePending(view: Extract<SessionState, { kind: "conversation" }>): void {
     const terminal = this.targetTerminal();
-    if (terminal !== undefined) this.composer?.forgetAndClaimPending(terminal, this.shownOf(view));
+    if (terminal !== undefined) this.composer?.forgetAndClaimPending(terminal, shownOf(view));
   }
 
   /** Asks Herdr for a draw of the chat, whose readings then take what changed outside the program. */
@@ -647,22 +576,6 @@ export class ChatScreen {
   }
 
   /**
-   * What the chat sees of the app now, which the root program passes to the session after a draw: the terminal shown, the
-   * addresses of every terminal that exists, and the key of the session's due period.
-   *
-   * @returns {Seen} The reading.
-   */
-  seen(): Seen {
-    const live = this.reads.rows();
-    const shown = shownTerminalOf({ terminal: this.terminal, terminals: live, local: this.reads.local() });
-    return {
-      shown: this.hidden ? undefined : shown,
-      open: live.map((row) => row.address),
-      recheck: this.session?.recheckDue(),
-    };
-  }
-
-  /**
    * Draws the chat for the state the session last reported. It calls nothing of the session that starts work.
    *
    * @param {SessionState} view - The state to draw.
@@ -691,7 +604,7 @@ export class ChatScreen {
     this.mono = seen.mono;
     this.zoom = seen.zoom;
     this.branch = branch;
-    this.modifier = macOS ? COMMAND : CTRL;
+    this.modifier = enterModifier(macOS);
     this.drawnStatus = seen.status;
     const palette = new Palette(seen.theme);
     const chat = chatStateOf({
@@ -703,7 +616,6 @@ export class ChatScreen {
     const shown = shownTerminal(app);
     this.drawnComposer = composer.model;
     this.cardTerminal = shown?.terminal;
-    this.cardAgent = (shown && seen.row?.program?.name) ?? "the agent";
     clocks.begin();
     const content = this.content(view, chat, { palette, pictures: pictureEnv(images), rows });
     clocks.end();

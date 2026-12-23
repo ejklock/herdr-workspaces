@@ -64,7 +64,7 @@ export const PINNED_WATCH_MS = 100;
  */
 export type ConversationHost = {
   /** Reads the terminal shown, the terminals open and whether the session is due, from Herdr, now. */
-  readonly seen: () => Seen;
+  readonly seen: (model: Model) => Seen;
   /** Reads what the drawing shows of the app now, from Herdr, narrowed to that terminal. */
   readonly app: (terminal: string | undefined) => AppSeen;
   /** Reads the machines that run on this computer as last listed, as the pane opens; undefined until they were once. */
@@ -72,15 +72,15 @@ export type ConversationHost = {
   /** Whether the window runs on macOS, read once when the view is mounted. */
   readonly macOS: boolean;
   /** Reads what decides the field's text and placeholder, and what the field is now. */
-  readonly fieldSeen: () => FieldSeen;
+  readonly fieldSeen: (model: Model) => FieldSeen;
   /** The main scroll area, looked at on each tick of the scroll's watch. */
   readonly scroll: { readonly look: () => ScrollLook };
   /** Reads the focus, the chat panes and the shared claims, at each tick of the scroll's watch. */
   readonly pane: () => PaneLook;
   /** Whether the last draw's words that move with the clock are not the ones that have a small view, at each such tick. */
   readonly clocksDue: () => boolean;
-  /** Reads the messages sent that the conversation of this state does not show yet, as the clock judges them now. */
-  readonly pending: (session: SessionState) => readonly PendingMessage[];
+  /** Reads the messages sent that the conversation of this model does not show yet, as the clock judges them now. */
+  readonly pending: (model: Model) => readonly PendingMessage[];
   /** Reads what the field is now, with the time, at each tick of the completion menu's follow. */
   readonly fieldNow: () => FieldNow;
   /** Reads what decides the agent's status now, with the time, at each tick of its watch. */
@@ -213,20 +213,25 @@ export function conversationProgram(
       watchScroll,
       followMenu,
       ...agentSubs(model),
-      reading("seen", host.seen, (seen): Msg => ({ type: "seen", seen })),
+      reading(
+        "seen",
+        () => host.seen(model),
+        (seen): Msg => ({ type: "seen", seen }),
+      ),
       reading("app", () => host.app(model.terminal), appMsg),
       // Taken before the view, so the row of a message just sent is in the same draw.
       reading(
         "pending",
-        () => host.pending(model.session),
+        () => host.pending(model),
         (pending): Msg => ({ type: "scroll", msg: { type: "pending", pending } }),
       ),
+      // After the reading of the app, whose status, program and terminal the placeholder is made of.
       // Read with whether the keyboard holds the field's remake, so that the field is looked at again once no ask waits and
       // none is on its way to the field.
       reading(
         "fieldSeen",
         () => ({
-          seen: host.fieldSeen(),
+          seen: host.fieldSeen(model),
           keyboardDue: model.keyboard.due !== undefined || model.keyboardLanding !== undefined,
         }),
         (read): Msg => ({ type: "composer", msg: { type: "fieldSeen", ...read } }),

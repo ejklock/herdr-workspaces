@@ -66,6 +66,23 @@ export function sessionKey(source: { target: { machine: string | null }; transcr
 }
 
 /**
+ * What the messages not yet shown are judged against: the loaded turns, which session they belong to, by its value, and
+ * when the copy asked for the reading that told it that session.
+ *
+ * @param {{ source: Parameters<typeof sessionKey>[0]; turns: readonly Turn[]; askedAt?: number }} conversation - The conversation shown.
+ * @returns {Shown} What the shared composer judges them by.
+ */
+export const shownOf = ({
+  source,
+  turns,
+  askedAt,
+}: {
+  readonly source: Parameters<typeof sessionKey>[0];
+  readonly turns: readonly Turn[];
+  readonly askedAt?: number | undefined;
+}): Shown => ({ session: sessionKey(source), turns, ...(askedAt === undefined ? {} : { askedAt }) });
+
+/**
  * The newest time the transcript holds in the loaded turns.
  *
  * @param {readonly Turn[]} turns - The conversation's turns.

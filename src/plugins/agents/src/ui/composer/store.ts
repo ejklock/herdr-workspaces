@@ -151,6 +151,14 @@ export function fieldPlaceholder(card: Pick<Card, "switchable" | "mode">, agent:
   return `Message ${agent} — Enter to ${card.mode}, ${modifier}Enter to ${OTHER_MODE[card.mode]}`;
 }
 
+/**
+ * How the key held with Enter is written in the field's placeholder and the card's hint.
+ *
+ * @param {boolean} macOS - Whether the window runs on macOS.
+ * @returns {string} `⌘` on macOS, `Ctrl+` elsewhere.
+ */
+export const enterModifier = (macOS: boolean): string => (macOS ? "⌘" : "Ctrl+");
+
 const STATE_WORDS: Record<Status, string> = {
   working: "Working",
   blocked: "Waiting for you",
