@@ -237,7 +237,8 @@ function isUnheld(terminal: TerminalRef, spaces: readonly SpaceRef[], machines: 
 /**
  * The live terminals no space holds, in `terminals` order: Default covers every core, a workspace its own core only
  * (none when it names no core). A label naming no listed space counts only once its machine's layout is ready. A
- * terminal parked behind a listed chat pane is left out: its chat pane stands in for it.
+ * terminal parked behind a listed chat pane is left out, since its chat pane stands in for it, and so is one whose chat
+ * pane is on a machine that is away, until that machine's layout is ready.
  *
  * @param {Store} store - The store that names the cores.
  * @param {string | null | undefined} activeId - The active workspace's id; none or null for Default.
@@ -278,38 +279,6 @@ export function placeLabelArgs(terminal: { address: string }, space: SpaceRef): 
   if ((space.machine ?? null) !== machine) return undefined;
   const prefix = machine === null ? "" : `${machine}/`;
   return ["label", terminal.address, `herdr.space=${space.id.slice(prefix.length)}`];
-}
-
-/** A folder's path with no slash at its end; undefined for none. */
-const folderOf = (path: string | null | undefined): string | undefined => path?.replace(/\/+$/, "") || undefined;
-
-/** A space a terminal may be added to: its tabs say which panes it holds. */
-type AddableSpace = SpaceRef & { active?: boolean; tabs?: readonly { id: string }[] };
-
-/**
- * The space a terminal is added to: of the spaces on its machine, the one with most panes in the terminal's own folder,
- * the shown one before another with as many. A space's own folder says nothing here: Herdr keeps the one it was opened
- * from, which is often another project's. With no pane in that folder it is the shown space.
- *
- * @param {{ address: string; cwd?: string | null }} terminal - The terminal to add.
- * @param {AddableSpace[]} spaces - Every space Herdr lists.
- * @param {{ tab: string; cwd?: string | null }[]} panes - What panes() lists.
- * @returns {AddableSpace | undefined} The space; undefined when none works in the folder and none of its machine is shown.
- */
-export function addTarget<S extends AddableSpace>(
-  terminal: { address: string; cwd?: string | null },
-  spaces: readonly S[],
-  panes: readonly { tab: string; cwd?: string | null }[] = [],
-): S | undefined {
-  const folder = folderOf(terminal.cwd);
-  const tabs = panes.filter(({ cwd }) => folder !== undefined && folderOf(cwd) === folder).map(({ tab }) => tab);
-  const panesThere = ({ tabs: own = [] }: S): number => tabs.filter((tab) => own.some(({ id }) => id === tab)).length;
-  const reachable = spaces.filter((space) => placeLabelArgs(terminal, space) !== undefined);
-  const shown = reachable.find((space) => space.active);
-  return reachable.reduce(
-    (best, space) => (panesThere(space) > (best === undefined ? 0 : panesThere(best)) ? space : best),
-    shown,
-  );
 }
 
 /**

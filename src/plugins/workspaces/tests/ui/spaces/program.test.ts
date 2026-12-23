@@ -656,6 +656,17 @@ describe("the terminals no space holds", () => {
     ]);
   });
 
+  it("adds a terminal to its project's space when that space shows only a chat", () => {
+    const { host } = start({
+      spaces: [space("s1", { active: true }), space("s2", { name: "api" })],
+      panes: [pane("s2", { pane: "c1", terminal: null, mod: "chat-view", cwd: undefined })],
+      terminals: [...terminals, { address: "t9", state: "live", labels: {}, cwd: "/work/api" }],
+      chatPanes: [["c1", "t9"]],
+    });
+    const add = byId(host, "unplaced-add-t1");
+    assert.deepEqual(add?.calls.find(({ name }) => name === "tooltip")?.args, ["Add to api"]);
+  });
+
   it("closes a terminal through Herdr", () => {
     const { host, commands } = start({ spaces: [space("s1", { active: true })], terminals });
     fire(byId(host, "unplaced-close-t1"), "on_click");

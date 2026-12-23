@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  addTarget,
   arrangeRows,
   firstListedSpace,
   foldedAway,
@@ -27,7 +26,6 @@ import {
   grp,
   hostSpace,
   listed,
-  shown,
   space,
   storeOf,
   term,
@@ -495,6 +493,19 @@ test("unplaced terminals: a terminal behind a chat pane waits for its machine's 
   assert.deepEqual(listed([{ name: "dev", layout: "unavailable" }]), []);
   assert.deepEqual(listed(ready(null)), []);
   assert.deepEqual(listed(ready("dev")), ["dev/t5"]);
+
+  const here = (layout) =>
+    unplacedAddresses(
+      cores,
+      undefined,
+      [term("t5", {})],
+      [],
+      [{ layout }, { name: "dev", layout: "ready" }],
+      [["p9", "t5"]],
+      [],
+    );
+  assert.deepEqual(here("loading"), []);
+  assert.deepEqual(here("ready"), ["t5"]);
 });
 
 test("unplaced terminals: a terminal whose chat pane is gone is listed again", () => {
@@ -554,72 +565,6 @@ test("place label: the hc arguments label the terminal with the space's own-mach
 test("place label: a space on another machine gives no arguments", () => {
   assert.equal(placeLabelArgs({ address: "t4m" }, hostSpace("base-digital/sp1", "base-digital")), undefined);
   assert.equal(placeLabelArgs({ address: "base-digital/t7" }, hostSpace("sp1")), undefined);
-});
-
-test("add target: a local terminal and a local shown space give that space", () => {
-  assert.equal(addTarget(term("t4m", {}), [hostSpace("a"), shown("b")]).id, "b");
-});
-
-test("add target: a terminal and a shown space on the same other machine give that space", () => {
-  assert.equal(addTarget(term("m1/t7", {}), [shown("m1/sp1", "m1")]).id, "m1/sp1");
-});
-
-test("add target: a local terminal with the shown space on another machine gives none", () => {
-  assert.equal(addTarget(term("t4m", {}), [shown("m1/sp1", "m1")]), undefined);
-});
-
-test("add target: a remote terminal with a local shown space gives none", () => {
-  assert.equal(addTarget(term("m1/t7", {}), [shown("sp1")]), undefined);
-});
-
-test("add target: no shown space gives none", () => {
-  assert.equal(addTarget(term("t4m", {}), [hostSpace("a")]), undefined);
-  assert.equal(addTarget(term("t4m", {}), []), undefined);
-});
-
-test("add target: of several spaces only the shown one counts", () => {
-  assert.equal(addTarget(term("t4m", {}), [hostSpace("a"), hostSpace("b"), shown("c"), hostSpace("d")]).id, "c");
-});
-
-const inFolder = (address, cwd) => ({ ...term(address, {}), cwd });
-/** A space with one tab per folder, and the panes of those tabs. */
-const holding = (space, ...folders) => ({
-  space: { ...space, tabs: folders.map((_, at) => ({ id: `${space.id}-tab${at}` })) },
-  panes: folders.map((cwd, at) => ({ pane: `${space.id}-pane${at}`, tab: `${space.id}-tab${at}`, cwd })),
-});
-const targetAmong = (terminal, ...held) =>
-  addTarget(
-    terminal,
-    held.map(({ space }) => space),
-    held.flatMap(({ panes }) => panes),
-  )?.id;
-
-test("add target: the space that works in the terminal's folder comes before the shown one", () => {
-  const terminal = inFolder("t4m", "/work/notes");
-  assert.equal(targetAmong(terminal, holding(shown("a"), "/work/site"), holding(hostSpace("b"), "/work/notes/")), "b");
-  assert.equal(targetAmong(terminal, holding(shown("a"), "/work/site"), holding(hostSpace("b"), "/work/notes2")), "a");
-});
-
-test("add target: of several spaces in the folder, the one with most panes there, then the shown one, then the first", () => {
-  const terminal = inFolder("t4m", "/work/notes");
-  const one = "/work/notes";
-  assert.equal(targetAmong(terminal, holding(shown("a"), one), holding(hostSpace("b"), one, one)), "b");
-  assert.equal(targetAmong(terminal, holding(hostSpace("a"), one), holding(shown("b"), one)), "b");
-  assert.equal(targetAmong(terminal, holding(hostSpace("a"), one), holding(hostSpace("b"), one)), "a");
-});
-
-test("add target: a space in the same folder on another machine does not count, and one of its own counts with no space shown there", () => {
-  const folder = "/work/notes";
-  assert.equal(targetAmong(inFolder("t4m", folder), holding(hostSpace("m1/sp1", "m1"), folder)), undefined);
-  assert.equal(
-    targetAmong(inFolder("m1/t7", folder), holding(shown("a"), folder), holding(hostSpace("m1/sp1", "m1"), folder)),
-    "m1/sp1",
-  );
-});
-
-test("add target: panes and terminals with no folder give the shown space", () => {
-  assert.equal(targetAmong(inFolder("t4m", null), holding(hostSpace("a"), null), holding(shown("b"))), "b");
-  assert.equal(targetAmong(inFolder("t4m", ""), holding(hostSpace("a"), ""), holding(shown("b"))), "b");
 });
 
 test("remove from space: the hc arguments clear the space label", () => {

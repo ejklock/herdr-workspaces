@@ -165,6 +165,18 @@ describe("a look at the pane list", () => {
       looked({ seen: remote([row("dev/p1", "dev/t1")]), machines: machines("ready") }),
       [forget("dev/c1")],
     ],
+    [
+      "forgets nothing of this computer while its layout is loading and another machine lists its panes",
+      initialModel,
+      looked({
+        seen: seenWith({ panes: [row("dev/p1", "dev/t1")], chats: new Map([["c1", "t3"]]) }),
+        machines: [
+          { name: null, layout: "loading" },
+          { name: "dev", layout: "ready" },
+        ],
+      }),
+      [],
+    ],
     ["forgets nothing while a toggle runs", running, looked({ seen: noChat, unsaved: true }), []],
     ["shares the buttons while a toggle runs", running, looked({ buttons }), [{ type: "buttons.share", buttons }]],
   ] as const;

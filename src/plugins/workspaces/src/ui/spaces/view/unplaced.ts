@@ -2,7 +2,8 @@
 
 import { div, svg, type Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { addTarget, machineOf } from "#kernel/rows.ts";
+import { machineOf } from "#kernel/rows.ts";
+import { addTarget } from "#kernel/add-target.ts";
 import { showsCoreRow } from "#kernel/store.ts";
 import { unplacedOf } from "#ui/spaces/listing.ts";
 import type { Model, TerminalFacts, Theme } from "#ui/spaces/model.ts";
@@ -32,7 +33,7 @@ function iconButton(id: string, icon: string, tooltip: string, t: Theme, action:
 function unplacedRow(model: Model, term: TerminalFacts, send: Send): Element {
   const t = model.theme;
   const machine = machineOf(term.address);
-  const target = addTarget(term, model.spaces, model.panes);
+  const target = addTarget(term, model.spaces, model);
   const row = h_flex()
     .id(`unplaced-${term.address}`)
     .h(28)
@@ -67,13 +68,15 @@ function unplacedRow(model: Model, term: TerminalFacts, send: Send): Element {
         .child(machine ?? ""),
     ),
   );
-  return when(placed, target !== undefined, (el) =>
-    el.child(
-      iconButton(`unplaced-add-${term.address}`, "plus", `Add to ${target?.name ?? "the space"}`, t, () =>
-        send({ type: "unplacedAddRequested", address: term.address }),
-      ),
-    ),
-  ).child(
+  const added =
+    target === undefined
+      ? placed
+      : placed.child(
+          iconButton(`unplaced-add-${term.address}`, "plus", `Add to ${target.name}`, t, () =>
+            send({ type: "unplacedAddRequested", address: term.address }),
+          ),
+        );
+  return added.child(
     iconButton(`unplaced-close-${term.address}`, "x", "Close terminal", t, () =>
       send({ type: "unplacedCloseRequested", address: term.address }),
     ),
@@ -81,7 +84,7 @@ function unplacedRow(model: Model, term: TerminalFacts, send: Send): Element {
 }
 
 /**
- * The live terminals no space holds, under a header with their count; each row adds it to the shown space or closes it. Not
+ * The live terminals no space holds, under a header with their count; each row adds it to its space (see `addTarget`) or closes it. Not
  * drawn in the narrow rail.
  *
  * @param {Model} model - The model.
