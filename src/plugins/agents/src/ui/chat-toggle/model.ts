@@ -1,5 +1,5 @@
 // The chat toggle's state and what happens to it. The state is the lock, the toggles whose steps run and whether an intent
-// an earlier instance of the block left may still wait. The chat panes are not in it: they are written the moment a step
+// left by an earlier instance of the block, or by a toggle that threw, may still wait. The chat panes are not in it: they are written the moment a step
 // lands, before the next one runs, so a mods reload at any step still finds them, and each message carries them as they
 // are then.
 import type { PaneButton } from "#chat/pane-buttons.ts";
@@ -32,7 +32,7 @@ export type ToggleModel = {
   readonly lock: ToggleLock;
   /** The toggles that have not ended: the lock's holder, and any it was started over. */
   readonly runs: readonly ToggleRun[];
-  /** Whether an intent an earlier instance left may still wait to be decided or repaired. */
+  /** Whether an intent that an earlier instance or a toggle that threw left may still wait to be decided or repaired. */
   readonly repairDue: boolean;
 };
 
@@ -56,7 +56,7 @@ export type ToggleMsg =
       readonly unsaved: boolean;
     }
   | {
-      /** A look at the intents an earlier instance left. */
+      /** A look at the intents left. */
       readonly type: "intentsLooked";
       readonly seen: SeenPanes;
       readonly pending: readonly PendingToggle[];
@@ -66,7 +66,8 @@ export type ToggleMsg =
       readonly now: number;
     }
   | { readonly type: "progressed"; readonly id: number; readonly now: number }
-  | { readonly type: "ended"; readonly id: number }
+  /** A toggle's steps are over; `intentsLeft` when it threw and left its intents, which are looked at as an earlier instance's are. */
+  | { readonly type: "ended"; readonly id: number; readonly intentsLeft: boolean }
   | { readonly type: "commandFailed"; readonly why: string };
 
 /** What the toggle asks for beside its runs, which are subscriptions. */

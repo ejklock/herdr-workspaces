@@ -30,7 +30,7 @@ Object.defineProperty(globalThis, "localStorage", {
 type HostTask = { cancel: () => void; is_done: () => boolean };
 
 /** A block or a task, which goes no further once it stopped. */
-type Stoppable = { stopped: boolean };
+type Stoppable = { stopped: boolean; gone?: boolean };
 
 /** What the block's context gives the toggle. */
 type Context = {
@@ -88,6 +88,12 @@ export const TABS = {
 
 const drained = (): Promise<unknown> => new Promise((resolve) => setImmediate(resolve));
 
+/**
+ * What a mods reload does to the block it replaces, since Herdr does not document which it is: the block stops where it
+ * waits, is closed and has to stop what it runs itself, or runs on until its context throws at the next use.
+ */
+export type ReloadKind = "stops" | "closes" | "throws";
+
 export type Setup = {
   rows: readonly HostPane[];
   focus?: string;
@@ -96,8 +102,8 @@ export type Setup = {
   parked?: readonly string[];
   /** What `localStorage` holds before the first block starts. */
   stored?: Readonly<Record<string, string>>;
-  /** Whether a mods reload closes the block it stops; it only stops it when not said. */
-  closes?: boolean;
+  /** What a mods reload does to the block it replaces; it stops it when not said. */
+  reloadKind?: ReloadKind;
 };
 
 export class VirtualHost implements Herdr {
@@ -110,7 +116,7 @@ export class VirtualHost implements Herdr {
   private queue: { at: number; order: number; run: () => void }[] = [];
   private order = 0;
   private opened = 0;
-  private block = { stopped: true };
+  private block: Stoppable = { stopped: true };
   private view: Block | undefined;
   /** The sleeps that end only once they are let go; undefined while a sleep ends at its time. */
   private held: (() => void)[] | undefined;
@@ -145,16 +151,15 @@ export class VirtualHost implements Herdr {
   draws = Number.POSITIVE_INFINITY;
   /** Why an ask for a draw throws now; undefined while it is taken. */
   drawFails: string | undefined;
-  /** Whether a mods reload also closes the block it stops; the block has to end well either way. */
-  readonly closes: boolean;
+  private readonly reloadKind: ReloadKind;
   /** Each command run, with the intents the storage held as it ran. */
   readonly intentsAt: { command: string; intents: string }[] = [];
 
-  constructor({ rows, focus = "p1", latencies = LATENCIES, parked = [], stored = {}, closes = false }: Setup) {
+  constructor({ rows, focus = "p1", latencies = LATENCIES, parked = [], stored = {}, reloadKind = "stops" }: Setup) {
     this.rows = [...rows, OTHER];
     this.focus = focus;
     this.latencies = latencies;
-    this.closes = closes;
+    this.reloadKind = reloadKind;
     this.known = [...this.rows.flatMap((row) => row.terminal ?? []), ...parked];
     this.stored = new Map(Object.entries(stored));
     wired.host = this;
@@ -184,7 +189,7 @@ export class VirtualHost implements Herdr {
 
   /** Starts a block of the toggle; one that ran before must have been stopped. */
   start(): void {
-    const block = { stopped: false };
+    const block: Stoppable = { stopped: false };
     this.block = block;
     const view = new ChatToggle();
     this.view = view;
@@ -193,7 +198,7 @@ export class VirtualHost implements Herdr {
       if (this.draws <= 0) return;
       this.draws -= 1;
       this.at(FRAME_MS, () => {
-        if (!block.stopped) view.render(cx);
+        if (!block.stopped && block.gone !== true) view.render(cx);
       });
     });
     view.init({}, cx);
@@ -205,7 +210,7 @@ export class VirtualHost implements Herdr {
   private timed(ms: number, tick: () => void, { block, repeats }: { block: Stoppable; repeats: boolean }): HostTask {
     const timer = { over: false };
     const due = (): void => {
-      if (block.stopped || timer.over) return;
+      if (block.stopped || block.gone === true || timer.over) return;
       timer.over = !repeats;
       this.guarded(tick);
       if (repeats) this.at(ms, due);
@@ -243,13 +248,31 @@ export class VirtualHost implements Herdr {
       if (this.held === undefined) this.at(ms, wake);
       else this.held.push(wake);
     };
+    const live = (): void => {
+      if (block.gone === true) throw new Error("the build is gone");
+    };
     return {
-      sleep: (ms) => new Promise((resolve) => sleep(ms, resolve)),
-      spawn: (body) => this.started(body, block, notify),
-      notify,
+      sleep: (ms) => {
+        live();
+        return new Promise((resolve) => sleep(ms, resolve));
+      },
+      spawn: (body) => {
+        live();
+        return this.started(body, block, notify);
+      },
+      notify: () => {
+        live();
+        notify();
+      },
       timer: {
-        every: (ms, tick) => this.timed(ms, tickWith(tick), { block, repeats: true }),
-        after: (ms, tick) => this.timed(ms, tickWith(tick), { block, repeats: false }),
+        every: (ms, tick) => {
+          live();
+          return this.timed(ms, tickWith(tick), { block, repeats: true });
+        },
+        after: (ms, tick) => {
+          live();
+          return this.timed(ms, tickWith(tick), { block, repeats: false });
+        },
       },
     };
   }
@@ -271,12 +294,10 @@ export class VirtualHost implements Herdr {
     this.focus = pane;
   }
 
-  /**
-   * A mods reload: the running block stops where it waits, or is closed and has to stop what it runs itself, and the next
-   * one starts.
-   */
+  /** A mods reload: the running block ends as the setup says, and the next one starts. */
   async reload(): Promise<void> {
-    if (this.closes) this.view?.close();
+    if (this.reloadKind === "closes") this.view?.close();
+    else if (this.reloadKind === "throws") this.block.gone = true;
     else this.block.stopped = true;
     await this.pass(BOOT_MS);
     this.start();

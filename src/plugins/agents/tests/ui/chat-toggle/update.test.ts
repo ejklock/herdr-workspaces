@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import type { PaneButton } from "../../../src/chat/pane-buttons.ts";
 import { decide, decideBack, type PaneRow } from "../../../src/chat/pane-swap.ts";
 import type { PendingToggle } from "../../../src/chat/toggle-intent.ts";
-import { STUCK_TOGGLE_MS } from "../../../src/chat/toggle-lock.ts";
+import { isHeld, STUCK_TOGGLE_MS } from "../../../src/chat/toggle-lock.ts";
 import { initialModel, type SeenPanes, type ToggleModel, type ToggleMsg } from "../../../src/ui/chat-toggle/model.ts";
 import { update } from "../../../src/ui/chat-toggle/update.ts";
 
@@ -65,7 +65,7 @@ describe("a press while a toggle runs", () => {
       STUCK_TOGGLE_MS + 19_999,
       [1],
     ],
-    ["starts once it ended", [{ type: "ended", id: 1 }], 1, [2]],
+    ["starts once it ended", [{ type: "ended", id: 1, intentsLeft: false }], 1, [2]],
   ] as const satisfies readonly (readonly [string, readonly ToggleMsg[], number, readonly number[]])[];
   for (const [name, between, late, ids] of cases)
     it(name, () => {
@@ -83,7 +83,11 @@ describe("a press while a toggle runs", () => {
   it("says how long the toggle it starts over was idle, and keeps its claim when that one ends", () => {
     const over = after(running, heard("pane:p2", T0 + STUCK_TOGGLE_MS));
     assert.equal(over.runs[1]?.overriddenAfter, STUCK_TOGGLE_MS);
-    const late = after(over, { type: "progressed", id: 1, now: T0 + 50_000 }, { type: "ended", id: 1 });
+    const late = after(
+      over,
+      { type: "progressed", id: 1, now: T0 + 50_000 },
+      { type: "ended", id: 1, intentsLeft: false },
+    );
     assert.deepEqual(late.lock.holder, { id: 2, progressAt: T0 + STUCK_TOGGLE_MS });
     assert.deepEqual(
       late.runs.map(({ id }) => id),
@@ -169,8 +173,16 @@ describe("a look at the intents an earlier instance left", () => {
     const first = after(initialModel, both);
     assert.deepEqual([first.runs.map(({ repairs }) => repairs), first.repairDue], [["t4"], true]);
     assert.equal(after(first, both), first);
-    const second = after(first, { type: "ended", id: 1 }, looked([intent("t5", { anchor: "p2" })]));
+    const second = after(first, { type: "ended", id: 1, intentsLeft: false }, looked([intent("t5", { anchor: "p2" })]));
     assert.deepEqual([second.runs.map(({ repairs }) => repairs), second.repairDue], [["t5"], false]);
+  });
+
+  it("looks again once a toggle threw and left its intents, and not once one ended well", () => {
+    const settled = { ...running, repairDue: false };
+    const [still] = update(settled, { type: "ended", id: 1, intentsLeft: false });
+    const [again] = update(settled, { type: "ended", id: 1, intentsLeft: true });
+    assert.deepEqual([still.repairDue, again.repairDue], [false, true]);
+    assert.deepEqual([again.runs, isHeld(again.lock)], [[], false]);
   });
 
   it("keeps looking while one waits for its machine", () => {

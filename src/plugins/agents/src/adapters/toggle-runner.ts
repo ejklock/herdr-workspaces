@@ -225,25 +225,30 @@ class StepRunner {
 
 /**
  * Runs one toggle and writes its start, steps, end and the error it threw to the log. Its intents are dropped once it
- * ended, however it did.
+ * ended, except those of a press's toggle that threw: the throw may be the block's own end at a mods reload, and what the
+ * toggle left parked is given its pane from them. A repair that threw drops its own, so that it is not tried at every look.
  *
  * @param {RunnerHost} host - What its steps are run through.
  * @param {ToggleRun} run - The toggle.
  * @param {RunnerTask} task - What the run has of its own.
- * @returns {Promise<void>} Settles once it ended; never rejects.
+ * @returns {Promise<{ intentsLeft: boolean }>} Once it ended, whether it left its intents to be looked at; never rejects.
  */
-export async function runToggle(host: RunnerHost, run: ToggleRun, task: RunnerTask): Promise<void> {
+export async function runToggle(host: RunnerHost, run: ToggleRun, task: RunnerTask): Promise<{ intentsLeft: boolean }> {
+  let threw = false;
   if (run.repairs !== undefined) host.say(undefined, repairLine(run.repairs, repairSteps(run)));
   if (run.overriddenAfter !== undefined) host.say(run.id, overrideLine(run.overriddenAfter));
   host.say(run.id, startLine(run.steps));
   try {
     await new StepRunner(host, task).perform(run.steps);
   } catch (error) {
+    threw = true;
     host.say(run.id, errorLine(error));
     host.failed(error);
   }
   host.say(run.id, endLine(Date.now() - run.startedAt));
-  host.memory.dropIntents(terminalsOf(run.steps));
+  const intentsLeft = threw && run.repairs === undefined;
+  if (!intentsLeft) host.memory.dropIntents(terminalsOf(run.steps));
+  return { intentsLeft };
 }
 
 /** The steps of a repair, which holds no swap still to be decided. */

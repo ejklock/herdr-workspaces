@@ -86,6 +86,13 @@ function intentsLooked(model: ToggleModel, msg: Of<"intentsLooked">): Next {
   return [repaired, [{ type: "intents.settle", done }]];
 }
 
+/** The state once a toggle's steps are over: another may start, and the intents it left, if any, are looked at. */
+const ended = (model: ToggleModel, { id: over, intentsLeft }: Of<"ended">): ToggleModel => ({
+  lock: released(model.lock, over),
+  runs: model.runs.filter(({ id }) => id !== over),
+  repairDue: model.repairDue || intentsLeft,
+});
+
 /**
  * The state after one message.
  *
@@ -105,7 +112,7 @@ export function update(model: ToggleModel, msg: ToggleMsg): Next {
     case "progressed":
       return [withLock(model, progressed(model.lock, msg.id, msg.now)), []];
     case "ended":
-      return [{ ...model, lock: released(model.lock, msg.id), runs: model.runs.filter(({ id }) => id !== msg.id) }, []];
+      return [ended(model, msg), []];
     case "commandFailed":
       return [model, [{ type: "failure.log", why: msg.why }]];
   }

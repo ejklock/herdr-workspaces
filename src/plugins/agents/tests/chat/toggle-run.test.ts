@@ -352,21 +352,21 @@ describe("what the block tells", () => {
     assert.deepEqual(ran(run), ["terminal.park", "pane.split", "pane.focus"]);
   });
 
-  it("tells of a toggle that throws midway, which ends it, and the next press works", async () => {
+  it("tells of a toggle that throws midway, which ends it, gives its terminal a pane again, and the next press works", async () => {
     const run = await started({ rows: TABS.second });
     run.press();
     await run.pass(10);
     run.panesFail = "the app is busy";
     await run.pass(45);
     run.panesFail = undefined;
-    await run.pass(500);
+    await run.pass(2000);
     assert.deepEqual(run.notes, ["the app is busy. The next press still works."]);
-    assert.deepEqual(run.logLines(), [
+    assert.deepEqual(run.logLines().slice(0, 3), [
       "#1 started: terminal m/t1; steps terminal.park, pane.split",
       "#1 error: the app is busy",
       "#1 ended after 50 ms",
     ]);
-    assert.equal(run.intents(), "[]");
+    assert.deepEqual([run.stranded("m/t1"), run.keeps("m/t1"), run.intents()], [false, 1, "[]"]);
     run.press("pane:p2");
     await run.pass(0);
     assert.ok(run.commands.at(-1)?.includes('"m/t2"'));

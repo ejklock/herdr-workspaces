@@ -55,18 +55,19 @@ const none = { stranded: [], keptTwice: [], intentLeft: [] };
 const SLOW = [94, 222, 400];
 const slowed = (changed: Latencies): Latencies => ({ ...LATENCIES, ...changed });
 
-/** What a mods reload does to the block it cuts: which of the two Herdr does is not documented. */
+/** The ways a mods reload may end the block it cuts. */
 const RELOADS = [
-  { how: "stops the block", closes: false },
-  { how: "closes the block", closes: true },
-];
+  { how: "stops the block", reloadKind: "stops" },
+  { how: "closes the block", reloadKind: "closes" },
+  { how: "makes the block's context throw", reloadKind: "throws" },
+] as const;
 
-for (const { how, closes } of RELOADS) {
+for (const { how, reloadKind } of RELOADS) {
   describe(`a reload that ${how} and cuts a toggle turning a terminal into its chat`, () => {
     for (const park of SLOW)
       for (const [tab, rows] of Object.entries(TABS))
         it(`strands nothing, with a park of ${park} ms and the terminal ${tab} in its tab`, async () => {
-          assert.deepEqual(await cutAt({ rows, latencies: slowed({ "terminal.park": park }), closes }), none);
+          assert.deepEqual(await cutAt({ rows, latencies: slowed({ "terminal.park": park }), reloadKind }), none);
         });
   });
 
@@ -77,7 +78,7 @@ for (const { how, closes } of RELOADS) {
         for (const keep of [101, 222, 400])
           it(`keeps the terminal once, with a close of ${close} ms, a keep of ${keep} ms and the chat ${tab}`, async () => {
             const latencies = slowed({ "pane.close": close, "terminal.keep": keep });
-            assert.deepEqual(await cutAt({ rows, latencies, closes, first: ["toggle"] }), none);
+            assert.deepEqual(await cutAt({ rows, latencies, reloadKind, first: ["toggle"] }), none);
           });
   });
 }

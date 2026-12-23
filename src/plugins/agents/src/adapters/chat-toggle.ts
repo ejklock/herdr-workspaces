@@ -158,12 +158,12 @@ export function toggleAdapters(host: ToggleHost): ToggleAdapters {
       },
       run: (run, send, { spawn }) =>
         void spawn(async (cx) => {
-          await runToggle(runner, run, {
+          const { intentsLeft } = await runToggle(runner, run, {
             id: run.id,
             sleep: (ms) => cx.sleep(ms),
             progressed: () => send({ type: "progressed", id: run.id, now: Date.now() }),
           });
-          send({ type: "ended", id: run.id });
+          send({ type: "ended", id: run.id, intentsLeft });
         }),
     },
     adapters: {
