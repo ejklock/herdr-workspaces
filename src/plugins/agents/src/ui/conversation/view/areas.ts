@@ -25,6 +25,8 @@ export class ScrollAreas {
   private readonly watch = new AreaWatch();
   /** Which of the scrolls asked of a sub-agent's view a draw of it has made. */
   private readonly subAgentWatch = new AreaWatch();
+  /** Whether the main area is still to be drawn whole since a sub-agent's view stood in its place. */
+  private returning = false;
 
   /**
    * What the tick of the scroll's watch reads of the chat.
@@ -50,7 +52,9 @@ export class ScrollAreas {
   /**
    * Takes the main area where the scroll's part last asked, once. It is the only scroll of the main area, and it runs as
    * the area is built, so the layout of the same draw moves it and the index is one of the rows that draw built. A scroll
-   * to the newest row asked before the person scrolled up is not made.
+   * to the newest row asked before the person scrolled up is not made. A conversation that comes back from a sub-agent's
+   * lacking blocks is laid out shorter for that draw, which takes the area up: where it stood before is forgotten, so the
+   * next look does not take that for the person scrolling up.
    *
    * @param {ScrollModel} model - The scroll's part of the model being drawn.
    * @param {number} end - The index of the marker under the rows this draw built, which is how many they are.
@@ -58,7 +62,9 @@ export class ScrollAreas {
    *   comes right after it with the rows at their heights.
    */
   placeMain({ scrollTo, pinned }: ScrollModel, end: number, whole: boolean): void {
+    if (!whole && this.returning) this.watch.forget();
     if (!whole) return;
+    this.returning = false;
     const target = this.watch.due(scrollTo);
     if (target === undefined || (target === "newest" && !pinned)) return;
     this.main.scroll_to_item(target === "newest" ? end : target);
@@ -73,6 +79,7 @@ export class ScrollAreas {
    * @param {boolean} whole - Whether the draw holds every block, as for the main area.
    */
   placeSubAgent({ scrollTo }: SubAgentModel, end: number, whole: boolean): void {
+    this.returning = true;
     if (whole && this.subAgentWatch.due(scrollTo) !== undefined) this.subAgent.scroll_to_item(end);
   }
 

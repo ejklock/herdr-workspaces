@@ -73,6 +73,14 @@ describe("a command in its black block", () => {
     );
   });
 
+  it("keeps a run per word on a line of wide characters, whose length says less than it takes", () => {
+    const [line = []] = linesOf("echo 日本語 日本語", 900);
+    assert.deepEqual(
+      line.map(({ text }) => text.trim()),
+      ["$", "echo", "日本語", "日本語"],
+    );
+  });
+
   it("draws every character of the command", () => {
     const command = "cat <<'EOF' > out.txt\n  a  \"b\"\n\nEOF\nls   -la  # end";
     const drawn = linesOf(command, 900).map((line) => line.map(({ text }) => text).join(""));
