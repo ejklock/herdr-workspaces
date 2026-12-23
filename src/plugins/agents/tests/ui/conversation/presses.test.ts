@@ -101,7 +101,7 @@ function made() {
     clock: { now: () => now.at },
   });
   const draw = (over: Partial<Model> = {}): void =>
-    frame.begin({ ...initialModel, terminal: "t1", ...over }, (msg: Msg) => void happened.push(msg));
+    frame.begin({ ...initialModel, terminal: "t1", ...over }, (msg: Msg) => void happened.push(msg), false);
   draw();
   return { frame, now, happened, presses, draw };
 }

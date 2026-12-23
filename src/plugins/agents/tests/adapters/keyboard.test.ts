@@ -23,7 +23,7 @@ function mounted() {
       if (focus.broken !== undefined) throw new Error(focus.broken);
       focus.given += 1;
     },
-    viewHasKeyboard: () => {
+    viewHadKeyboard: () => {
       if (focus.broken !== undefined) throw new Error(focus.broken);
       return focus.onView;
     },

@@ -64,7 +64,7 @@ const rootEvents = ({ frame, focusWatch, presses }: ChatHandles): RootEvents => 
  * @returns {Element} The chat's root element.
  */
 export function conversationView(model: Model, handles: ChatHandles, dispatch: (msg: Msg) => void): Element {
-  handles.frame.begin(model, dispatch);
+  handles.frame.begin(model, dispatch, handles.keyboard.pane.is_focused());
   const { terminal, app, agentPrograms } = model;
   const palette = new Palette(app.theme);
   const chat = chatStateOf({

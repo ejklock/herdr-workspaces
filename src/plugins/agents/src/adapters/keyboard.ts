@@ -15,10 +15,10 @@ export type KeyboardDeps = {
   /** Gives the keyboard to what holds it in the frame drawn last. */
   readonly focusHolder: () => void;
   /**
-   * Whether the keyboard is on the sub-agent's view in place of the pane. It is read after a draw that may have left the
-   * view out; the kit does not say what it answers then, and a "no" leaves the keyboard where it is until a click.
+   * Whether the sub-agent's view in place of the pane has the keyboard or, once a draw left it out, had it until then. A
+   * "no" leaves the keyboard where it is until a click.
    */
-  readonly viewHasKeyboard: () => boolean;
+  readonly viewHadKeyboard: () => boolean;
   /** The host's focus now, the pane and the terminal; null or undefined while the host names none. */
   readonly hostFocus: () => HostFocus | null | undefined;
   /** Which asks are still to be given, and that one was. */
@@ -63,7 +63,7 @@ function focusedElsewhere(
  * @returns {Adapters<KeyboardCommand, Msg>} The adapter of each command.
  */
 export function keyboardAdapters(deps: KeyboardDeps): Adapters<KeyboardCommand, Msg> {
-  const { focusHolder, viewHasKeyboard, hostFocus, watch, report } = deps;
+  const { focusHolder, viewHadKeyboard, hostFocus, watch, report } = deps;
   let failure: string | undefined;
   const failed = (type: KeyboardCommand["type"], error: unknown): void => {
     const line = `The command "${type}" failed: ${String(error)}`;
@@ -86,7 +86,7 @@ export function keyboardAdapters(deps: KeyboardDeps): Adapters<KeyboardCommand, 
     },
     "keyboard.viewLeft": ({ type }) => {
       try {
-        return viewHasKeyboard() ? { type: "keyboard", msg: { type: "viewHeld" } } : undefined;
+        return viewHadKeyboard() ? { type: "keyboard", msg: { type: "viewHeld" } } : undefined;
       } catch (error) {
         failed(type, error);
         return undefined;

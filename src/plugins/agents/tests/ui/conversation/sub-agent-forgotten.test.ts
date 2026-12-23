@@ -313,26 +313,21 @@ for (const events of ["on time", "a draw late"] as const) {
       const chat = await viewingInPane();
       delayEvents();
 
-      // The person leaves for another pane just after the view says it holds the keyboard, and the frame that draws the
-      // field follows at once, before the chat looks at the focus again.
-      const view = keyboard.holder as unknown as { is_focused: () => boolean };
-      const { is_focused } = view;
+      // The person leaves for another pane just after the chat asks for the keyboard the view had, and the frame that
+      // draws the field follows at once, before the chat looks at the focus again. Nothing holds the keyboard from the draw
+      // that left the view out on, and the next redraw asked for is the ask's.
       const { notify } = chat.cx;
-      view.is_focused = () => {
-        const held = is_focused();
-        view.is_focused = is_focused;
+      chat.cx.notify = () => {
+        notify();
+        if (keyboard.holder !== undefined) return;
+        chat.cx.notify = notify;
         paneFocus.pane = "p2";
         takeKeyboard(elsewhere);
-        chat.cx.notify = () => {
-          chat.cx.notify = notify;
-          notify();
-          queueMicrotask(() => void drawnOnce(chat.view, chat.cx));
-        };
-        return held;
+        queueMicrotask(() => void drawnOnce(chat.view, chat.cx));
       };
       await anotherConversation(chat);
 
-      assert.equal(paneFocus.pane, "p2", "the view that was left was never read");
+      assert.equal(paneFocus.pane, "p2", "the chat never asked for the keyboard of the view it left");
       assert.equal(keyboard.holder, elsewhere, "the chat the person left took the keyboard");
     });
 

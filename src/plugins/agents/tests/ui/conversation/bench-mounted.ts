@@ -281,6 +281,19 @@ export async function drawnUntilStill(view: View, cx: Cx, most = 200): Promise<v
 }
 
 /**
+ * Takes the keyboard from a handle of the chat that the draw attached to nothing, as the kit does: read right after the
+ * draw that left the sub-agent's view out, its handle said it had no keyboard, and it had said it did just before
+ * (Herdr 0.1.21).
+ */
+function loseUndrawn(tree: ElementNode, cx: Cx): void {
+  const holder: unknown = keyboard.holder;
+  if (!cx.focusHandles.some((handle) => handle === holder)) return;
+  const tracks = (node: ElementNode): boolean =>
+    node.calls.some((call) => call.name === "track_focus" && call.args[0] === holder);
+  if (findNode(tree, tracks) === undefined) keyboard.holder = undefined;
+}
+
+/**
  * What the chat draws now, as a tree.
  *
  * @param {View} view - The chat.
@@ -290,5 +303,6 @@ export async function drawnUntilStill(view: View, cx: Cx, most = 200): Promise<v
 export function drawn(view: View, cx: Cx): ElementNode {
   const tree = elementTree(view.render(cx));
   if (typeof tree === "string") throw new Error("the chat drew text");
+  loseUndrawn(tree, cx);
   return tree;
 }

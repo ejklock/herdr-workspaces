@@ -20,17 +20,25 @@ export class DrawnFrame {
    * by the choice.
    */
   subAgent: SubAgentModel = initialModel.subAgent;
+  /**
+   * Whether the sub-agent's view in place of the pane had the keyboard when a draw left it out. The kit answers "no" for a
+   * handle from the draw that attaches it to nothing on (read in Herdr 0.1.21), so it is what the view said before that draw.
+   */
+  viewHeld = false;
   private readonly holders = new Set<KeyboardHolder>();
   private shown: Model = initialModel;
   private dispatch: ((msg: Msg) => void) | undefined;
 
   /**
-   * A draw starts: nothing is attached yet.
+   * A draw starts: nothing is attached yet. A "no" of the view says something only while it is attached, so the draws
+   * after the one that left it out keep what that one was told.
    *
    * @param {Model} model - What it shows.
    * @param {(msg: Msg) => void} dispatch - Sends the program a message.
+   * @param {boolean} onView - Whether the sub-agent's view in place of the pane says it has the keyboard, before this draw.
    */
-  begin(model: Model, dispatch: (msg: Msg) => void): void {
+  begin(model: Model, dispatch: (msg: Msg) => void, onView: boolean): void {
+    if (onView || this.holders.has("pane")) this.viewHeld = onView;
     this.shown = model;
     this.dispatch = dispatch;
     this.subAgent = model.subAgent;

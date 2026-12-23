@@ -74,7 +74,7 @@ function made(held?: string) {
       return lists;
     },
   });
-  const draw = (model: Model): void => frame.begin(model, (msg) => void sent.push(msg));
+  const draw = (model: Model): void => frame.begin(model, (msg) => void sent.push(msg), false);
   return { frame, asks, now, sent, focused, asked, between, draw };
 }
 
