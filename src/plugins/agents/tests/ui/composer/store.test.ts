@@ -2730,6 +2730,26 @@ describe("the chat's composer when no chat pane is open", () => {
     assert.deepEqual(shared.composer.card("t1", "idle").queued, []);
   });
 
+  it("sends and has the open pane drawn again when an earlier copy that never closed throws, which it asks once", async () => {
+    const { shared, calls } = sharedSetup();
+    const asked: string[] = [];
+    let thrown = 0;
+    shared.open({
+      ...pane("t1"),
+      changed: () => {
+        thrown += 1;
+        throw new TypeError("this textarea state has been released");
+      },
+    });
+    shared.open(pane("t1", asked));
+    shared.composer.edit("t1", "one");
+    await shared.composer.submit("t1", "one", "send", "idle", BANG, view(EARLIER));
+    assert.deepEqual(sendsOf(calls), [["send", "t1", "--", "one"]]);
+    assert.equal(shared.composer.card("t1", "idle").error, undefined);
+    assert.ok(asked.length > 0);
+    assert.equal(thrown, 1);
+  });
+
   it("shows the queued rows and the draft again when a pane opens for the terminal again", async () => {
     const { shared } = sharedSetup();
     const close = shared.open(pane("t1"));

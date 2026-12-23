@@ -406,9 +406,20 @@ export class SharedComposer {
     return latest;
   }
 
+  /**
+   * Asks each open pane to redraw. One that throws is forgotten: a mods reload may end a copy of the chat with no closing
+   * and make the next one in the same load, and the first one's field, released by then, throws at every read. Its throw
+   * would otherwise end the send that reported the change.
+   */
   private changed(): void {
     // oxlint-disable-next-line unicorn/no-useless-spread -- a view that changes may subscribe or unsubscribe, so the loop walks a snapshot
-    for (const view of [...this.views]) view.changed();
+    for (const view of [...this.views]) {
+      try {
+        view.changed();
+      } catch {
+        this.views.delete(view);
+      }
+    }
   }
 }
 
