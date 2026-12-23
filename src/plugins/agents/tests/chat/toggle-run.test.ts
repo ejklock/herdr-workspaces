@@ -372,6 +372,22 @@ describe("what the block tells", () => {
     assert.ok(run.commands.at(-1)?.includes('"m/t2"'));
   });
 
+  it("finishes a toggle while Herdr refuses to draw the block, and tells the log why", async () => {
+    const run = await started({ rows: TABS.second });
+    run.press();
+    await run.pass(10);
+    run.drawFails = "the build is gone";
+    await run.pass(ENDED_MS);
+    run.drawFails = undefined;
+    assert.equal(run.stranded("m/t1"), false);
+    assert.equal(run.stored.get("chat-panes"), '[["c1","m/t1"]]');
+    assert.deepEqual(run.notes, []);
+    assert.ok(run.logLines().includes("error: the build is gone"));
+    run.press();
+    await run.pass(ENDED_MS);
+    assert.equal(run.tabOf("m/t1"), "A", "the next press did not turn the chat back");
+  });
+
   it("does nothing for a command that is not the toggle's", async () => {
     const run = await started({ rows: TABS.second });
     for (const command of ["", "toggles", "back:", "pane:", "back:m/t9", "pane:p9"]) {

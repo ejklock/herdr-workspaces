@@ -44,7 +44,7 @@ type Context = {
 };
 
 /** What the entry's class gives Herdr. */
-type Block = { init(props: unknown, cx: Context): void; render(cx: Context): unknown };
+type Block = { init(props: unknown, cx: Context): void; render(cx: Context): unknown; close(): void };
 
 /** A pane as the app lists it, with the program its terminal runs when one is known. */
 export type HostPane = PaneRow & { program?: { key: string } };
@@ -96,6 +96,8 @@ export type Setup = {
   parked?: readonly string[];
   /** What `localStorage` holds before the first block starts. */
   stored?: Readonly<Record<string, string>>;
+  /** Whether a mods reload closes the block it stops; it only stops it when not said. */
+  closes?: boolean;
 };
 
 export class VirtualHost implements Herdr {
@@ -109,6 +111,7 @@ export class VirtualHost implements Herdr {
   private order = 0;
   private opened = 0;
   private block = { stopped: true };
+  private view: Block | undefined;
   /** The sleeps that end only once they are let go; undefined while a sleep ends at its time. */
   private held: (() => void)[] | undefined;
   private listeners: { heard: (command: string) => void; block: { stopped: boolean } }[] = [];
@@ -140,13 +143,18 @@ export class VirtualHost implements Herdr {
   waitFails: string | undefined;
   /** How many of the block's asks for a draw are answered: Herdr draws no block it does not show. */
   draws = Number.POSITIVE_INFINITY;
+  /** Why an ask for a draw throws now; undefined while it is taken. */
+  drawFails: string | undefined;
+  /** Whether a mods reload also closes the block it stops; the block has to end well either way. */
+  readonly closes: boolean;
   /** Each command run, with the intents the storage held as it ran. */
   readonly intentsAt: { command: string; intents: string }[] = [];
 
-  constructor({ rows, focus = "p1", latencies = LATENCIES, parked = [], stored = {} }: Setup) {
+  constructor({ rows, focus = "p1", latencies = LATENCIES, parked = [], stored = {}, closes = false }: Setup) {
     this.rows = [...rows, OTHER];
     this.focus = focus;
     this.latencies = latencies;
+    this.closes = closes;
     this.known = [...this.rows.flatMap((row) => row.terminal ?? []), ...parked];
     this.stored = new Map(Object.entries(stored));
     wired.host = this;
@@ -179,7 +187,9 @@ export class VirtualHost implements Herdr {
     const block = { stopped: false };
     this.block = block;
     const view = new ChatToggle();
+    this.view = view;
     const cx = this.contextOf(block, () => {
+      if (this.drawFails !== undefined) throw new Error(this.drawFails);
       if (this.draws <= 0) return;
       this.draws -= 1;
       this.at(FRAME_MS, () => {
@@ -263,6 +273,7 @@ export class VirtualHost implements Herdr {
 
   /** A mods reload: the running block stops where it waits, and the next one starts. */
   async reload(): Promise<void> {
+    if (this.closes) this.view?.close();
     this.block.stopped = true;
     await this.pass(BOOT_MS);
     this.start();

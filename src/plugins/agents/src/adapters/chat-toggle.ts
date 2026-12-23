@@ -161,7 +161,15 @@ export function toggleAdapters(host: ToggleHost): ToggleAdapters {
           await runToggle(runner, run, {
             id: run.id,
             sleep: (ms) => cx.sleep(ms),
-            progressed: () => send({ type: "progressed", id: run.id, now: Date.now() }),
+            // A draw that Herdr refuses throws out of the send: the run goes on, since one cut here leaves a parked
+            // terminal with no pane.
+            progressed: () => {
+              try {
+                send({ type: "progressed", id: run.id, now: Date.now() });
+              } catch (error) {
+                host.log(errorLine(error));
+              }
+            },
           });
           send({ type: "ended", id: run.id });
         }),
