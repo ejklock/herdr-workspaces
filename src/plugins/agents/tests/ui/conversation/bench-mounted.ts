@@ -4,7 +4,7 @@
 import { registerHooks } from "node:module";
 import { elementTree, findNode, inHostCall, madeByHost, type ElementNode } from "@herdr-ade/view-program/testing";
 import { LOOK_MS } from "#chat-view/looks.ts";
-import { makeContext } from "./bench-context.ts";
+import { drawingSends, makeContext } from "./bench-context.ts";
 import { endDraw, events, keyboard, resetKeyboard } from "./bench-events.ts";
 
 const STANDINS: Record<string, string> = {
@@ -14,14 +14,32 @@ const STANDINS: Record<string, string> = {
 const REGISTRY = new URL("./bench-registry.ts", import.meta.url).href;
 const SESSION_LINK = new URL("./bench-session-link.ts", import.meta.url).href;
 const LOOKS = new URL("./bench-looks.ts", import.meta.url).href;
+const CONTEXT = new URL("./bench-context.ts", import.meta.url).href;
+
+/** Marks the url of the root program as the chat view loads it under a test: the real one, with its view's sends heard. */
+const HEARD = "?heard";
+
+/** The source of the root program's stand-in; what it does is `heardSends`, so that it is typechecked. */
+const heardProgram = (real: string): string => `
+import { conversationProgram as made } from "${real}";
+import { heardSends } from "${CONTEXT}";
+export * from "${real}";
+export const conversationProgram = (...given) => heardSends(made(...given));
+`;
 
 registerHooks({
+  load: (url, context, nextLoad) =>
+    url.endsWith(HEARD)
+      ? { format: "module", source: heardProgram(url.replace(HEARD, "?real")), shortCircuit: true }
+      : nextLoad(url, context),
   resolve: (specifier, context, nextResolve) => {
     const standin = STANDINS[specifier];
     if (standin !== undefined) return { url: standin, shortCircuit: true };
     const resolved = nextResolve(specifier, context);
     if (resolved.url.endsWith("/src/adapters/registry.ts")) return { url: REGISTRY, shortCircuit: true };
     if (resolved.url.endsWith("/src/chat-view/looks.ts")) return { url: LOOKS, shortCircuit: true };
+    if (resolved.url.endsWith("/src/ui/conversation/program.ts"))
+      return { url: `${resolved.url}${HEARD}`, shortCircuit: true };
     return resolved.url.endsWith("/src/adapters/session.ts") ? { url: SESSION_LINK, shortCircuit: true } : resolved;
   },
 });
@@ -59,7 +77,7 @@ export const {
   appSettings,
   terminals,
 } = await import("./bench-herdr.ts");
-export { keyboard };
+export { drawingSends, keyboard };
 export const { links } = await import("./bench-session-link.ts");
 export const { looks } = await import("./bench-looks.ts");
 export const { fields, starting, holderOf } = await import("./bench-base.ts");
@@ -73,6 +91,7 @@ export function resetBench(): void {
   for (const cleanup of cleanups.splice(0)) cleanup();
   for (const link of links) link.session.hide();
   events.length = 0;
+  drawingSends.heard = undefined;
   resetKeyboard();
   links.length = 0;
   looks.length = 0;

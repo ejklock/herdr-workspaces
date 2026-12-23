@@ -146,13 +146,25 @@ export function enterWithModifier(chat: Chat): void {
   handlerOf(listener, "on_action")({}, chat.cx);
 }
 
-/** Esc, as the chat's root hears it. */
-export function escape(chat: Chat): void {
-  handlerOf(
-    findNode(drawn(chat.view, chat.cx), (node) => node.calls.some((call) => call.name === "on_key_down")),
-    "on_key_down",
-  )({ keystroke: "escape" }, chat.cx);
+/** Esc as the root of the draw made now hears it, kept to be pressed later. */
+export function keptEscape(chat: Chat): () => void {
+  const root = findNode(drawn(chat.view, chat.cx), (node) => node.calls.some((call) => call.name === "on_key_down"));
+  const handler = handlerOf(root, "on_key_down");
+  return () => handler({ keystroke: "escape" }, chat.cx);
 }
+
+/** Esc, as the chat's root hears it. */
+export const escape = (chat: Chat): void => keptEscape(chat)();
+
+/** Every element of a tree the predicate accepts, in drawing order. */
+export function every(tree: ElementNode | string, accepts: (node: ElementNode) => boolean): ElementNode[] {
+  if (typeof tree === "string") return [];
+  return [...(accepts(tree) ? [tree] : []), ...tree.children.flatMap((child) => every(child, accepts))];
+}
+
+/** The first argument of the element's first call of the name; undefined while it made none. */
+export const argOf = (node: ElementNode | undefined, name: string): unknown =>
+  node?.calls.find((call) => call.name === name)?.args[0];
 
 export const sends = (): string[][] => hcCalls.filter((call) => call[0] === "send");
 export const interrupts = (): string[][] => hcCalls.filter((call) => call[0] === "interrupt");

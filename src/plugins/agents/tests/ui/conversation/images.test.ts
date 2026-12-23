@@ -7,7 +7,19 @@ import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import type { FollowLine } from "@herdr-ade/agent-port";
 import { ENTER_DELAY_MS } from "@herdr-ade/look";
 import { drawn, listTerminals, resetBench, transcript, waitUntil } from "./bench-mounted.ts";
-import { asksOver, begin, click, freshTerminal, handlerOf, idOf, opened, quiet, type Chat } from "./card-driver.ts";
+import {
+  argOf,
+  asksOver,
+  begin,
+  click,
+  every,
+  freshTerminal,
+  handlerOf,
+  idOf,
+  opened,
+  quiet,
+  type Chat,
+} from "./card-driver.ts";
 import { execs, helper, installHelper } from "./bench-herdr.ts";
 import { bound } from "./bench-registry.ts";
 
@@ -112,15 +124,6 @@ const serveAll = (...pictures: Picture[]): void =>
 
 /** Where the text of each picture asked of the reader helper starts, in the order asked. */
 const asked = (): number[] => execs.filter((run) => run.args[0] === "image").map((run) => Number(run.args[3]));
-
-/** Every element of a tree the predicate accepts, in drawing order. */
-function every(tree: ElementNode | string, accepts: (node: ElementNode) => boolean): ElementNode[] {
-  if (typeof tree === "string") return [];
-  return [...(accepts(tree) ? [tree] : []), ...tree.children.flatMap((child) => every(child, accepts))];
-}
-
-const argOf = (node: ElementNode | undefined, name: string): unknown =>
-  node?.calls.find((call) => call.name === name)?.args[0];
 
 /** What each picture drawn now shows: its file, its width and whether it has faded in. */
 const shown = (tree: ElementNode): { file: unknown; width: unknown; opacity: unknown }[] =>

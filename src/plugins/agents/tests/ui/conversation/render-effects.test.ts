@@ -2,12 +2,13 @@
 // opened larger and a sub-agent's view is watched for a program run (which a helper call is), for a wait armed or slept,
 // and so for the wait of a fade, for a host task started and for a message the drawing sends to the program. And whose
 // pictures are asked for at all: a pane opened for a sub-agent, and a conversation left before anything ran.
-import { afterEach, describe, it } from "node:test";
+import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import type { FollowLine } from "@herdr-ade/agent-port";
 import { SUB_AGENT_MISSING } from "#ui/sub-agent/pinned.ts";
 import {
+  drawingSends,
   drawn,
   drawnUntil,
   layOut,
@@ -17,10 +18,24 @@ import {
   subAgentTranscript,
   transcript,
 } from "./bench-mounted.ts";
-import { begin, click, freshTerminal, handlerOf, idOf, opened, quiet, says, type Chat } from "./card-driver.ts";
+import {
+  begin,
+  click,
+  freshTerminal,
+  handlerOf,
+  idOf,
+  openChat,
+  opened,
+  quiet,
+  says,
+  type Chat,
+} from "./card-driver.ts";
 import { execs, helper, installHelper } from "./bench-herdr.ts";
 
+const { Textarea } = await import("./bench-base.ts");
+
 afterEach(() => {
+  mock.restoreAll();
   resetBench();
   execs.length = 0;
   helper.image = undefined;
@@ -89,12 +104,6 @@ function startPictures(): void {
   );
 }
 
-/** A part of the program as the drawing is lent it: one that takes messages has a `send`. */
-type Part = { send?: (msg: { type: string }) => void };
-
-/** The screen the program draws through, which the chat view holds. */
-type Screen = { draw(session: unknown, parts: Record<string, Part>): unknown };
-
 /**
  * Watches every render of the chat from now on.
  *
@@ -108,19 +117,7 @@ function watched(chat: Chat): string[] {
   const noted = (what: string): void => {
     if (rendering) done.push(what);
   };
-  const { screen } = chat.view as unknown as { screen: Screen };
-  const draw = screen.draw.bind(screen);
-  const watchedPart = (name: string, part: Part): Part => {
-    const { send } = part;
-    if (send === undefined) return part;
-    const sent = (msg: { type: string }): void => {
-      noted(`sent ${name} ${msg.type}`);
-      send(msg);
-    };
-    return { ...part, send: sent };
-  };
-  screen.draw = (session, parts) =>
-    draw(session, Object.fromEntries(Object.entries(parts).map(([name, part]) => [name, watchedPart(name, part)])));
+  drawingSends.heard = ({ type, msg }) => noted(`sent ${type} ${msg?.type}`);
   const { spawn, sleep } = chat.cx;
   chat.cx.spawn = (body) => {
     noted("started a task");
@@ -168,6 +165,31 @@ const fadedIn = (chat: Chat, count: number): boolean => {
 
 const askedFor = (): number[] => execs.filter((run) => run.args[0] === "image").map((run) => Number(run.args[3]));
 const cleanings = (): number => execs.filter((run) => run.args.some((arg) => arg.includes("-mmin +10080"))).length;
+
+describe("the watch over a render of the chat", () => {
+  it("hears a message sent while a render runs, and none that a press between renders sends", async () => {
+    const chat = await openChat();
+    await quiet(chat);
+    const done = watched(chat);
+    const root = findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "chat-root");
+    const press = (): void => handlerOf(root, "on_mouse_down")({}, chat.cx);
+    const sent = (): string[] => done.filter((what) => what.startsWith("sent "));
+
+    press();
+    assert.deepEqual(sent(), []);
+
+    // The next widget the drawing builds runs the same press, as a drawing that sent on its own would.
+    const build = Textarea.new;
+    const pressed = (): unknown => {
+      press();
+      return build();
+    };
+    mock.method(Textarea, "new", pressed, { times: 1 });
+    drawn(chat.view, chat.cx);
+
+    assert.deepEqual(sent(), ["sent keyboard asked"]);
+  });
+});
 
 describe("a render of the chat with pictures", () => {
   it("runs no program, waits for nothing and sends nothing while the pictures are fetched, faded in and opened", async () => {

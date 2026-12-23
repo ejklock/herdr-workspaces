@@ -1,6 +1,6 @@
 // The chat pane's view as the mod ships it, wired to stand-ins for Herdr, the kit and the agent adapters: what a copy
-// mounts, and what closing it lets go of first.
-import { afterEach, describe, it } from "node:test";
+// mounts, and what closing it lets go of, in order.
+import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { elementTree, findNode } from "@herdr-ade/view-program/testing";
 import { CLAUDE_CODE_KEY } from "#adapters/chat-programs.ts";
@@ -11,17 +11,33 @@ import {
   drawnUntil,
   drawnUntilStill,
   files,
+  focus,
   layOut,
+  layout,
   links,
+  listedPanes,
+  listTerminals,
+  looks,
   notices,
   resetBench,
   start,
+  subAgentTranscript,
   TERMINAL,
+  transcript,
   waitUntil,
 } from "./bench-mounted.ts";
 import { events } from "./bench-events.ts";
+import { sharedValues } from "./bench-herdr.ts";
+import { begin, freshTerminal, opened, quiet } from "./card-driver.ts";
+import { longTranscript } from "./long-transcript.ts";
+import { transcriptWithSubAgent } from "./sub-agent-transcript.ts";
 
-afterEach(resetBench);
+const { ScrollHandle, TextareaState } = await import("./bench-base.ts");
+
+afterEach(() => {
+  mock.restoreAll();
+  resetBench();
+});
 
 describe("the copy that only looks at the queue", () => {
   it("draws the empty chat-host block and starts no session", () => {
@@ -74,6 +90,108 @@ describe("the copy in a chat pane", () => {
     await drawnUntilStill(open.view, open.cx);
     assert.equal(closed.cx.notifies, askedBefore[1], "a closed view asked for a draw");
     assert.ok(open.cx.notifies > (askedBefore[0] ?? 0), "an open view asked for no draw: the check proves nothing");
+  });
+});
+
+/** The shared value in which the copies of the chat claim their panes. */
+const CLAIMS = "chat-view-panes";
+
+/** Has every field made from now on note its release among the events, beside what the stand-ins note there themselves. */
+function notedFields(): void {
+  const make = TextareaState.new;
+  mock.method(TextareaState, "new", (options?: { placeholder?: string }) => {
+    const state = make(options);
+    const release = () => {
+      events.push("keyboard handle released");
+      return state.release();
+    };
+    return { ...state, release };
+  });
+}
+
+/** Has `what` noted among the events each time the object's `release` is called, before it does its work. */
+function notedRelease(held: { release(): unknown }, what: string): void {
+  const release = held.release.bind(held);
+  held.release = () => {
+    events.push(what);
+    return release();
+  };
+}
+
+/** How many times each scroll area made from now on was released, in the order they were made. */
+function notedAreas(): number[] {
+  const releases: number[] = [];
+  const make = ScrollHandle.new;
+  mock.method(ScrollHandle, "new", () => {
+    const area = make();
+    const at = releases.push(0) - 1;
+    const release = area.release;
+    area.release = () => {
+      releases[at] = (releases[at] ?? 0) + 1;
+      return release();
+    };
+    return area;
+  });
+  return releases;
+}
+
+describe("closing a chat pane", () => {
+  it("lets go of the sources, the claims, the look at the queues, the small views, the session with its scroll areas, then the keyboard", async () => {
+    notedFields();
+    const areaReleases = notedAreas();
+    layout.options = { subagents_view: "chat" };
+    const terminal = freshTerminal();
+    listTerminals([terminal], "working");
+    listedPanes.push({ pane: "p1", terminal: null, tab: "tab", mod: "chat-view", branch: null });
+    focus.pane = "p1";
+    transcript.lines = transcriptWithSubAgent(2, 2);
+    subAgentTranscript.lines = longTranscript(1);
+    const chat = await opened(begin(terminal));
+    const claimed = () => Object.keys((sharedValues.get(CLAIMS) ?? {}) as object);
+    await drawnUntil(chat.view, chat.cx, () => claimed().length > 0);
+    await quiet(chat);
+    assert.deepEqual(claimed(), ["p1"]);
+
+    const [link] = links;
+    const [look] = looks;
+    assert.ok(link !== undefined && look !== undefined);
+    const hide = link.session.hide.bind(link.session);
+    mock.method(link.session, "hide", () => {
+      events.push("session hidden");
+      hide();
+    });
+    mock.method(sharedValues, "set", (key: string, value: unknown) => {
+      if (key === CLAIMS) events.push("claims dropped");
+      return Map.prototype.set.call(sharedValues, key, value);
+    });
+    // The bench keeps one entry on this list for each cancel of the look, so the entry's arrival is the cancel.
+    const cancels = look.cancels as (readonly string[])[];
+    cancels.push = (...entries) => {
+      events.push("look cancelled");
+      return Array.prototype.push.apply(cancels, entries);
+    };
+    const smallViews = chat.cx.children.filter((child) => child.releases === 0);
+    assert.ok(smallViews.length > 1, `the chat keeps ${smallViews.length} small views`);
+    for (const child of smallViews) notedRelease(child.entity, "small view released");
+    for (const handle of chat.cx.focusHandles as unknown as { release(): boolean }[])
+      notedRelease(handle, "keyboard handle released");
+    events.length = 0;
+
+    chat.view.close(chat.cx);
+
+    assert.deepEqual(events, [
+      "source stopped",
+      "claims dropped",
+      "look cancelled",
+      ...smallViews.map(() => "small view released"),
+      "session hidden",
+      // The scroll areas of the conversation and of a sub-agent's view.
+      "screen released",
+      "screen released",
+      // The card's field, the menu's, the sub-agent view's and the request card's handles, and the own-words field.
+      ...Array.from({ length: 5 }, () => "keyboard handle released"),
+    ]);
+    assert.deepEqual(areaReleases, [1, 1]);
   });
 });
 

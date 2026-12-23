@@ -412,10 +412,10 @@ describe("two panes on one terminal", () => {
 });
 
 /** A card whose first send was held by text in the terminal's prompt, which the prompt no longer holds. */
-async function heldCard(): Promise<Chat> {
+async function heldCard(chatNow: () => Promise<Chat> = () => chatIn("idle")): Promise<Chat> {
   prompt.reader = readClaudeCodePrompt;
   screen.text = screenOf("draft-one-line.txt");
-  const chat = await chatIn("idle");
+  const chat = await chatNow();
   type(chat, "hello");
   click(chat, "Send");
   await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Send anyway"));
@@ -435,6 +435,23 @@ function sendAnywayOfDrawnCard(chat: Chat): () => void {
   );
   return () => handlerOf(button, "on_click")({}, chat.cx);
 }
+
+describe("Send anyway once the agent's status changed since the last draw", () => {
+  it("queues the text, on Queue, drawn at rest and working by the press", async () => {
+    const chat = await heldCard(async () => {
+      const opened = await chatIn("queue");
+      listTerminals([opened.terminal], "idle");
+      await quiet(opened);
+      return opened;
+    });
+    const press = sendAnywayOfDrawnCard(chat);
+    listTerminals([chat.terminal], "working");
+    press();
+    await settled(chat);
+    assert.equal(worksCount(drawn(chat.view, chat.cx), "Send now"), 1);
+    assert.deepEqual(sends(), []);
+  });
+});
 
 describe("Send anyway pressed twice", () => {
   it("sends the text once when the second press comes after one draw", async () => {
