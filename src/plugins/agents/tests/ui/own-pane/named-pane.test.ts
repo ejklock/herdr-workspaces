@@ -169,28 +169,62 @@ describe("a look at a copy whose pane the pairs name", () => {
     });
   }
 
-  it("takes an unnamed focused pane on a focus command and keeps it though another pane is named for it", () => {
-    const [taken, asked] = looked(commanded(initialOwnPane)[0], { named: "p2" });
-    assert.equal(taken.own, "p1");
-    assert.deepEqual(asked, [claim("p1", true)]);
+  const unnamedProofs = [
+    { proof: "a focus command", give: (model: OwnPaneModel) => commanded(model)[0], likelyAt: undefined },
+    { proof: "a click", give: (model: OwnPaneModel) => model, likelyAt: NOW },
+  ] as const;
 
-    let model = taken;
-    for (let at = 1; at <= 3; at += 1) {
-      [model] = looked(model, { named: "p2", claims: { p1: MINE }, now: NOW + at * 1000 });
-      assert.equal(model.own, "p1", `look ${at}`);
+  const namedStates = [
+    { state: "it holds", start: holding("p2"), claims: { p2: MINE }, own: "p2", asks: [] },
+    { state: "reads free", start: initialOwnPane, claims: {}, own: "p2", asks: [claim("p2")] },
+    { state: "another copy claims", start: initialOwnPane, claims: { p2: OTHER }, own: undefined, asks: [] },
+  ] as const;
+
+  for (const { proof, give, likelyAt } of unnamedProofs) {
+    for (const { state, start, claims, own, asks } of namedStates) {
+      it(`does not take the unnamed focused pane on ${proof}, the pane named for it being one ${state}`, () => {
+        const [model, asked] = looked(give(start), { likelyAt, named: "p2", claims });
+        assert.equal(model.own, own);
+        assert.deepEqual(asked, asks);
+      });
     }
-  });
+  }
 
-  it("takes the free pane named for it, not the unnamed focused one a click makes likely", () => {
-    const [model, asked] = looked(initialOwnPane, { likelyAt: NOW, named: "p2" });
-    assert.equal(model.own, "p2");
-    assert.deepEqual(asked, [claim("p2")]);
-  });
-
-  it("takes the unnamed focused pane a click makes likely while another copy claims the pane named for it", () => {
-    const [model] = looked(initialOwnPane, { likelyAt: NOW, named: "p2", claims: { p2: OTHER } });
+  it("takes over the named pane another copy claims when a focus command finds it focused", () => {
+    const [model, asked] = looked(commanded(initialOwnPane)[0], { named: "p1", claims: { p1: OTHER } });
     assert.equal(model.own, "p1");
+    assert.deepEqual(asked, [claim("p1", true)]);
   });
+
+  it("does not take over the named pane another copy claims at a click in it", () => {
+    const [model, asked] = looked(initialOwnPane, { named: "p1", claims: { p1: OTHER }, likelyAt: NOW });
+    assert.equal(model.own, undefined);
+    assert.deepEqual(asked, []);
+  });
+
+  const refusedAt = [
+    { where: "with the focus there", focused: "p1", asks: [{ type: "pane.needsKeyboard" }] },
+    { where: "with the focus on another pane", focused: "p2", asks: [] },
+  ] as const;
+
+  for (const { where, focused, asks } of refusedAt) {
+    it(`holds none once its claim of the named pane is refused, and holds it when it reads free, ${where}`, () => {
+      const given = { named: "p1", focused, before: focused };
+      const [taken] = looked(initialOwnPane, given);
+      const [refused] = answered(taken, false);
+      assert.equal(refused.own, undefined);
+
+      const [waiting, none] = looked(refused, { ...given, claims: { p1: OTHER } });
+      assert.equal(waiting.own, undefined);
+      assert.deepEqual(none, []);
+
+      const [again, asked] = looked(waiting, { ...given, now: NOW + 1000 });
+      assert.deepEqual(asked, [claim("p1")]);
+      const [written, answer] = answered(again, true);
+      assert.deepEqual(answer, asks);
+      assert.deepEqual(looked(written, { ...given, claims: { p1: MINE }, now: NOW + 2000 })[1], []);
+    });
+  }
 
   it("keeps the model and asks nothing once the claims say what it holds", () => {
     const model = holding("p2");
@@ -202,9 +236,9 @@ describe("a look at a copy whose pane the pairs name", () => {
 
 const ASK: OwnPaneAsk = { type: "pane.needsKeyboard" };
 
-/** The answer to a claim of p1, which leaves the copy holding it or not. */
-const answered = (model: OwnPaneModel, held: boolean) =>
-  updateOwnPane(Object.freeze(model), { type: "claimed", ok: true, pane: "p1", held });
+/** The answer to a claim of a pane, p1 unless named, which leaves the copy holding it or not. */
+const answered = (model: OwnPaneModel, held: boolean, pane = "p1") =>
+  updateOwnPane(Object.freeze(model), { type: "claimed", ok: true, pane, held });
 
 describe("the keyboard when a copy comes to hold the pane named for it, the focus there since the look before", () => {
   const before = [
@@ -274,6 +308,103 @@ describe("the keyboard when a copy comes to hold the pane named for it, the focu
   }
 });
 
+/** A copy that took the focused pane at a click, before any pane was named for it, its claim answered as held. */
+function guessedPane(pane: string): OwnPaneModel {
+  const [taken] = looked(initialOwnPane, { focused: pane, before: pane, likelyAt: NOW });
+  return answered(taken, true, pane)[0];
+}
+
+/** A copy that took the focused pane on a focus command, before any pane was named for it, its claim answered as held. */
+function commandedPane(pane: string): OwnPaneModel {
+  const [taken] = looked(commanded(initialOwnPane)[0], { focused: pane, before: pane });
+  return answered(taken, true, pane)[0];
+}
+
+describe("a copy that holds a pane no pair names, once a pane is named for it", () => {
+  const takenOn = [
+    { taken: "a click", start: () => guessedPane("p1") },
+    { taken: "a focus command", start: () => commandedPane("p1") },
+    { taken: "a focus command whose claim is not answered yet", start: () => looked(commanded(initialOwnPane)[0])[0] },
+  ] as const;
+
+  for (const { taken, start } of takenOn) {
+    it(`holds the named one at the look that reads it free, the other taken on ${taken}`, () => {
+      const [model, asked] = looked(start(), { named: "p2", claims: { p1: MINE } });
+      assert.equal(model.own, "p2");
+      assert.deepEqual(asked, [claim("p2")]);
+    });
+
+    it(`holds none while another copy claims the named one, and takes it once read gone, after ${taken}`, () => {
+      const [waiting, dropped] = looked(start(), { named: "p2", claims: { p1: MINE, p2: OTHER } });
+      assert.equal(waiting.own, undefined);
+      assert.deepEqual(dropped, [claim(undefined)]);
+
+      const [model, asked] = looked(waiting, { named: "p2", now: NOW + 100 });
+      assert.equal(model.own, "p2");
+      assert.deepEqual(asked, [claim("p2")]);
+    });
+  }
+
+  it("asks for the keyboard once on moving to the named pane that has the focus, when the claim is held", () => {
+    const [taken, asked] = looked(guessedPane("p2"), { named: "p1", claims: { p2: MINE } });
+    assert.deepEqual(asked, [claim("p1")]);
+
+    const [written, answer] = answered(taken, true);
+    assert.deepEqual(answer, [ASK]);
+    assert.deepEqual(looked(written, { named: "p1", claims: { p1: MINE }, now: NOW + 1000 })[1], []);
+  });
+
+  it("does not ask for the keyboard on moving to the named pane while another pane has the focus", () => {
+    const given = { named: "p1", focused: "p2", before: "p2", claims: { p2: MINE } } as const;
+    const [taken, asked] = looked(guessedPane("p2"), given);
+    assert.deepEqual(asked, [claim("p1")]);
+    assert.deepEqual(answered(taken, true)[1], []);
+  });
+});
+
+describe("a copy with no pane named for it, beside a pane named for another", () => {
+  const open = { chatPanes: ["p1", "p2", "p3"], namedForOthers: ["p3"], focused: "p2", before: "p2" } as const;
+
+  const cases = [
+    {
+      does: "takes the focused unnamed pane on a focus command, though it holds another",
+      start: () => commanded(holding("p1"))[0],
+      given: { claims: { p1: MINE } },
+      own: "p2",
+      asks: [claim("p2", true)],
+    },
+    {
+      does: "keeps the pane it holds through a click in another",
+      start: () => holding("p1"),
+      given: { claims: { p1: MINE }, likelyAt: NOW },
+      own: "p1",
+      asks: [],
+    },
+    {
+      does: "takes the free focused pane at a click",
+      start: () => initialOwnPane,
+      given: { likelyAt: NOW },
+      own: "p2",
+      asks: [claim("p2")],
+    },
+    {
+      does: "does not take the focused pane at a click while another copy claims it",
+      start: () => initialOwnPane,
+      given: { claims: { p2: OTHER }, likelyAt: NOW },
+      own: undefined,
+      asks: [],
+    },
+  ] as const;
+
+  for (const { does, start, given, own, asks } of cases) {
+    it(does, () => {
+      const [model, asked] = looked(start(), { ...open, ...given });
+      assert.equal(model.own, own);
+      assert.deepEqual(asked, asks);
+    });
+  }
+});
+
 /** Two copies of one terminal over one claims value, each claim written by the pane's own adapter as it is asked. */
 function twoOfOneTerminal(pairs: readonly ChatPanePair[]) {
   const shared: { claims: unknown; writes: number } = { claims: {}, writes: 0 };
@@ -301,6 +432,7 @@ function twoOfOneTerminal(pairs: readonly ChatPanePair[]) {
       get own() {
         return model.own;
       },
+      command: () => step({ type: "focusCommanded", at: NOW }),
       look: (given: Partial<PaneLook>) =>
         step({
           type: "look",
@@ -337,5 +469,34 @@ describe("two copies of one terminal", () => {
       assert.notEqual(second.own, "p1");
       assert.ok(shared.writes - settled <= 1, `${shared.writes - settled} writes after the first settled`);
     });
+  }
+
+  const sides = ["named", "unnamed"] as const;
+  const orders = [sides, ["unnamed", "named"]] as const;
+  const paneOf = { named: "p1", unnamed: "p2" } as const;
+
+  for (const order of orders) {
+    for (const proved of sides) {
+      const given = `the ${order[0]} pane's looking first and the ${proved} pane's taken on a focus command`;
+      it(`write no claim after their first two looks, only the named pane held, ${given}`, () => {
+        const { shared, copy } = twoOfOneTerminal([["p1", "t1"]]);
+        const copies = { named: copy("a"), unnamed: copy("b") };
+        // Each takes its pane before the pairs are shared.
+        for (const side of order) {
+          const pane = paneOf[side];
+          if (side === proved) copies[side].command();
+          copies[side].look({ focused: pane, before: pane, likelyAt: NOW, named: undefined, namedForOthers: [] });
+        }
+
+        let settled = 0;
+        for (let tick = 0; tick < 10; tick += 1) {
+          const focused = tick % 2 === 0 ? "p1" : "p2";
+          for (const side of order) copies[side].look({ focused, before: focused, now: NOW + tick * 1000 });
+          if (tick === 1) settled = shared.writes;
+        }
+        assert.equal(shared.writes, settled);
+        assert.deepEqual([copies.named.own, copies.unnamed.own], ["p1", undefined]);
+      });
+    }
   }
 });

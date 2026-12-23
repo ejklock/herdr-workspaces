@@ -21,13 +21,17 @@ import { endDraw, keyboard } from "./bench-events.ts";
 import { begin, fieldOf, freshTerminal, handlerOf, idOf, type Chat } from "./card-driver.ts";
 import { longTranscript } from "./long-transcript.ts";
 
-const { focus, forgetCommandWaits, sendCommand, sharedValues, sharedWrites } = await import("./bench-herdr.ts");
+const { focus, forgetCommandWaits, sendCommand, sendToOldest, sharedValues, sharedWrites } =
+  await import("./bench-herdr.ts");
 
 /** The shared value in which the copies claim their panes, which each of them reads. */
 const CLAIMS = "chat-view-panes";
 
 /** How long after a copy asks for a draw the host of these cases draws it. */
 const DRAW_AFTER_MS = 16;
+
+/** Longer than a click or a first layout counts as proof that the focused pane is the copy's. */
+const PROOF_EXPIRED_MS = 1600;
 
 const PANES = ["p1", "p2"] as const;
 type Pane = (typeof PANES)[number];
@@ -179,5 +183,107 @@ describe("a copy opened for a sub-agent beside a pane shared with its terminal",
     handlerOf(root, "on_mouse_down")({}, chat.cx);
     await looks(8);
     assert.deepEqual(Object.keys(claims()), ["p2"]);
+  });
+
+  it("leaves that pane to it when the chat reads a focus command once the focus is on that pane", async () => {
+    const { terminals, pairs } = twoPanes();
+    listedPanes.push(chatPane("p3"));
+    const [terminal] = terminals;
+    share(pairs.slice(0, 1));
+    focus.pane = "p1";
+    const chat = openDrawn(begin(terminal));
+    await looks(8);
+
+    focus.pane = "p3";
+    const from = fields.length;
+    const { view, cx } = start({ terminal, subAgent: "call-1" });
+    openDrawn({ view, cx, terminal, from });
+    await waitUntil(() => claims()["p3"] !== undefined, 5000);
+    focus.pane = "p1";
+    await looks(8);
+    const before = { ...claims() };
+    assert.deepEqual(Object.keys(before).sort(), ["p1", "p3"]);
+
+    // The chat opened first, so its command wait is the oldest: it alone is sent the command.
+    sendToOldest("focus");
+    focus.pane = "p3";
+    await looks(8);
+    assert.deepEqual(claims(), before);
+
+    focus.pane = "p1";
+    await looks(8);
+    assert.deepEqual(claims(), before);
+    assert.equal(keyboard.holder, holderOf(fieldOf(chat)));
+  });
+
+  it("leaves that pane to it when the chat of the next pane took it before its own pane was shared", async () => {
+    const { terminals, pairs } = twoPanes();
+    listedPanes.push(chatPane("p3"));
+    const [terminal] = terminals;
+    share(pairs.slice(0, 1));
+    focus.pane = "p1";
+    const first = openDrawn(begin(terminal));
+    await looks(8);
+    const firstToken = claims()["p1"];
+
+    const from = fields.length;
+    const { view, cx } = start({ terminal, subAgent: "call-1" });
+    const sub = openDrawn({ view, cx, terminal, from });
+    // The focus stays away until the proof of its first layout has expired, so it holds no pane.
+    const expired = Date.now() + PROOF_EXPIRED_MS;
+    await waitUntil(() => Date.now() >= expired, 5000);
+    assert.deepEqual(claims(), { p1: firstToken });
+
+    focus.pane = "p3";
+    await looks(8);
+    assert.deepEqual(claims(), { p1: firstToken });
+    const second = openDrawn(begin(terminals[1]));
+    await waitUntil(() => claims()["p3"] !== undefined, 5000);
+    share(pairs);
+    await waitUntil(() => [first, second].every((chat) => fields.some((field) => field.owner === chat.view)), 5000);
+    await looks(24);
+    assert.deepEqual(Object.keys(claims()).sort(), ["p1", "p2"]);
+    assert.equal(claims()["p1"], firstToken);
+
+    focus.pane = "p2";
+    await looks(16);
+    assert.equal(paneWithKeyboard({ p1: first, p2: second }), "p2");
+
+    focus.pane = "p3";
+    await looks(8);
+    const root = findNode(drawn(sub.view, sub.cx), (node) => idOf(node) === "chat-root");
+    handlerOf(root, "on_mouse_down")({}, sub.cx);
+    await looks(12);
+    assert.deepEqual(Object.keys(claims()).sort(), ["p1", "p2", "p3"]);
+    assert.equal(new Set(Object.values(claims())).size, 3);
+  });
+});
+
+describe("two copies whose pairs are shared late, a pane no pair names focused", () => {
+  it("each claim the pane of their terminal and leave the focused one unclaimed", async () => {
+    const { terminals, pairs } = twoPanes();
+    listedPanes.push(chatPane("p3"));
+    focus.pane = "p3";
+    const first = openDrawn(begin(terminals[0]));
+    const second = openDrawn(begin(terminals[1]));
+    await looks(8);
+    assert.deepEqual(Object.keys(claims()), ["p3"]);
+
+    share(pairs);
+    await waitUntil(() => [first, second].every((chat) => fields.some((field) => field.owner === chat.view)), 5000);
+    await looks(24);
+    assert.deepEqual(Object.keys(claims()).sort(), ["p1", "p2"]);
+    assert.notEqual(claims()["p1"], claims()["p2"]);
+
+    for (const pane of PANES) {
+      focus.pane = pane;
+      // oxlint-disable-next-line eslint/no-await-in-loop -- the focus moves only after the looks at the one before
+      await looks(16);
+      assert.equal(
+        paneWithKeyboard({ p1: first, p2: second }),
+        pane,
+        `the keyboard did not follow the focus to ${pane}`,
+      );
+    }
   });
 });

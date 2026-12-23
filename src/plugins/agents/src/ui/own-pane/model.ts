@@ -3,9 +3,10 @@
 // when a "focus" command arrives is surely its own; the one focused right after a click in it, or at its first draw,
 // likely is. Each copy claims its pane in a value every copy reads, so a likely guess never takes a pane another copy
 // holds, and a sure one takes it over. The panes the chat toggle opened are also named with their terminals: a copy never
-// holds one named for another terminal, and takes the one named for its own with no proof, which asks for the keyboard
-// while that pane has the focus. A claim is written after the look that asks for it, so what a copy does on winning a pane
-// waits for the claim's answer. Pure: it imports no Herdr and no kit.
+// holds one named for another terminal, and one with a pane named for its own holds that pane or none, whatever a proof
+// says of the focused one. It takes it with no proof, which asks for the keyboard while that pane has the focus. A claim is
+// written after the look that asks for it, so what a copy does on winning a pane waits for the claim's answer. Pure: it
+// imports no Herdr and no kit.
 
 /** The pane each copy of the chat view holds, by pane id: a token that copy made for itself. */
 export type PaneClaims = Readonly<Record<string, string>>;

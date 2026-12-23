@@ -65,18 +65,21 @@ export function namedPanes(
 }
 
 /**
- * The pane the copy holds after this look. A pane named for another terminal is never it. Of the others: the focused chat
- * pane on a sure proof; else the one held while it is listed and no other copy claims it; else the one named for the copy
- * while no other copy claims it; else, on a likely proof, the focused chat pane no other copy claims.
+ * The pane the copy holds after this look. A pane named for another terminal is never it. With a pane named for the copy,
+ * that one or none: it holds it while no other copy claims it, or when a sure proof finds it focused. With none named: the
+ * focused chat pane on a sure proof; else the one held while it is listed and no other copy claims it; else, on a likely
+ * proof, the focused chat pane no other copy claims.
  *
  * @param {OwnPaneInput} input - What the copy knows at this look.
  * @returns {string | undefined} The pane id, or undefined while the copy does not know its pane.
  */
 export function ownPaneAfter(input: OwnPaneInput): string | undefined {
   const focused = focusedChatPane(input);
-  if (input.proof === "sure" && focused !== undefined) return focused;
-  const kept = [input.own, input.named].find((pane) => isFree(input, pane));
-  if (kept !== undefined) return kept;
+  const sure = input.proof === "sure" ? focused : undefined;
+  const { named, own } = input;
+  if (named !== undefined) return sure === named || isFree(input, named) ? named : undefined;
+  if (sure !== undefined) return sure;
+  if (isFree(input, own)) return own;
   return input.proof === "likely" && isFree(input, focused) ? focused : undefined;
 }
 
