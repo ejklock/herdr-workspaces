@@ -390,8 +390,6 @@ export function composerFieldSource(field: ComposerField, seat: FieldSeat): Sour
           seat.edited(text);
           send({ type: "composer", msg: { type: "fieldChanged", terminal: field.holds(), text, menu: seat.menu() } });
         },
-        submitted: (shift, text) =>
-          send({ type: "composer", msg: { type: "fieldSubmitted", shift, text, menu: seat.menu() } }),
         focused: (focused) => send({ type: "composer", msg: { type: "fieldFocused", focused } }),
         pastedOther: () => send({ type: "composer", msg: { type: "pasteWithoutText", terminal: seat.terminal() } }),
       }),

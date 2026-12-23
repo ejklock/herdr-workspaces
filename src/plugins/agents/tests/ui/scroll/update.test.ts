@@ -7,7 +7,14 @@ import type { ImageSource } from "#chat-view/images.ts";
 import type { PendingMessage } from "#chat-view/pending.ts";
 import { AreaWatch } from "#chat-view/scroll.ts";
 import type { SessionState } from "#chat-view/session.ts";
-import { initialScroll, type AreaLook, type ScrollLook, type ScrollModel, type ScrollMsg } from "#ui/scroll/model.ts";
+import {
+  initialScroll,
+  sentRowKey,
+  type AreaLook,
+  type ScrollLook,
+  type ScrollModel,
+  type ScrollMsg,
+} from "#ui/scroll/model.ts";
 import { arrived, updateScroll, type ScrollAround } from "#ui/scroll/update.ts";
 
 type Conversation = Extract<SessionState, { kind: "conversation" }>;
@@ -624,10 +631,18 @@ for (const [name, brought] of BRINGS)
       assert.deepEqual(commands, []);
     });
 
-    it("take a new row and tell the session when each was sent", () => {
-      const [next, commands] = updateScroll(waiting(), brought([sent(1), sent(2), sent(3)]), around());
+    it("take a new row, which alone enters, and tell the session when each was sent", () => {
+      const [next, commands] = updateScroll(started(waiting()), brought([sent(1), sent(2), sent(3)]), around());
       assert.deepEqual(next.pending, [sent(1), sent(2), sent(3)]);
-      assert.deepEqual(commands, awaits(1000, 2000, 3000));
+      assert.deepEqual([...next.entering], [sentRowKey(sent(3))]);
+      assert.deepEqual(commands, [...awaits(1000, 2000, 3000), { type: "scroll.enter" }]);
+    });
+
+    it("ask one entrance for the rows that come while one waits", () => {
+      const [next, commands] = updateScroll(waiting(), brought([sent(1), sent(2), sent(3)]), around());
+      assert.deepEqual([...next.entering], [sent(1), sent(2), sent(3)].map(sentRowKey));
+      assert.equal(enters(commands), 0);
+      assert.deepEqual([...started(next).entering], []);
     });
 
     it("drop a row that is gone and tell the session when those left were sent", () => {
@@ -657,6 +672,33 @@ for (const [name, brought] of BRINGS)
     });
   });
 
+describe("the turn a sent message landed on", () => {
+  /** A turn led by the person message with the text, started at the time. */
+  const saying = (id: string, text: string, startedAt: number): Turn => ({
+    ...turn(id, [{ kind: "person", id: `item-${id}`, body: [{ kind: "text", text }], images: [] }]),
+    startedAt,
+  });
+  const landing = (text: string) =>
+    arrived(
+      started(updateScroll(opened(), { type: "pending", pending: [sent(1)] }, around())[0]),
+      conversation({ turns: [...turnsNamed("a", "b"), saying("c", text, 2000)], epoch: 1 }),
+      true,
+    );
+
+  it("takes the place of its row with no entrance of its own", () => {
+    const [model, commands] = landing("message 1");
+    assert.deepEqual([...model.entering], []);
+    assert.ok(model.arrivals.seen.has("c"));
+    assert.equal(enters(commands), 0);
+  });
+
+  it("enters when it says something else", () => {
+    const [model, commands] = landing("another message");
+    assert.deepEqual([...model.entering], ["c"]);
+    assert.equal(enters(commands), 1);
+  });
+});
+
 describe("the rows of a chat whose area does not follow them", () => {
   it("ask no draw to move it while the person is scrolled up, or before the chat is laid out", () => {
     const brought: ScrollMsg = { type: "pending", pending: [sent(1)] };
@@ -685,6 +727,6 @@ describe("the rows of a look at a chat that shows no main area", () => {
       around(),
     );
     assert.equal(model.scrollTo?.target, "newest");
-    assert.deepEqual(commands, awaits(1000));
+    assert.deepEqual(commands, [...awaits(1000), { type: "scroll.enter" }]);
   });
 });

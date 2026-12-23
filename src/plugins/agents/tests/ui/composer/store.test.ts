@@ -1500,7 +1500,7 @@ describe("a send over text already in the terminal's prompt", () => {
     assert.equal(heldCard(composer), undefined);
   });
 
-  it("shows the pending message as soon as the screen was read, without waiting for the send to end", async () => {
+  it("shows the pending message at the press, without waiting for the screen to be read or the send to end", async () => {
     const made = withPromptReading(screenOf("empty.txt"));
     const { composer, changes } = made;
     const inFlight = held();
@@ -1509,9 +1509,10 @@ describe("a send over text already in the terminal's prompt", () => {
       args[0] === "send" ? inFlight.answer(args) : typeof before === "function" ? before(args) : Promise.resolve(OK);
     composer.edit("t1", "hi");
     const press = composer.press("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
+    assert.deepEqual(texts(composer, "t1", view(EARLIER)), ["hi"]);
+    assert.equal(changes(), 1);
     await settle();
     assert.deepEqual(texts(composer, "t1", view(EARLIER)), ["hi"]);
-    assert.equal(changes(), 2);
     inFlight.release();
     await press;
   });

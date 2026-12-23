@@ -143,16 +143,9 @@ export type ComposerMsg =
       readonly text: string;
       readonly menu: MenuSeen;
     }
-  /** Enter in the field, with the text it held and what the menu follows; Shift and Enter breaks the line and sends nothing. */
-  | {
-      readonly type: "fieldSubmitted";
-      readonly shift: boolean;
-      readonly text: string;
-      readonly menu: MenuSeen;
-    }
   /** The menu follows what the field holds now: sent on each tick of the follow and after a change nobody else reports. */
   | { readonly type: "menuFollow"; readonly seen: MenuSeen }
-  /** A key the menu may take before the text box: with the text the field held, which a send carries when the menu leaves Enter. */
+  /** A key the menu may take before the text box, or Enter with the menu closed: with the text the field held, which a send carries when the menu leaves Enter. */
   | { readonly type: "menuKey"; readonly key: MenuKey; readonly text: string; readonly seen: MenuSeen }
   /** A click on the row drawn at the index among the rows in view. */
   | { readonly type: "menuRow"; readonly index: number }

@@ -141,6 +141,7 @@ function inputCard(
     sendAnyway: () => presses.sendAnyway(button),
     modifier: enterModifier(model.macOS),
     setMode: (mode) => presses.setMode(mode),
+    enter: () => presses.menuKey("enter"),
     sendOther: () => presses.sendOther(),
     attach: () => presses.chooseFiles(),
     detach: (path) => presses.removeFile(path),

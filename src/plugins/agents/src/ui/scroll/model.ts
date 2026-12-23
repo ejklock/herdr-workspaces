@@ -56,13 +56,21 @@ export type ScrollModel = {
   /** How many turns there were when earlier turns were asked for, so the turn the person was at can be shown again. */
   readonly anchor: number | undefined;
   readonly arrivals: SeenTurns;
-  /** The turns that arrived and are drawn at their start until their entrance. */
+  /** The turns that arrived, and the rows of messages just sent (`sentRowKey`), drawn at their start until their entrance. */
   readonly entering: ReadonlySet<string>;
   /** Whether the wait before that entrance was asked and has not ended. */
   readonly entranceWaiting: boolean;
   /** The messages sent that the conversation does not show yet, drawn as rows after the turns, in the order sent. */
   readonly pending: readonly PendingMessage[];
 };
+
+/**
+ * What the row of a message just sent is called among the rows that enter.
+ *
+ * @param {Pick<PendingMessage, "id">} message - The message the conversation does not show yet.
+ * @returns {string} A name apart from every turn's id.
+ */
+export const sentRowKey = ({ id }: Pick<PendingMessage, "id">): string => `sent-row-${id}`;
 
 export const initialScroll: ScrollModel = {
   pinned: true,
@@ -93,7 +101,7 @@ export type ScrollMsg =
 export type ScrollCommand =
   /** Asks the session for earlier turns; `anchor` is how many there are now. */
   | { readonly type: "scroll.loadEarlier"; readonly anchor: number }
-  /** Waits before the turns that arrived make their entrance. */
+  /** Waits before the rows that arrived make their entrance. */
   | { readonly type: "scroll.enter" }
   /** Tells the session when the messages not yet shown were sent; none once every one is shown or gone. */
   | { readonly type: "scroll.awaitSent"; readonly sentAt: readonly number[] }

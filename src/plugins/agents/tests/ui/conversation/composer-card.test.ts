@@ -242,9 +242,12 @@ describe("the guards of the card's actions", () => {
     return second;
   }
 
-  it("sends nothing on Enter or a paste while the pane has no conversation", async () => {
+  it("sends nothing on a paste while the pane has no conversation, and draws no field to press Enter in", async () => {
     const pane = await paneWithoutConversation();
-    enter(pane);
+    assert.equal(
+      findNode(drawn(pane.view, pane.cx), (node) => idOf(node) === "chat-field"),
+      undefined,
+    );
     fieldOf(pane).handlers.get("paste_other")?.({}, pane.cx);
     await drawnUntilStill(pane.view, pane.cx);
     assert.deepEqual(sends(), []);
@@ -252,7 +255,7 @@ describe("the guards of the card's actions", () => {
       hcCalls.some((call) => call[0] === "keys"),
       false,
     );
-    // The same Enter, once the conversation is drawn, does send: the refusal above was the missing conversation's.
+    // Enter, once the conversation is drawn, does send.
     await opened(pane);
     enter(pane);
     await drawnUntil(pane.view, pane.cx, () => sends().length > 0);

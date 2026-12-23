@@ -5,7 +5,9 @@
 // those a state or a press asks, a change of the rows while the area is followed, and a look that finds a followed area
 // short of its end. No command moves the area. Pure: it imports no Herdr and no kit.
 import { subAgentsOf, type Turn } from "@herdr-ade/agent-port";
+import { landings } from "#chat-view/pending.ts";
 import type { SessionState } from "#chat-view/session.ts";
+import { sentRowKey } from "#ui/scroll/model.ts";
 import type {
   AreaLook,
   AreaStanding,
@@ -86,26 +88,43 @@ function followArea(
 
 /**
  * Which turns have arrived and not yet made their entrance. The turns a conversation opens with, the turns an earlier
- * page puts in front and a conversation that a reset or another session replaces all appear at once, never as arrivals.
+ * page puts in front and a conversation that a reset or another session replaces all appear at once, never as arrivals. A
+ * turn that takes the place of the row of a message just sent is seen but does not enter: that row did.
  *
  * @param {SeenTurns} arrivals - The turns seen until now.
  * @param {ReadonlySet<string>} entering - The turns still waiting for their entrance.
- * @param {{ ids: readonly string[]; epoch: number }} now - The ids of the conversation's turns, and the session's epoch,
- *   which changes whenever the turns are not simply the old ones plus new ones.
+ * @param {{ ids: readonly string[]; epoch: number; inPlace: ReadonlySet<string> }} now - The ids of the conversation's
+ *   turns, the session's epoch, which changes whenever the turns are not simply the old ones plus new ones, and the turns
+ *   that take the place of a sent message's row.
  * @returns {{ arrivals: SeenTurns; entering: ReadonlySet<string> }} Both as they are when no id is new.
  */
 function observeArrivals(
   arrivals: SeenTurns,
   entering: ReadonlySet<string>,
-  { ids, epoch }: { readonly ids: readonly string[]; readonly epoch: number },
+  {
+    ids,
+    epoch,
+    inPlace,
+  }: {
+    readonly ids: readonly string[];
+    readonly epoch: number;
+    readonly inPlace: ReadonlySet<string>;
+  },
 ): { readonly arrivals: SeenTurns; readonly entering: ReadonlySet<string> } {
   if (epoch !== arrivals.epoch) return { arrivals: { epoch, seen: new Set(ids) }, entering: NO_TURNS };
   const fresh = ids.filter((id) => !arrivals.seen.has(id));
   if (fresh.length === 0) return { arrivals, entering };
   return {
     arrivals: { epoch, seen: new Set([...arrivals.seen, ...fresh]) },
-    entering: new Set([...entering, ...fresh]),
+    entering: new Set([...entering, ...fresh.filter((id) => !inPlace.has(id))]),
   };
+}
+
+/** The turns the messages just sent landed on, which are drawn from now on where their rows were. */
+function landedOn(pending: ScrollModel["pending"], turns: readonly Turn[]): ReadonlySet<string> {
+  if (pending.length === 0) return NO_TURNS;
+  const items = new Set(landings(pending, turns, NO_TURNS).values());
+  return new Set(turns.filter(({ items: [first] }) => first !== undefined && items.has(first.id)).map(({ id }) => id));
 }
 
 /**
@@ -152,14 +171,23 @@ function subAgentStands({ pinned, shown }: ScrollAround["subAgent"], turns: read
  * @param {ScrollModel["pending"]} pending - The messages not yet shown, as just read.
  * @param {boolean} laidOut - Whether the chat is laid out; before that no scroll is asked.
  * @returns {ScrollStep} The same state while they are the ones held, by their ids; else the state that holds them, which
- *   asks the draw to follow them while the area is followed, with the times they were sent for the session to hear.
+ *   asks the draw to follow them while the area is followed, with the times they were sent for the session to hear. A row
+ *   that is new enters as a turn that arrived does.
  */
 function withRows(model: ScrollModel, pending: ScrollModel["pending"], laidOut: boolean): ScrollStep {
   const held = model.pending;
   if (held.length === pending.length && held.every((message, at) => message.id === pending[at]?.id)) return [model, []];
-  const next = { ...model, pending };
   const sentAt = pending.map((message) => message.at);
-  return [laidOut && model.pinned ? newestAsked(next) : next, [{ type: "scroll.awaitSent", sentAt }]];
+  const told: ScrollCommand = { type: "scroll.awaitSent", sentAt };
+  const fresh = laidOut ? pending.filter((message) => !held.some(({ id }) => id === message.id)) : [];
+  const enters = fresh.length > 0 && !model.entranceWaiting;
+  const next: ScrollModel = {
+    ...model,
+    pending,
+    entering: fresh.length === 0 ? model.entering : new Set([...model.entering, ...fresh.map(sentRowKey)]),
+    entranceWaiting: model.entranceWaiting || enters,
+  };
+  return [laidOut && model.pinned ? newestAsked(next) : next, enters ? [told, { type: "scroll.enter" }] : [told]];
 }
 
 function followed(model: ScrollModel, { area }: ScrollLook, { laidOut, session, subAgent }: ScrollAround): ScrollStep {
@@ -238,7 +266,8 @@ function placeKept(
 export function arrived(scroll: ScrollModel, state: SessionState, laidOut: boolean): ScrollStep {
   if (state.kind !== "conversation") return [{ ...scroll, pinned: true, jump: false }, []];
   const ids = state.turns.map((turn) => turn.id);
-  const turns = observeArrivals(scroll.arrivals, scroll.entering, { ids, epoch: state.epoch });
+  const inPlace = landedOn(scroll.pending, state.turns);
+  const turns = observeArrivals(scroll.arrivals, scroll.entering, { ids, epoch: state.epoch, inPlace });
   const enters = laidOut && turns.entering.size > 0 && !scroll.entranceWaiting;
   const { place, target } = placeKept(scroll, state);
   const scrollTo = laidOut && target !== undefined ? scrollAfter(scroll.scrollTo, target) : scroll.scrollTo;

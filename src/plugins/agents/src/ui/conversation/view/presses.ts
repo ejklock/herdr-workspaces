@@ -36,7 +36,7 @@ export type PressParts = {
 
 /** The presses of the input card, of its menu and of the messages queued behind a turn. */
 export type CardPresses = {
-  /** One of the menu's keys: the menu picks, moves or closes, or leaves Enter to be sent as it always was. */
+  /** One of the menu's keys, or Enter with the menu closed: the menu picks, moves or closes, or leaves Enter to be sent. */
   readonly menuKey: (key: MenuKey) => void;
   /** A click on the menu's row drawn at the index: picks it. */
   readonly menuRow: (index: number) => void;

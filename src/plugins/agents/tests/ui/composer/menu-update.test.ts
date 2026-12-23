@@ -172,7 +172,7 @@ describe("a field edit and a submit", () => {
 
   it("make Enter after fast typing pick from the rows of what is typed now, with no follow between", () => {
     const open = listed("compact", "clear", "review");
-    const { commands } = run(open, { type: "fieldSubmitted", shift: false, text: "/co", menu: seen("/co") });
+    const { commands } = run(open, { type: "menuKey", key: "enter", text: "/co", seen: seen("/co") });
     assert.deepEqual(picksOf(commands), [
       { type: "composer.pickRow", terminal: T1, from: "/co", text: "/compact ", caret: 9 },
     ]);
@@ -184,10 +184,10 @@ describe("a field edit and a submit", () => {
 
   it("send what the field held when the menu has no row to pick", () => {
     const { commands } = run(initialComposer, {
-      type: "fieldSubmitted",
-      shift: false,
+      type: "menuKey",
+      key: "enter",
       text: "hello",
-      menu: seen("hello"),
+      seen: seen("hello"),
     });
     assert.deepEqual(
       commands.filter((command) => command.type !== "composer.readList"),
@@ -195,9 +195,9 @@ describe("a field edit and a submit", () => {
     );
   });
 
-  it("ask for nothing for Enter with Shift held, which breaks the line, but still follow what the field holds", () => {
+  it("close the menu for the line break Shift and Enter put after its trigger", () => {
     const open = listed("compact");
-    const { model, commands } = run(open, { type: "fieldSubmitted", shift: true, text: "/\n", menu: seen("/\n") });
+    const { model, commands } = run(open, { type: "fieldChanged", terminal: T1, text: "/\n", menu: seen("/\n") });
     assert.deepEqual(commands, []);
     assert.deepEqual(viewOf(model), { kind: "closed" });
   });
@@ -240,14 +240,6 @@ describe("the menu's keys", () => {
       ]);
       assert.deepEqual(viewOf(model), { kind: "closed" }, key);
     }
-  });
-
-  it("names one message for each entry of Enter: the field's submit and the menu's binding pick the same row", () => {
-    const open = listed("compact", "clear");
-    const submitted = run(open, { type: "fieldSubmitted", shift: false, text: "/", menu: seen("/") });
-    const bound = run(open, press("enter"));
-    assert.equal(picksOf(submitted.commands).length, 1);
-    assert.deepEqual(picksOf(submitted.commands), picksOf(bound.commands));
   });
 
   it("sends, for Enter with no row, the text the press carried", () => {
@@ -478,7 +470,7 @@ describe("every input of the menu's messages", () => {
     const msgs: ComposerMsg[] = [
       follow("/co"),
       { type: "fieldChanged", terminal: T1, text: "/c", menu: seen("/c") },
-      { type: "fieldSubmitted", shift: false, text: "/", menu: seen("/") },
+      { type: "menuKey", key: "enter", text: "/", seen: seen("/") },
       { type: "menuKey", key: "down", text: "/", seen: seen("/") },
       { type: "menuKey", key: "enter", text: "/", seen: seen("/") },
       { type: "menuRow", index: 1 },

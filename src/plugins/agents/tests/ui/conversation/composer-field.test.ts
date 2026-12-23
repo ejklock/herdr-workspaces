@@ -25,9 +25,12 @@ import {
   quiet,
   sends,
   type,
+  drawnWhole,
+  says,
   works,
   type Chat,
 } from "./card-driver.ts";
+import { boundKeys } from "./bench-context.ts";
 
 const { listedAgents, terminals } = await import("./bench-herdr.ts");
 
@@ -234,14 +237,25 @@ describe("what the field says while empty", () => {
 });
 
 describe("Enter in the field", () => {
-  it("does not send with Shift held", async () => {
+  it("is the card's before it is the field's, so no line break is put in, and Shift and Enter stays the field's", () => {
+    const enters = boundKeys.filter(
+      ({ context, keystroke }) => context.endsWith("> Input") && /enter$/.test(keystroke),
+    );
+    assert.deepEqual(
+      enters.filter(({ context }) => context.startsWith("ChatCardField")).map(({ keystroke }) => keystroke),
+      ["enter", "ctrl-enter"],
+    );
+    // The later of two live bindings of one key wins, so an open menu or list takes Enter before the card.
+    assert.equal(enters[0]?.context, "ChatCardField > Input");
+  });
+
+  it("empties the field and shows the message before the send ends", async () => {
     const chat = await openChat();
     type(chat, "hello");
-    fieldOf(chat).handlers.get("submit")?.({ shift: true }, chat.cx);
-    await quiet(chat);
-    assert.deepEqual(sends(), []);
-    assert.equal(fieldOf(chat).text, "hello");
     enter(chat);
+    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).text === "");
+    assert.equal(fieldOf(chat).text, "");
+    assert.ok(says(drawnWhole(chat), "hello"), "the message is not in the conversation");
     await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
     await quiet(chat);
     assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);

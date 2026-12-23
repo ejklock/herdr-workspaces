@@ -70,6 +70,7 @@ import {
   LIST_BINDINGS,
   LIST_PANE_BINDINGS,
   MENU_BINDINGS,
+  SEND_BINDING,
   sendOtherBinding,
 } from "#ui/composer/view/card.ts";
 import { fieldPlaceholder, SharedComposer } from "#ui/composer/store.ts";
@@ -183,8 +184,8 @@ function lookAtQueue(cx: AsyncContext): LookTask {
 }
 
 /**
- * Binds the keys of the completion menu, the sub-agents' list, the request card and the history, and the key of the send
- * Enter does not do, on the first call; later calls bind nothing.
+ * Binds Enter, the keys of the completion menu, the sub-agents' list, the request card and the history, and the key of the
+ * send Enter does not do, on the first call; later calls bind nothing.
  *
  * @param {AsyncContext} cx - The view's context.
  * @param {boolean} macOS - Whether the window runs on macOS, which says which key does the other send.
@@ -192,7 +193,15 @@ function lookAtQueue(cx: AsyncContext): LookTask {
 function bindKeysOnce(cx: AsyncContext, macOS: boolean): void {
   if (!menuKeysBound) {
     menuKeysBound = true;
-    cx.bind_keys([...MENU_BINDINGS, ...LIST_BINDINGS, ...LIST_PANE_BINDINGS, ...REQUEST_BINDINGS, ...HISTORY_BINDINGS]);
+    // Of two bindings of one key that are both live, the later one wins.
+    cx.bind_keys([
+      SEND_BINDING,
+      ...MENU_BINDINGS,
+      ...LIST_BINDINGS,
+      ...LIST_PANE_BINDINGS,
+      ...REQUEST_BINDINGS,
+      ...HISTORY_BINDINGS,
+    ]);
   }
   if (!sendKeyBound) {
     sendKeyBound = true;

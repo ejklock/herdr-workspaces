@@ -287,6 +287,20 @@ type Landed = { paths: string[] } | { failure: string };
 /** What goes out in one send: the text and the files that go with it. */
 type Outgoing = { text: string; files: readonly Attachment[] };
 
+/** What a send took out of the card at its press, which goes back when the message did not go out. */
+type Taken = Pick<Entry, "draft" | "chips" | "pasteBase">;
+
+/** The card's own send, from its press: what it took, how it treats the prompt, and the message shown as pending. */
+type CardSend = {
+  taken: Taken;
+  /** What goes before a shell command; undefined when the message is not one. */
+  shellPrefix: string | undefined;
+  shown: Shown | undefined;
+  policy: PromptPolicy;
+  /** The pending message; undefined for a shell command, with no conversation shown, or once it was withdrawn. */
+  pending: number | undefined;
+};
+
 /**
  * A send of one terminal that has not answered: the queued message it carries (undefined for the card's own draft) and
  * the time `hc send` was issued, which stays undefined while the prompt is read or the keys of a handshake are sent.
@@ -920,11 +934,68 @@ export class Composer {
       this.queueDraft(terminal, entry);
       return;
     }
-    await this.inFlightWith(terminal, entry, () =>
-      card.button === "stop"
-        ? this.stopTurn(terminal)
-        : this.sendDraft(terminal, entry, text, card.shell ? shellPrefix : undefined, shown, policy),
+    if (card.button === "stop") {
+      await this.inFlightWith(terminal, entry, () => this.stopTurn(terminal));
+      return;
+    }
+    const send = this.takeOut(terminal, entry, card.shell ? shellPrefix : undefined, shown, policy);
+    let landed = false;
+    await this.inFlightWith(
+      terminal,
+      entry,
+      async () => {
+        const outcome = await this.sendTaken(terminal, entry, send);
+        landed = outcome.kind === "sent";
+        return outcome.kind === "failed" ? outcome.reason : undefined;
+      },
+      () => {
+        if (landed) this.release(send.taken.chips.map((file) => file.path));
+        else this.putBack(terminal, entry, send);
+      },
     );
+  }
+
+  /**
+   * Takes the text and the files out of the card for a send, before anything is asked of `hc`, and keeps the message as
+   * pending: `hc send` answers after 0.2 s while Claude Code works and 1.7 s while it is idle, and the card is free
+   * from the press.
+   */
+  private takeOut(
+    terminal: string,
+    entry: Entry,
+    shellPrefix: string | undefined,
+    shown: Shown | undefined,
+    policy: PromptPolicy,
+  ): CardSend {
+    const taken: Taken = { draft: entry.draft, chips: entry.chips, pasteBase: entry.pasteBase };
+    entry.draft = "";
+    entry.chips = [];
+    entry.shell = false;
+    entry.pasteBase = undefined;
+    if (entry.heldFor === undefined) entry.held = undefined;
+    // A message after a paste may go over the prompt's text or not, which the prompt is read for first.
+    const pending =
+      taken.pasteBase === undefined
+        ? this.keepPending(terminal, { text: taken.draft, files: taken.chips, shellPrefix, policy }, shown)
+        : undefined;
+    return { taken, shellPrefix, shown, policy, pending };
+  }
+
+  /**
+   * Puts what a send took back in the card, before what was typed and attached since: it was written first, and the caret
+   * stays with the newer text. A terminal that closed meanwhile has no card, so its pasted pictures are removed.
+   */
+  private putBack(terminal: string, entry: Entry, { taken, pending }: CardSend): void {
+    if (pending !== undefined) this.awaiting.withdraw(terminal, pending);
+    if (this.entries.get(terminal) !== entry) {
+      this.release(taken.chips.map((chip) => chip.path));
+      return;
+    }
+    entry.draft = hasText(entry.draft) ? `${taken.draft}\n${entry.draft}` : taken.draft;
+    const back = new Set(taken.chips.map((chip) => chip.path));
+    entry.chips = [...taken.chips, ...entry.chips.filter((chip) => !back.has(chip.path))];
+    entry.pasteBase = taken.pasteBase;
+    entry.shell = entry.draft.startsWith(SHELL_MARK);
   }
 
   /**
@@ -1028,13 +1099,13 @@ export class Composer {
    */
   private async policyWhilePasteWaits(
     terminal: string,
-    entry: Entry,
+    taken: Taken,
     base: string | undefined,
     shellPrefix: string | undefined,
     policy: PromptPolicy,
   ): Promise<PromptPolicy | "refused"> {
-    if (shellPrefix !== undefined) return (await this.imageWaits(terminal, entry)) ? "refused" : policy;
-    return policy === "check" && base !== undefined ? this.policyAfterPaste(terminal, entry, base) : policy;
+    if (shellPrefix !== undefined) return (await this.imageWaits(terminal, taken)) ? "refused" : policy;
+    return policy === "check" && base !== undefined ? this.policyAfterPaste(terminal, taken, base) : policy;
   }
 
   /**
@@ -1042,23 +1113,23 @@ export class Composer {
    * what it held before the paste followed by image tokens. A prompt read any other way ends the paste's mark, and the
    * send looks at the prompt as any send does; a prompt that cannot be read keeps the mark.
    */
-  private async policyAfterPaste(terminal: string, entry: Entry, base: string): Promise<PromptPolicy> {
+  private async policyAfterPaste(terminal: string, taken: Taken, base: string): Promise<PromptPolicy> {
     const read = this.deps.promptReader(terminal);
     if (read === undefined) return "check";
     const reading = await this.reading(terminal, read);
     if (reading.kind === "draft" && reading.appendable && holdsOnlyImageTokensAfter(base, reading.text))
       return "send-over";
-    if (reading.kind !== "unknown") entry.pasteBase = undefined;
+    if (reading.kind !== "unknown") taken.pasteBase = undefined;
     return "check";
   }
 
   /** Whether the terminal's prompt holds an image token; a prompt read without one ends the paste's mark. */
-  private async imageWaits(terminal: string, entry: Entry): Promise<boolean> {
+  private async imageWaits(terminal: string, taken: Taken): Promise<boolean> {
     const read = this.deps.promptReader(terminal);
     if (read === undefined) return false;
     const reading = await this.reading(terminal, read);
     if (reading.kind === "draft" && IMAGE_TOKEN.test(reading.text)) return true;
-    if (reading.kind !== "unknown") entry.pasteBase = undefined;
+    if (reading.kind !== "unknown") taken.pasteBase = undefined;
     return false;
   }
 
@@ -1088,8 +1159,16 @@ export class Composer {
     return failure;
   }
 
-  /** Runs one press with the terminal marked in flight, and records its failure, if any, on the card. */
-  private async inFlightWith(terminal: string, entry: Entry, act: () => Promise<string | undefined>): Promise<void> {
+  /**
+   * Runs one press with the terminal marked in flight, and records its failure, if any, on the card. `ended` runs once
+   * the press is over, however it ended, before the change is announced.
+   */
+  private async inFlightWith(
+    terminal: string,
+    entry: Entry,
+    act: () => Promise<string | undefined>,
+    ended: () => void = () => undefined,
+  ): Promise<void> {
     this.inFlight.set(terminal, { queued: undefined, issuedAt: undefined });
     entry.error = undefined;
     let failure: string | undefined;
@@ -1101,6 +1180,7 @@ export class Composer {
     } finally {
       this.inFlight.delete(terminal);
     }
+    ended();
     entry.error = failure;
     this.deps.changed();
   }
@@ -1233,14 +1313,21 @@ export class Composer {
     entry.error = undefined;
     entry.triedAt = this.deps.now();
     let outcome: Outcome;
+    let pending: number | undefined;
+    // Its row says "Sending…" meanwhile, so the message is pending only once the prompt was found free.
+    const going = (): void => {
+      pending = this.keepPending(terminal, { ...message, shellPrefix: undefined, policy }, shown);
+      if (pending !== undefined) this.deps.changed();
+    };
     try {
       this.deps.changed();
-      outcome = await this.send(terminal, entry, message, undefined, shown, policy);
+      outcome = await this.send(terminal, entry, message, undefined, policy, going);
     } catch (error) {
       outcome = { kind: "failed", reason: thrownReason(error) };
     } finally {
       this.inFlight.delete(terminal);
     }
+    if (outcome.kind !== "sent" && pending !== undefined) this.awaiting.withdraw(terminal, pending);
     this.settleQueued(terminal, entry, message, outcome, flight);
     this.deps.changed();
   }
@@ -1295,84 +1382,55 @@ export class Composer {
   }
 
   /**
-   * Sends the text of the press and the card's files, and on success clears what went. Why it failed; undefined when it
-   * worked or when the prompt held text, which the entry then records.
+   * Sends what a press took out of the card. While a paste waits, the prompt says first how the message goes; a shell
+   * command that would be typed after its image is held, and the card says why.
    */
-  private async sendDraft(
-    terminal: string,
-    entry: Entry,
-    text: string,
-    shellPrefix: string | undefined,
-    shown: Shown | undefined,
-    policy: PromptPolicy,
-  ): Promise<string | undefined> {
-    const mark = entry.pasteBase;
-    if (mark === undefined) return this.sendDraftWith(terminal, entry, text, shellPrefix, shown, policy);
-    const chosen = await this.policyWhilePasteWaits(terminal, entry, mark.base, shellPrefix, policy);
-    if (chosen !== "refused") return this.sendDraftWith(terminal, entry, text, shellPrefix, shown, chosen);
-    this.showNotice(entry, IMAGE_BEFORE_SHELL);
-    return undefined;
-  }
-
-  /** Sends the text of the press and the card's files under the policy, and on success clears what went; see `sendDraft`. */
-  private async sendDraftWith(
-    terminal: string,
-    entry: Entry,
-    text: string,
-    shellPrefix: string | undefined,
-    shown: Shown | undefined,
-    policy: PromptPolicy,
-  ): Promise<string | undefined> {
-    const outgoing = { text: commandOf({ draft: text, shell: shellPrefix !== undefined }), files: entry.chips };
-    const outcome = await this.send(terminal, entry, outgoing, shellPrefix, shown, policy);
-    entry.heldFor = undefined;
-    if (outcome.kind === "failed") return outcome.reason;
-    if (outcome.kind === "sent") {
-      if (entry.draft === text) entry.draft = "";
-      entry.pasteBase = undefined;
-      entry.chips = entry.chips.filter((chip) => !outgoing.files.includes(chip));
-      this.release(outgoing.files.map((file) => file.path));
-      entry.shell = entry.draft.startsWith(SHELL_MARK);
+  private async sendTaken(terminal: string, entry: Entry, send: CardSend): Promise<Outcome> {
+    const { taken, shellPrefix, shown } = send;
+    let { policy } = send;
+    if (taken.pasteBase !== undefined) {
+      const chosen = await this.policyWhilePasteWaits(terminal, taken, taken.pasteBase.base, shellPrefix, policy);
+      if (chosen === "refused") {
+        this.showNotice(entry, IMAGE_BEFORE_SHELL);
+        return HELD;
+      }
+      policy = chosen;
+      send.pending = this.keepPending(terminal, { text: taken.draft, files: taken.chips, shellPrefix, policy }, shown);
+      if (send.pending !== undefined) this.deps.changed();
     }
-    return undefined;
+    const text = commandOf({ draft: taken.draft, shell: shellPrefix !== undefined });
+    const outcome = await this.send(terminal, entry, { text, files: taken.chips }, shellPrefix, policy);
+    entry.heldFor = undefined;
+    return outcome;
   }
 
   /**
-   * Sends a message. The `--` ends `hc`'s options, so a message that starts with a dash is text and never an option. A
-   * message that is not a shell command is kept as pending from the start, before the copies and the send, so the chat
-   * shows it at once.
+   * Sends a message. The `--` ends `hc`'s options, so a message that starts with a dash is text and never an option.
    *
    * @param {Outgoing} outgoing - The text and the files that go out.
    * @param {string | undefined} shellPrefix - What goes before a shell command; undefined when the message is not one.
-   * @param {Shown | undefined} shown - What the chat shows at the press.
    * @param {PromptPolicy} policy - `check` looks at the terminal's prompt first and sends nothing when it holds text,
    *   which the entry then records; `send-over` sends over that text.
+   * @param {() => void} [going] - Called once nothing holds the message, before the copies and the send.
    * @returns {Promise<Outcome>} That it went out, that the prompt held text, or why a step failed; a step that threw
    *   (a reader of the prompt, say) is a failure that sent nothing, and never rejects.
    */
   private async send(
     terminal: string,
     entry: Entry,
-    outgoing: Outgoing,
+    { text, files }: Outgoing,
     shellPrefix: string | undefined,
-    shown: Shown | undefined,
     policy: PromptPolicy,
+    going: () => void = () => undefined,
   ): Promise<Outcome> {
-    const { text, files } = outgoing;
-    let pending: number | undefined;
     try {
       const read = this.readerToCheck(terminal, shellPrefix, policy);
       if (read !== undefined && (await this.holdsDraft(terminal, entry, read))) return HELD;
       entry.held = undefined;
-      pending = this.keepPending(terminal, { text, files, shellPrefix, policy }, shown);
-      // The press asked for a redraw before the screen was read; the view draws a message recorded after that only when told.
-      if (pending !== undefined && read !== undefined) this.deps.changed();
+      going();
       const failure = await this.deliver(terminal, text, files, shellPrefix, policy);
-      if (failure === undefined) return SENT;
-      if (pending !== undefined) this.awaiting.withdraw(terminal, pending);
-      return { kind: "failed", reason: failure };
+      return failure === undefined ? SENT : { kind: "failed", reason: failure };
     } catch (error) {
-      if (pending !== undefined) this.awaiting.withdraw(terminal, pending);
       return error instanceof Withdrawn ? WITHDRAWN : { kind: "failed", reason: thrownReason(error) };
     }
   }

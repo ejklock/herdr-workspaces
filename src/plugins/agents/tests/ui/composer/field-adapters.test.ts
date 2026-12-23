@@ -140,17 +140,6 @@ describe("the field as a source of messages", () => {
     ]);
   });
 
-  it("sends Enter with the text the field held and what the menu follows, with Shift or without", () => {
-    const heard = heardFrom((listener) => {
-      listener.submitted(false, "hello");
-      listener.submitted(true, "hello\n");
-    });
-    assert.deepEqual(heard, [
-      { type: "composer", msg: { type: "fieldSubmitted", shift: false, text: "hello", menu: FOLLOWED } },
-      { type: "composer", msg: { type: "fieldSubmitted", shift: true, text: "hello\n", menu: FOLLOWED } },
-    ]);
-  });
-
   it("sends the keyboard gained and lost", () => {
     const heard = heardFrom((listener) => {
       listener.focused(true);
@@ -177,17 +166,6 @@ describe("the field as a source of messages", () => {
     }).start((msg) => void heard.push(msg), host);
     recording.heard()?.pastedOther();
     assert.deepEqual(heard, [{ type: "composer", msg: { type: "pasteWithoutText", terminal: undefined } }]);
-  });
-
-  it("sends a change and an Enter of the same frame as two messages, the change first", () => {
-    const heard = heardFrom((listener) => {
-      listener.changed("hello");
-      listener.submitted(false, "hello");
-    });
-    assert.deepEqual(
-      heard.map((msg) => (msg.type === "composer" ? msg.msg.type : msg.type)),
-      ["fieldChanged", "fieldSubmitted"],
-    );
   });
 
   it("hears the field no more once stopped", () => {
