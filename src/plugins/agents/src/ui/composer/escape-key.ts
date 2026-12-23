@@ -3,7 +3,7 @@
 
 import type { Status } from "#chat-view/state.ts";
 
-/** What Esc does now; "close-menu" is the menu's own key, which takes the Esc before the chat sees it. */
+/** What Esc does now; "close-menu" is left to the menu's own key, unless the menu opened after the last draw. */
 export type EscapeAction = "close-menu" | "clear-highlight" | "leave-sub-agent" | "interrupt" | "none";
 
 /** What the chat holds at an Esc. */

@@ -18,7 +18,7 @@ import { listedSubAgents } from "#chat-view/subagent-lines.ts";
 
 /** What the presses read, and where they send. */
 export type PressParts = {
-  readonly frame: Pick<DrawnFrame, "model" | "subAgent" | "send">;
+  readonly frame: Pick<DrawnFrame, "model" | "subAgent" | "send" | "holds">;
   readonly between: Pick<BetweenDraws, "terminal" | "target" | "button" | "turns" | "pending" | "menuSeen">;
   readonly keyboard: {
     /** The input card's field, whose kit state is another one after the field was made again. */
@@ -186,8 +186,8 @@ function historyReading(parts: PressParts): HistoryReading {
 }
 
 /**
- * The message of an Esc now: the agent's status read at the press, the menu as the last draw showed it, and what only the
- * chat knows of a sub-agent's view and of a stop that waits, whatever the card's button shows.
+ * The message of an Esc now: the agent's status read at the press, the menu and the field as the last draw had them, and what
+ * only the chat knows of a sub-agent's view and of a stop that waits, whatever the card's button shows.
  */
 function escapeMessage({ frame, between, session, composer, clock }: PressParts): ComposerMsg {
   const { terminal, status } = between.target();
@@ -197,6 +197,7 @@ function escapeMessage({ frame, between, session, composer, clock }: PressParts)
     terminal,
     status,
     menuOpen: menuView(frame.model.composer.menu).kind !== "closed",
+    fieldDrawn: frame.holds("field"),
     // Read for the press itself: a highlight the program holds may be newer than the one the last draw showed.
     entries: listEntryKeys(session),
     ...subAgentShownIn(frame.subAgent),

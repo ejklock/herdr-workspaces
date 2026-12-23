@@ -53,7 +53,7 @@ export type CardInputs = {
 };
 
 /** What the chat holds for an Esc: the menu and the highlight as the last draw showed them, and what only the screen knows. */
-export type EscapeFacts = Pick<CardFacts, "composer" | "entries" | "status" | "subAgentShown" | "pinned"> & {
+type EscapeFacts = Pick<CardFacts, "composer" | "entries" | "status" | "subAgentShown" | "pinned"> & {
   /** Whether a stop that succeeded waits for the agent's status to leave working. */
   stopping: boolean;
 };
@@ -64,7 +64,7 @@ export type EscapeFacts = Pick<CardFacts, "composer" | "entries" | "status" | "s
  * @param {EscapeFacts} facts - What the chat holds.
  * @returns {EscapeNow} What `escapeAction` decides from.
  */
-export function escapeNow(facts: EscapeFacts): EscapeNow {
+function escapeNow(facts: EscapeFacts): EscapeNow {
   return {
     menuOpen: menuView(facts.composer.menu).kind !== "closed",
     highlighted: highlightedIn(facts.composer, facts.entries) !== undefined,

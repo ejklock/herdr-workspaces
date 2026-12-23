@@ -2,6 +2,7 @@
 // Enter, clicking the card's buttons, pressing Esc. The helpers read the field the chat made last, so a field the chat
 // remakes for another placeholder is the one a test types into next.
 import assert from "node:assert/strict";
+import { mock } from "node:test";
 import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import type { RecordedField } from "./bench-base.ts";
 import {
@@ -19,6 +20,8 @@ import {
   type View,
 } from "./bench-mounted.ts";
 import { longTranscript } from "./long-transcript.ts";
+
+const { TextareaState } = await import("./bench-base.ts");
 
 export type Chat = { readonly view: View; readonly cx: Cx; readonly terminal: string; readonly from: number };
 
@@ -171,6 +174,11 @@ export const interrupts = (): string[][] => hcCalls.filter((call) => call[0] ===
 
 export const idOf = (node: ElementNode): unknown => node.calls.find((call) => call.name === "id")?.args[0];
 
+/** Whether the completion menu is drawn over the card, with its rows or with what it says while it has none. */
+export const menuDrawn = (chat: Chat): boolean =>
+  findNode(drawn(chat.view, chat.cx), (node) => ["chat-menu", "chat-menu-message"].includes(String(idOf(node)))) !==
+  undefined;
+
 /** Draws until the person could use the card: its terminal is shown, its conversation is drawn and its field holds the draft. */
 export async function opened(chat: Chat): Promise<Chat> {
   layOut(chat.view, chat.cx);
@@ -222,3 +230,16 @@ export async function asksOver(chat: Chat, ms: number, act: () => void = () => u
 
 /** Draws until the draws that follow ask for nothing more, so a later ask is the action's; fails if they never stop. */
 export const quiet = (chat: Chat): Promise<void> => drawnUntilStill(chat.view, chat.cx);
+
+/**
+ * Has every field made from now on report its caret after its text, as typing leaves it; the bench's own says the
+ * start, where no menu opens.
+ */
+export function caretAfterTyping(): void {
+  const make = TextareaState.new;
+  mock.method(TextareaState, "new", (options?: { placeholder?: string }) => {
+    const state = make(options);
+    const end = () => state.value().length;
+    return { ...state, selected_range: () => ({ start: end(), end: end() }) };
+  });
+}

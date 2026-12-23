@@ -256,6 +256,7 @@ describe("a message of the request card", () => {
         terminal: "t1",
         status: "working",
         menuOpen: false,
+        fieldDrawn: true,
         entries: [],
         subAgentShown: false,
         pinned: false,

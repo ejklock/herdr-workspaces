@@ -235,6 +235,7 @@ describe("Esc", () => {
     terminal: "t1",
     status: "idle",
     menuOpen: false,
+    fieldDrawn: false,
     entries: ["main", "sub"],
     subAgentShown: false,
     pinned: false,

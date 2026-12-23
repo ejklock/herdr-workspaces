@@ -148,6 +148,7 @@ const esc = (at: number, over: Partial<Extract<ComposerMsg, { type: "escape" }>>
   terminal: T1,
   status: "working",
   menuOpen: false,
+  fieldDrawn: true,
   entries: ENTRIES,
   subAgentShown: false,
   pinned: false,

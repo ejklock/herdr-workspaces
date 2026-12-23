@@ -6,13 +6,27 @@
 // latest draw tracks it (`bench-context.ts`), and Esc below reaches the chat only from the element that holds the keyboard
 // (`escapeFromKeyboard`). It does not model Herdr's focus events (a blur of an element that left the tree), key bindings
 // or the order of the window's frames, so the real app's Esc is proved in the Docker harness's `herdr` mode.
-import { afterEach, describe, it } from "node:test";
+import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { drawnUntil, keyboard, resetBench } from "./bench-mounted.ts";
-import { entryHighlighted, escape, listKey, quiet, type Chat } from "./card-driver.ts";
+import {
+  caretAfterTyping,
+  click,
+  entryHighlighted,
+  escape,
+  interrupts,
+  listKey,
+  menuDrawn,
+  quiet,
+  type,
+  type Chat,
+} from "./card-driver.ts";
 import { hasCard, keyboardOnView, shownType, subAgentShown, withSubAgentOpen } from "./sub-agent-driver.ts";
 
-afterEach(resetBench);
+afterEach(() => {
+  mock.restoreAll();
+  resetBench();
+});
 
 /** Whether the keyboard is on the card's field and the field is drawn, which is where the keyboard reaches the chat's own Esc. */
 const keyboardOnDrawnField = (chat: Chat): boolean => typeof keyboard.holder?.gained === "function" && hasCard(chat);
@@ -68,6 +82,45 @@ describe("Esc from the keyboard's holder in a sub-agent's conversation", () => {
     await quiet(chat);
     assert.equal(subAgentShown(chat), false, "the second Esc left the sub-agent's conversation shown");
     assert.equal(hasCard(chat), true);
+  });
+});
+
+describe("Esc in a sub-agent's view opened over the card's open completion menu", () => {
+  /** The chat with a slash typed and its menu drawn, and then the sub-agent's entry clicked. */
+  async function openedOverMenu(place: "chat" | "pane"): Promise<Chat> {
+    caretAfterTyping();
+    const chat = await withSubAgentOpen(place);
+    escapeFromKeyboard(chat);
+    await drawnUntil(chat.view, chat.cx, () => !subAgentShown(chat) && keyboardOnDrawnField(chat));
+    type(chat, "/");
+    await drawnUntil(chat.view, chat.cx, () => menuDrawn(chat));
+    click(chat, "Show reviewer: review the parser");
+    await drawnUntil(chat.view, chat.cx, () => subAgentShown(chat));
+    await quiet(chat);
+    // The Esc that gave the main conversation back came before; one within a fraction of a second is the same press.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    return chat;
+  }
+
+  for (const [route, press] of [
+    ["the list's key", (chat: Chat) => listKey(chat, "escape")],
+    ["the root's key", escape],
+  ] as const)
+    it(`in place of the pane gives the main conversation back at once by ${route}, since no menu is drawn`, async () => {
+      const chat = await openedOverMenu("pane");
+      assert.equal(menuDrawn(chat), false);
+      press(chat);
+      await quiet(chat);
+      assert.equal(subAgentShown(chat), false, "the first Esc left the sub-agent's conversation shown");
+      assert.deepEqual(interrupts(), []);
+    });
+
+  it("above the card leaves the sub-agent shown, since the menu is drawn and its own key closes it", async () => {
+    const chat = await openedOverMenu("chat");
+    assert.equal(menuDrawn(chat), true);
+    escape(chat);
+    await quiet(chat);
+    assert.equal(subAgentShown(chat), true);
   });
 });
 

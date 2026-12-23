@@ -7,19 +7,19 @@ import { ESC_SAME_PRESS_MS } from "#ui/composer/escape-key.ts";
 import { drawn, drawnUntil, resetBench } from "./bench-mounted.ts";
 import {
   argOf,
+  caretAfterTyping,
   escape,
   every,
   handlerOf,
   idOf,
   interrupts,
   keptEscape,
+  menuDrawn,
   openChat,
   quiet,
   type,
   type Chat,
 } from "./card-driver.ts";
-
-const { TextareaState } = await import("./bench-base.ts");
 
 afterEach(() => {
   mock.restoreAll();
@@ -91,23 +91,6 @@ describe("a folded row pressed before the next draw", () => {
     assert.deepEqual([rowNow(chat, first.row), rowNow(chat, second.row)], [OPEN, OPEN]);
   });
 });
-
-const menuDrawn = (chat: Chat): boolean =>
-  findNode(drawn(chat.view, chat.cx), (node) => ["chat-menu", "chat-menu-message"].includes(String(idOf(node)))) !==
-  undefined;
-
-/**
- * Has every field made from now on report its caret after its text, as typing leaves it; the bench's own says the
- * start, where no menu opens.
- */
-function caretAfterTyping(): void {
-  const make = TextareaState.new;
-  mock.method(TextareaState, "new", (options?: { placeholder?: string }) => {
-    const state = make(options);
-    const end = () => state.value().length;
-    return { ...state, selected_range: () => ({ start: end(), end: end() }) };
-  });
-}
 
 /** A chat of a working agent with its card drawn, in whose field a slash opens the completion menu. */
 async function workingWithMenu(): Promise<Chat> {

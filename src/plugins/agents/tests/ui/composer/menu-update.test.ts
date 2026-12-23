@@ -279,6 +279,7 @@ const escape = (over: Partial<Extract<ComposerMsg, { type: "escape" }>> = {}): C
   terminal: T1,
   status: "working",
   menuOpen: false,
+  fieldDrawn: true,
   entries: ["main"],
   subAgentShown: false,
   pinned: false,
@@ -336,6 +337,13 @@ describe("the chat's own Esc after an edit the last draw does not show", () => {
     assert.deepEqual(rowNames(model), ["clear"]);
     assert.deepEqual(commands, []);
   });
+
+  for (const menuOpen of [true, false])
+    it(`leaves the sub-agent shown in place of the card, whose open menu is not drawn, ${menuOpen ? "seen" : "unseen"} by the last draw`, () => {
+      const { model, commands } = run(listed("clear"), escape({ menuOpen, fieldDrawn: false, subAgentShown: true }));
+      assert.deepEqual(commands, [{ type: "composer.leaveSubAgent" }]);
+      assert.deepEqual(rowNames(model), ["clear"], "the menu is there again with the card");
+    });
 });
 
 describe("the answer of a list read", () => {

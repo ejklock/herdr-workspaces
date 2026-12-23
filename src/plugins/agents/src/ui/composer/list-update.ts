@@ -56,6 +56,13 @@ export function listStep(model: ComposerModel, press: Exclude<KeyedPress, { kind
 }
 
 /**
+ * Whether an open menu is there for Esc to close: as the last draw showed it, or opened since. While the card's field is
+ * not drawn no menu is on the screen, so an open one stays as it is and takes no Esc.
+ */
+const menuTakes = (model: ComposerModel, msg: Extract<ListMsg, { type: "escape" }>): boolean =>
+  msg.fieldDrawn && (msg.menuOpen || menuView(model.menu).kind !== "closed");
+
+/**
  * What Esc does for what the chat saw at the press, in the order `escapeAction` says. A menu that opened after the last
  * draw has no key of its own on the screen yet, so this Esc closes it; one the last draw showed is closed by its own key.
  */
@@ -63,7 +70,7 @@ function escaped(model: ComposerModel, msg: Extract<ListMsg, { type: "escape" }>
   if (sameEscPress(model.lastEscAt, msg.at)) return [model, []];
   const stamped: ComposerModel = { ...model, lastEscAt: msg.at };
   const action = escapeAction({
-    menuOpen: msg.menuOpen || menuView(model.menu).kind !== "closed",
+    menuOpen: menuTakes(model, msg),
     highlighted: highlightedIn(model, msg.entries) !== undefined,
     subAgentShown: msg.subAgentShown,
     pinned: msg.pinned,
