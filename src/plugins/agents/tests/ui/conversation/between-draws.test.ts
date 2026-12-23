@@ -9,6 +9,7 @@ import type { SessionState } from "#chat-view/session.ts";
 import type { StatusLists } from "#chat-view/state.ts";
 import type { Card } from "#ui/composer/store.ts";
 import { betweenDraws } from "#ui/conversation/between-draws.ts";
+import type { SettleField } from "#ui/composer/field.ts";
 import { DrawnFrame } from "#ui/conversation/drawn-frame.ts";
 import type { KeyboardHolder } from "#ui/conversation/keyboard.ts";
 import { initialModel, type Model, type Msg } from "#ui/conversation/model.ts";
@@ -43,10 +44,10 @@ const REQUESTED: Partial<Model> = {
 function made(held?: string) {
   const frame = new DrawnFrame();
   const asks = new KeyboardWatch();
-  const now: { held: string | undefined; state: SessionState; unanswered: boolean } = {
+  const now: { held: string | undefined; state: SessionState; settle: SettleField | undefined } = {
     held,
     state: CONVERSATION,
-    unanswered: false,
+    settle: undefined,
   };
   const sent: Msg[] = [];
   const focused: KeyboardHolder[] = [];
@@ -61,7 +62,7 @@ function made(held?: string) {
     frame,
     asks,
     session: { state: () => now.state },
-    field: { holds: () => now.held, unanswered: () => now.unanswered },
+    field: { holds: () => now.held, unanswered: () => now.settle },
     fieldNow: () => ({ held: now.held, text: "/he", caret: 3, shell: false, now: 9 }),
     keyboard: { request: taking("request"), pane: taking("pane"), field: taking("field") },
     composer: {
@@ -217,15 +218,34 @@ describe("the ask for the keyboard a draw sends", () => {
 });
 
 describe("a field given the keyboard before it was drawn", () => {
-  it("is unsettled from the draw that attaches it, while it says nothing", () => {
+  it("is settled from the draw that attaches it", () => {
     const { between, frame, draw, now } = made();
-    now.unanswered = true;
+    const settled: boolean[] = [];
+    now.settle = (here) => void settled.push(here);
     draw(chat());
-    assert.equal(between.fieldUnsettled(), false);
+    assert.equal(between.fieldUnsettled(), undefined);
     frame.attach("field");
-    assert.equal(between.fieldUnsettled(), true);
-    now.unanswered = false;
-    assert.equal(between.fieldUnsettled(), false);
+    between.fieldUnsettled()?.(true);
+    assert.deepEqual(settled, [true]);
+    now.settle = undefined;
+    assert.equal(between.fieldUnsettled(), undefined);
+  });
+
+  it("is not settled once a press or a draw has something else hold the keyboard", () => {
+    const { between, frame, draw, now } = made();
+    now.settle = () => assert.fail("the field was settled");
+    draw(chat(inPane(undefined)));
+    frame.attach("field");
+    const beforePress = between.fieldUnsettled();
+    assert.ok(beforePress !== undefined);
+    between.choose("a");
+    beforePress(true);
+    draw(chat());
+    frame.attach("field");
+    const beforeDraw = between.fieldUnsettled();
+    assert.ok(beforeDraw !== undefined);
+    draw(chat());
+    beforeDraw(true);
   });
 });
 

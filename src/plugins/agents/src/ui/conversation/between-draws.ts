@@ -7,7 +7,7 @@ import { shownOf, type PendingMessage, type Shown } from "#chat-view/pending.ts"
 import type { KeyboardWatch } from "#chat-view/scroll.ts";
 import type { ChatSession, SessionState } from "#chat-view/session.ts";
 import { statusOfTerminal, type Status, type StatusLists } from "#chat-view/state.ts";
-import type { ComposerField } from "#ui/composer/field.ts";
+import type { ComposerField, SettleField } from "#ui/composer/field.ts";
 import type { MenuSeen } from "#ui/composer/model.ts";
 import type { Button, Composer } from "#ui/composer/store.ts";
 import type { DrawnFrame } from "#ui/conversation/drawn-frame.ts";
@@ -71,8 +71,11 @@ export type BetweenDraws = {
    * waits only for a drawn conversation: it leaves the other pane even when what holds the keyboard is not drawn.
    */
   readonly askDrawn: () => number | undefined;
-  /** Whether the last draw attached a field that was given the keyboard before any draw did and said nothing of it since. */
-  readonly fieldUnsettled: () => boolean;
+  /**
+   * What settles the keyboard the field was given before any draw attached it, when the last draw attached it and it said
+   * nothing since. It does nothing once a press or another draw has the keyboard held by something else.
+   */
+  readonly fieldUnsettled: () => SettleField | undefined;
 };
 
 /** The conversation the session holds now; undefined in any other state. */
@@ -86,6 +89,18 @@ function conversationOf(
 /** What holds the keyboard, as the frame says. */
 const holderIn = ({ model: { session, request, app }, subAgent }: DrawnFrame): KeyboardHolder =>
   keyboardHolder({ session, request, subAgent, app });
+
+/** Whether the field is what holds the keyboard and the last draw attached it. */
+const fieldHolds = (frame: DrawnFrame): boolean => holderIn(frame) === "field" && frame.holds("field");
+
+/** What settles the field's keyboard after the last draw, while no press and no other draw moves it from the field. */
+function unsettledIn(frame: DrawnFrame, field: Pick<ComposerField, "unanswered">): SettleField | undefined {
+  const settle = fieldHolds(frame) ? field.unanswered() : undefined;
+  if (settle === undefined) return undefined;
+  return (here) => {
+    if (fieldHolds(frame)) settle(here);
+  };
+}
 
 /**
  * What the last draw says of its ask: whether it attached what the ask waits for. The message of a chat with no
@@ -154,6 +169,6 @@ export function betweenDraws(parts: BetweenDrawsParts): BetweenDraws {
       if (chosen(frame, callId)) focusHolder();
     },
     askDrawn: () => parts.asks.due(frame.model.keyboard.due, attachedIn(frame, shown())),
-    fieldUnsettled: () => frame.holds("field") && field.unanswered(),
+    fieldUnsettled: () => unsettledIn(frame, field),
   };
 }

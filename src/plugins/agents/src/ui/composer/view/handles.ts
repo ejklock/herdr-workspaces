@@ -1,7 +1,7 @@
 // The composer's text field on the kit's retained multi-line state. This is the one place that makes the kit's `TextareaState`
 // for the input card; the program reaches it only through the port in `../field.ts`.
 import { TextareaState } from "gpui-base";
-import type { ComposerField, FieldEvents } from "../field.ts";
+import type { ComposerField, FieldEvents, SettleField } from "../field.ts";
 
 /** The composer's field with the kit's state behind it, which the card draws and the completion menu and the history read. */
 export type ComposerFieldHandle = ComposerField & {
@@ -18,27 +18,31 @@ export type ComposerFieldHandle = ComposerField & {
  * that asked for it.
  */
 class FieldKeyboard {
-  held = false;
-  /** Whether the last remake's give still waits for the field's word. */
-  unanswered = false;
+  private held = false;
+  /** The field a remake gave the keyboard, while it said nothing of it. */
+  private given: Pick<TextareaState, "focus"> | undefined;
 
   /** The field in use said that it gained or lost the keyboard. */
   said(held: boolean): void {
     this.held = held;
-    this.unanswered = false;
+    this.given = undefined;
   }
 
-  /** The field in use was replaced: whether the new one is to be given the keyboard. */
-  passOn(): boolean {
-    this.unanswered = this.held;
-    return this.held;
+  /** The field in use was replaced by `next`, which is given the keyboard if that one had it. */
+  passOn(next: Pick<TextareaState, "focus">): void {
+    this.given = this.held ? next : undefined;
+    this.given?.focus();
   }
 
-  /** A give still unanswered is over: whether the field is to be given the keyboard again, which it is only `here`. */
-  settle(here: boolean): boolean {
-    if (!this.unanswered) return false;
-    this.said(here);
-    return here;
+  /** What settles the give still unanswered; undefined when none is. */
+  unanswered(): SettleField | undefined {
+    const { given } = this;
+    if (given === undefined) return undefined;
+    return (here) => {
+      if (this.given !== given) return;
+      this.said(here);
+      if (here) given.focus();
+    };
   }
 }
 
@@ -99,12 +103,9 @@ export function makeComposerField(placeholder: string, maxRows: number): Compose
       says = next;
       state.release();
       state = make(next);
-      if (keyboard.passOn()) state.focus();
+      keyboard.passOn(state);
     },
-    unanswered: () => keyboard.unanswered,
-    settle: (here) => {
-      if (keyboard.settle(here)) state.focus();
-    },
+    unanswered: () => keyboard.unanswered(),
     listen: (listener) => {
       events = listener;
       return () => {

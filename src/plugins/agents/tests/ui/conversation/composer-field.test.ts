@@ -150,7 +150,7 @@ describe("what the field says while empty", () => {
     const second = await remadeFor(chat, "working");
     const third = await remadeFor(chat, "idle");
     assert.equal(second.focuses, 1, "the first remake did not give its field the keyboard");
-    assert.ok(third.focuses > 0, "the second remake did not give its field the keyboard");
+    assert.equal(third.focuses, 1, "the second remake did not give its field the keyboard");
     assert.equal(keyboard.holder, holderOf(third));
   });
 

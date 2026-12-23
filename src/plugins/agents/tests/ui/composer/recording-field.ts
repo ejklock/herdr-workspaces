@@ -40,8 +40,7 @@ export function recordingField(initial: { holds?: string; text?: string; placeho
       says = placeholder;
       told.push(`remake ${placeholder}`);
     },
-    unanswered: () => false,
-    settle: (here) => void told.push(`settle ${here}`),
+    unanswered: () => undefined,
     listen: (events) => {
       listener = events;
       listeners += 1;

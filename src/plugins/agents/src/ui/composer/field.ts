@@ -10,6 +10,12 @@ export type FieldEvents = {
   readonly pastedOther: () => void;
 };
 
+/**
+ * Settles the keyboard one field was given and said nothing of: with the focus still `here`, with the chat, the field is
+ * given it again; else it counts as without it. Does nothing once another field took its place or it said something.
+ */
+export type SettleField = (here: boolean) => void;
+
 /** The retained text field: filled, remade and focused by commands, heard through its events. */
 export type ComposerField = {
   /** The terminal whose draft the field holds; undefined until the field was filled once. */
@@ -35,16 +41,12 @@ export type ComposerField = {
    * arrive, are not heard.
    */
   readonly remake: (placeholder: string) => void;
-  /** Whether a remake gave the field in use the keyboard and the field said nothing of it since. */
-  readonly unanswered: () => boolean;
   /**
-   * Settles a give the field has not answered, once a draw attached the field; nothing while there is none. Herdr takes
-   * the keyboard, with no word, from a field it was given to when the window paints a frame before the chat draws that
-   * field (seen in 0.1.21 with the next draw 250 ms late), so the field is given it again.
-   *
-   * @param {boolean} here - Whether the focus is still with the chat; when it is not, the field counts as without it.
+   * What settles the keyboard a remake gave the field in use, for once a draw attached that field; undefined when none
+   * did or the field said something of it since. Herdr takes the keyboard, with no word, from a field it was given to
+   * when the window paints a frame before the chat draws that field (seen in 0.1.21 with the next draw 250 ms late).
    */
-  readonly settle: (here: boolean) => void;
+  readonly unanswered: () => SettleField | undefined;
   /**
    * Starts sending the field's events to `events`, through every field the handle makes.
    *

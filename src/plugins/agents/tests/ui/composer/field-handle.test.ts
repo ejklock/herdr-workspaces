@@ -183,19 +183,19 @@ describe("a field made again that said nothing of the keyboard it was given", ()
 
   it("is given it again, once", () => {
     const handle = remadeUnheard();
-    assert.equal(handle.unanswered(), true);
-    handle.settle(true);
+    const settle = handle.unanswered();
+    settle?.(true);
     assert.equal(newest().focuses, 2);
-    assert.equal(handle.unanswered(), false);
-    handle.settle(true);
+    assert.equal(handle.unanswered(), undefined);
+    settle?.(true);
     assert.equal(newest().focuses, 2);
   });
 
   it("is not given it again once the focus left the chat, nor is the next field made", () => {
     const handle = remadeUnheard();
-    handle.settle(false);
+    handle.unanswered()?.(false);
     assert.equal(newest().focuses, 1);
-    assert.equal(handle.unanswered(), false);
+    assert.equal(handle.unanswered(), undefined);
     handle.remake("Reply");
     assert.equal(newest().focuses, 0);
   });
@@ -203,18 +203,27 @@ describe("a field made again that said nothing of the keyboard it was given", ()
   it("is not given it again after it said it has it or lost it", () => {
     for (const event of ["focus", "blur"] as const) {
       const handle = remadeUnheard();
+      const settle = handle.unanswered();
       tell(newest(), event);
-      assert.equal(handle.unanswered(), false);
-      handle.settle(true);
+      assert.equal(handle.unanswered(), undefined);
+      settle?.(true);
       assert.equal(newest().focuses, 1);
     }
+  });
+
+  it("leaves the field that took its place to its own settling", () => {
+    const handle = remadeUnheard();
+    const settle = handle.unanswered();
+    handle.remake("Reply");
+    settle?.(true);
+    assert.equal(newest().focuses, 1);
+    handle.unanswered()?.(true);
+    assert.equal(newest().focuses, 2);
   });
 
   it("waits for no word when the field was made again without the keyboard", () => {
     const handle = makeComposerField("Ask", 4);
     handle.remake("Message");
-    assert.equal(handle.unanswered(), false);
-    handle.settle(true);
-    assert.equal(newest().focuses, 0);
+    assert.equal(handle.unanswered(), undefined);
   });
 });

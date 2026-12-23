@@ -233,29 +233,27 @@ describe("the field given the keyboard before it was drawn", () => {
     const { deps, host } = mounted();
     const told: boolean[] = [];
     host.focus = at;
-    settleField({ settle: (here) => void told.push(here) }, deps, own);
+    settleField((here) => void told.push(here), deps, own);
     return told;
   };
 
-  it("has it here while the focus is on the chat's pane, on nothing, or the chat knows no pane of its own", () => {
+  it("has it here while the focus is on the chat's pane or on nothing", () => {
     assert.deepEqual(settled(onPane("p1"), "p1"), [true]);
     assert.deepEqual(settled(null, "p1"), [true]);
-    assert.deepEqual(settled(onPane("p2"), undefined), [true]);
   });
 
-  it("does not have it here once the focus is on another pane or a terminal in none", () => {
+  it("does not have it here once the focus is elsewhere, or while the chat knows no pane of its own", () => {
     assert.deepEqual(settled(onPane("p2"), "p1"), [false]);
     assert.deepEqual(settled(onTerminalInNoPane, "p1"), [false]);
+    assert.deepEqual(settled(null, undefined), [false]);
   });
 
   it("throws nothing when the field does, and writes the reason", () => {
     const { deps, lines } = mounted();
-    const field = {
-      settle: () => {
-        throw new Error("released");
-      },
+    const broken = (): void => {
+      throw new Error("released");
     };
-    settleField(field, deps, "p1");
+    settleField(broken, deps, "p1");
     assert.deepEqual(lines, ["The keyboard was not given again: Error: released"]);
   });
 });

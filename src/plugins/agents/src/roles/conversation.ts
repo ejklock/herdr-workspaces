@@ -228,8 +228,11 @@ export default class ChatView extends View {
   /** The small views of the words that move with the clock; undefined for the hidden copy, which draws none. */
   private clocks: ClockSlots<ClockEntity> | undefined;
   private mounted: ProgramCopy | undefined;
-  /** Sends the ask for the keyboard that the draw just made is to give, if it is; undefined for the hidden copy. */
-  private sendAskDrawn: (() => void) | undefined;
+  /**
+   * Settles the keyboard of a field the draw just made was the first to attach, and sends the ask for the keyboard that
+   * draw is to give, if it is; undefined for the hidden copy.
+   */
+  private afterDraw: (() => void) | undefined;
   /** Drops what this copy claims of the panes; undefined for the hidden copy, which claims none. */
   private leavePanes: (() => void) | undefined;
 
@@ -346,10 +349,11 @@ export default class ChatView extends View {
     };
     // From a task right after the draw, since a render sends the program nothing; the program has the keyboard given by a
     // command, which runs with the ones asked before it.
-    this.sendAskDrawn = () => {
+    this.afterDraw = () => {
       // Before the ask, which may be for something else than the field.
-      if (between.fieldUnsettled()) {
-        cx.timer.after(0, () => settleField(field, keyboardDeps, frame.model.ownPane.own));
+      const settle = between.fieldUnsettled();
+      if (settle !== undefined) {
+        cx.timer.after(0, () => settleField(settle, keyboardDeps, frame.model.ownPane.own));
       }
       const seq = between.askDrawn();
       if (seq !== undefined) cx.timer.after(0, () => frame.send({ type: "keyboard", msg: { type: "drawn", seq } }));
@@ -435,7 +439,7 @@ export default class ChatView extends View {
     const drawn = this.mounted.render();
     // After the loop's draw, so the task comes after the one that runs the draw's commands: a field is filled before it
     // takes the keyboard.
-    this.sendAskDrawn?.();
+    this.afterDraw?.();
     return drawn;
   }
 
