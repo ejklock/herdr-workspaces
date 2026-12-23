@@ -346,6 +346,14 @@ describe("the chat's own Esc after an edit the last draw does not show", () => {
     });
 });
 
+describe("the chat's own Esc while the request card is drawn in place of the input card", () => {
+  it("interrupts a working agent, whatever menu the input card left open", () => {
+    const { model, commands } = run(listed("clear"), escape({ menuOpen: true, fieldDrawn: false }));
+    assert.deepEqual(commands, [INTERRUPT]);
+    assert.deepEqual(rowNames(model), ["clear"]);
+  });
+});
+
 describe("the answer of a list read", () => {
   it("fills the rows of the open menu, whatever draws came between", () => {
     const first = run(initialComposer, follow("/c"));

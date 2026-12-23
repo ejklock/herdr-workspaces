@@ -271,10 +271,13 @@ export class VirtualHost implements Herdr {
     this.focus = pane;
   }
 
-  /** A mods reload: the running block stops where it waits, and the next one starts. */
+  /**
+   * A mods reload: the running block stops where it waits, or is closed and has to stop what it runs itself, and the next
+   * one starts.
+   */
   async reload(): Promise<void> {
     if (this.closes) this.view?.close();
-    this.block.stopped = true;
+    else this.block.stopped = true;
     await this.pass(BOOT_MS);
     this.start();
   }
