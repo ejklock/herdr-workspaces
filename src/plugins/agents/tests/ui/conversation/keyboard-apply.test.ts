@@ -62,6 +62,28 @@ const COUNTED_MS = 300;
 
 const fieldHasKeyboard = (chat: Chat): boolean => keyboard.holder === holderOf(fieldOf(chat));
 
+/** Waits for one more look of the chat at the focus, which no draw is needed for. */
+async function lookedAtTheFocus(): Promise<void> {
+  const { reads } = paneFocus;
+  await waitUntil(() => paneFocus.reads > reads, 2000);
+}
+
+/**
+ * Takes the keyboard elsewhere until it stays there and the chat rests. On a loaded machine a chat can rest before it gave
+ * what its opening asked for, and would give the keyboard to its field after it was taken.
+ */
+async function takenElsewhere(chat: Chat): Promise<void> {
+  do {
+    takeKeyboard(elsewhere);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- each try must rest before the keyboard is read
+    await lookedAtTheFocus();
+    // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+    await quiet(chat);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+    await lookedAtTheFocus();
+  } while (keyboard.holder !== elsewhere);
+}
+
 /** How many times any of the chat's fields was given the keyboard. */
 const focusCalls = (chat: Chat): number => fields.slice(chat.from).reduce((total, field) => total + field.focuses, 0);
 
@@ -384,6 +406,8 @@ for (const events of ["on time", "a draw late"] as const) {
         const chat = await open();
         if (from === "elsewhere") takeKeyboard(elsewhere);
         await quiet(chat);
+        // A look that comes between the click and its give adds a draw, so the click comes right after one.
+        await lookedAtTheFocus();
         const root = findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "chat-root");
         const asks = await asksOver(chat, COUNTED_MS, () => handlerOf(root, "on_mouse_down")({}, chat.cx));
         assert.ok(fieldHasKeyboard(chat));
@@ -524,8 +548,7 @@ for (const events of ["on time", "a draw late"] as const) {
       paneFocus.pane = "p1";
       const chat = await openChat();
       await quiet(chat);
-      takeKeyboard(elsewhere);
-      await quiet(chat);
+      await takenElsewhere(chat);
       delayEvents();
       return chat;
     };
@@ -539,6 +562,35 @@ for (const events of ["on time", "a draw late"] as const) {
       await undrawn();
       sendCommand("focus");
       paneFocus.pane = "p1";
+    }
+
+    /**
+     * Draws one frame for the ask that waits and holds the task that runs the give it sent, until the function given back
+     * is called. The tasks the chat sets to run right after are held and run by hand; one set before is let run first,
+     * since the chat sets no other while it waits.
+     */
+    async function heldAfterItsFrame(chat: Chat): Promise<() => void> {
+      const { timer } = chat.cx;
+      const { after } = timer;
+      const held: (() => void)[] = [];
+      timer.after = (ms, handler) => {
+        if (ms > 0) return after(ms, handler);
+        held.push(() => handler(chat.cx));
+        return { cancel: () => undefined, is_done: () => false };
+      };
+      const runHeld = (): void => {
+        for (const task of held.splice(0)) task();
+      };
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      while (held.length > 0) runHeld();
+      chat.view.render(chat.cx);
+      endDraw();
+      runHeld();
+      assert.ok(held.length > 0, "the frame asked for no give");
+      return () => {
+        timer.after = after;
+        runHeld();
+      };
     }
 
     it("is given to the field when the focus is still on the pane at the first draw, however late", async () => {
@@ -563,29 +615,11 @@ for (const events of ["on time", "a draw late"] as const) {
       const chat = await openOnItsPane();
       await commandedFromElsewhere();
       await letAnswersRun();
-      // The tasks the chat sets to run right after are held, and run by hand: first the frame's own, which asks for the
-      // give, then, only after a look found the focus gone, the one that runs the command.
-      const { timer } = chat.cx;
-      const { after } = timer;
-      const held: (() => void)[] = [];
-      timer.after = (ms, handler) => {
-        if (ms > 0) return after(ms, handler);
-        held.push(() => handler(chat.cx));
-        return { cancel: () => undefined, is_done: () => false };
-      };
-      const runHeld = (): void => {
-        for (const task of held.splice(0)) task();
-      };
-      chat.view.render(chat.cx);
-      endDraw();
-      runHeld();
-      assert.ok(held.length > 0, "the frame asked for no give");
+      const runGive = await heldAfterItsFrame(chat);
 
       paneFocus.pane = "p2";
-      const reads = paneFocus.reads;
-      await waitUntil(() => paneFocus.reads > reads);
-      timer.after = after;
-      runHeld();
+      await lookedAtTheFocus();
+      runGive();
       await letAnswersRun();
       await quiet(chat);
       assert.equal(keyboard.holder, elsewhere, "the chat the person left took the keyboard");
@@ -600,12 +634,6 @@ for (const events of ["on time", "a draw late"] as const) {
       await quiet(chat);
       assert.ok(fieldHasKeyboard(chat), "the click did not give the field the keyboard");
     });
-
-    /** Waits for one more look of the chat at the focus, which no draw is needed for. */
-    const lookedAtTheFocus = async (): Promise<void> => {
-      const { reads } = paneFocus;
-      await waitUntil(() => paneFocus.reads > reads, 2000);
-    };
 
     /**
      * The person stands on another pane and the focus comes back to the chat's, which leaves an ask that waits for a
@@ -642,26 +670,11 @@ for (const events of ["on time", "a draw late"] as const) {
      * runs. Nothing is drawn after that frame.
      */
     async function focusMovedAfterTheFrame(chat: Chat, move: () => void): Promise<void> {
-      const { timer } = chat.cx;
-      const { after } = timer;
-      const held: (() => void)[] = [];
-      timer.after = (ms, handler) => {
-        if (ms > 0) return after(ms, handler);
-        held.push(() => handler(chat.cx));
-        return { cancel: () => undefined, is_done: () => false };
-      };
-      const runHeld = (): void => {
-        for (const task of held.splice(0)) task();
-      };
-      chat.view.render(chat.cx);
-      endDraw();
-      runHeld();
-      assert.ok(held.length > 0, "the frame asked for no give");
+      const runGive = await heldAfterItsFrame(chat);
 
       move();
       await lookedAtTheFocus();
-      timer.after = after;
-      runHeld();
+      runGive();
       await letAnswersRun();
     }
 
