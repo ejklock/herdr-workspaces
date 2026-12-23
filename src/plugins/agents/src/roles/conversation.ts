@@ -44,7 +44,15 @@ import {
 } from "#adapters/composer.ts";
 import { appAdapters } from "#adapters/app.ts";
 import { keyboardAdapters } from "#adapters/keyboard.ts";
-import { dropClaims, focusSource, paneAdapters, paneReading, type PaneDeps } from "#adapters/own-pane.ts";
+import {
+  dropClaims,
+  focusSource,
+  paneAdapters,
+  paneReading,
+  withoutGoneClaims,
+  type ClaimReads,
+  type PaneDeps,
+} from "#adapters/own-pane.ts";
 import { conversationAdapters, linkSession, loopReports, sessionSource } from "#adapters/session.ts";
 import { terminalReads } from "#adapters/terminals.ts";
 import { betweenDraws } from "#ui/conversation/between-draws.ts";
@@ -91,9 +99,6 @@ import { chatPresses } from "#ui/conversation/view/presses.ts";
  */
 const uniqueName = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 
-/** This load of the mod, in the token of each copy's claims: the copies open at once share the module, so they share it. */
-const LOAD = uniqueName();
-
 const OWN_PLACEHOLDER = "Type your own answer, then Enter";
 
 /** The lists of a copy that acts for no terminal, which has no status to read: its watch reads none of the app's. */
@@ -114,6 +119,9 @@ let localHere: ReadonlySet<string> | undefined;
 
 /** The machines last listed as running on this computer, as a list of their own; undefined until a listing answered. */
 const listedHere = (): readonly string[] | undefined => localHere && [...localHere];
+
+/** When each copy of the chat last read the claims of the panes: module-level, since a copy may end with no closing. */
+const claimReads: ClaimReads = new Map();
 
 /** The readings of the app's terminals, which every pane and the shared composer take. */
 const reads = terminalReads({ agents, panes, terminals, settings, layoutOptions, theme, local: listedHere });
@@ -238,7 +246,8 @@ export default class ChatView extends View {
     const field = makeComposerField(fieldPlaceholder({ switchable: false, mode: "steer" }, "", ""), FIELD_MAX_ROWS);
     const macOS = window()?.platform === "macos";
     const focusWatch = new FocusWatch();
-    const paneToken = `${LOAD}.${uniqueName()}`;
+    const paneToken = uniqueName();
+    const readShared = withoutGoneClaims({ shared: sharedValue, now: clock.now }, paneToken, claimReads);
     const store = sharedComposer();
     const fieldNow = fieldReading(field, store.composer, clock.now);
     const askDraw = (): void => cx.notify();
@@ -291,7 +300,7 @@ export default class ChatView extends View {
         framePictures: (state, shown, open) => rows.framePictures(state, shown, open),
         scroll: { look: () => areas.look({ ...parts, between }) },
         pane: paneReading(
-          { focused, panes, shared: sharedValue, now: clock.now },
+          { focused, panes, shared: readShared, now: clock.now },
           paneToken,
           focusWatch,
           // A pane opened for one sub-agent is named by no pair: the toggle's are the panes it opened over a terminal.
@@ -318,7 +327,7 @@ export default class ChatView extends View {
     );
     const log = new LogWriter({ appHome, readTextFile: (path) => readTextFile(path), writeTextFile }, "agents.log");
     const paneDeps: PaneDeps = {
-      shared: sharedValue,
+      shared: readShared,
       setShared,
       report: (message) => log.write("chat-view", message),
     };

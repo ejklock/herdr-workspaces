@@ -122,13 +122,13 @@ describe("a copy made again by a mods reload, whose earlier copy left its claim"
   it("claims its pane and takes the keyboard when the focus comes back to it", async () => {
     const { terminals, pairs } = twoPanes();
     share(pairs);
-    sharedValues.set(CLAIMS, { p1: "mx0load.mx0copy", p2: "mx0withoutaload" });
+    sharedValues.set(CLAIMS, { p1: "mx0earlier", p2: "mx0other" });
     focus.pane = "p1";
     const chat = openDrawn(begin(terminals[0]));
     await waitUntil(() => fields.some((field) => field.owner === chat.view), 5000);
     await looks(8);
-    assert.notEqual(claims()["p1"], "mx0load.mx0copy");
-    assert.equal(claims()["p2"], "mx0withoutaload");
+    assert.notEqual(claims()["p1"], "mx0earlier");
+    assert.equal(claims()["p2"], undefined);
     focus.pane = "p2";
     keyboard.holder = undefined;
     await looks(4);

@@ -6,7 +6,14 @@ import assert from "node:assert/strict";
 import { mountOnScriptedHost } from "@herdr-ade/view-program/testing";
 import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import type { Program } from "@herdr-ade/view-program";
-import { dropClaims, focusSource, paneAdapters, paneReading, type PaneHost } from "#adapters/own-pane.ts";
+import {
+  dropClaims,
+  focusSource,
+  paneAdapters,
+  paneReading,
+  withoutGoneClaims,
+  type PaneHost,
+} from "#adapters/own-pane.ts";
 import type { Msg } from "#ui/conversation/model.ts";
 import { initialOwnPane, type OwnPaneAsk, type OwnPaneMsg, type PaneLook } from "#ui/own-pane/model.ts";
 import { claimsOf, updateOwnPane } from "#ui/own-pane/update.ts";
@@ -55,6 +62,75 @@ const answered = (held: boolean, pane: string | undefined = "p1"): Msg => ({
 
 const failed: Msg = { type: "pane", msg: { type: "claimed", ok: false } };
 
+describe("the claims of copies that are gone", () => {
+  /** Two copies' readers over one shared value, on a clock moved by hand; `apart` gives each a load of its own. */
+  function readers(held: unknown, apart = false) {
+    const store = fakeShared(held);
+    const clock = { now: 1000 };
+    const load = new Map<string, number>();
+    const reader = (token: string) =>
+      withoutGoneClaims({ shared: store.shared, now: () => clock.now }, token, apart ? new Map() : load);
+    return { store, clock, reader };
+  }
+
+  it("are not read when no copy of this load made them and they were there first", () => {
+    const { store, reader } = readers({ p1: "earlier" });
+    const read = reader("me");
+    assert.deepEqual(read(CLAIMS), {});
+    store.state.value = { p1: "earlier", p2: "running" };
+    assert.deepEqual(read(CLAIMS), { p2: "running" });
+  });
+
+  it("are read while their copy reads the claims, and no more once it stopped for 2 s", () => {
+    const { clock, reader } = readers({ p1: "first" });
+    reader("first")(CLAIMS);
+    const read = reader("me");
+    clock.now += 1999;
+    assert.deepEqual(read(CLAIMS), { p1: "first" });
+    clock.now += 1;
+    assert.deepEqual(read(CLAIMS), {});
+  });
+
+  for (const [name, named] of [
+    ["the panes named by no pair", undefined],
+    ["both for the pane a pair names", "p1"],
+  ] as const)
+    it(`leave two running copies of two loads writing no more than one claim each, ${name}`, () => {
+      const { store, clock, reader } = readers({}, true);
+      const copies = ["a", "b"].map((token, at) => {
+        const shared = reader(token);
+        const adapters = paneAdapters({ shared, setShared: store.setShared, report: assert.fail });
+        return { token, shared, adapters, model: initialOwnPane, likelyAt: at === 0 ? 1000 : 1100 };
+      });
+      for (let look = 0; look < 40; look += 1) {
+        for (const copy of copies.slice(0, look === 0 ? 1 : 2)) {
+          const claims = claimsOf(copy.shared(CLAIMS));
+          const seen: PaneLook = {
+            token: copy.token,
+            focused: "p1",
+            before: "p1",
+            terminalInNoPane: undefined,
+            likelyAt: copy.likelyAt === clock.now ? clock.now : undefined,
+            chatPanes: ["p1", "p2"],
+            claims,
+            named,
+            namedForOthers: [],
+            now: clock.now,
+          };
+          const [model, asks] = updateOwnPane(copy.model, { type: "look", look: seen });
+          copy.model = model;
+          for (const ask of asks) {
+            if (ask.type !== "pane.claim") continue;
+            const answer = copy.adapters["pane.claim"](ask) as Extract<Msg, { type: "pane" }>;
+            [copy.model] = updateOwnPane(copy.model, answer.msg);
+          }
+        }
+        clock.now += 100;
+      }
+      assert.ok(store.writes.length <= 2, `${store.writes.length} writes`);
+    });
+});
+
 describe("a claim", () => {
   it("is written over the claims read when it is made, and answered", () => {
     const { adapters, store } = mounted({ p2: "other" });
@@ -86,13 +162,6 @@ describe("a claim", () => {
     const taken = mounted({ p1: "other" });
     assert.deepEqual(taken.adapters["pane.claim"](claim("p1", [], true)), answered(true));
     assert.deepEqual(taken.store.writes, [{ p1: "me" }]);
-  });
-
-  it("takes a pane claimed in another load of the mod, and leaves that load's other claims", () => {
-    const { adapters, store } = mounted({ p1: "l1.gone", p2: "l1.gone" });
-    const token = "l2.me";
-    assert.deepEqual(adapters["pane.claim"]({ ...claim("p1"), token }), answered(true));
-    assert.deepEqual(store.writes, [{ p2: "l1.gone", p1: token }]);
   });
 
   it("still drops this copy's earlier claim when another copy claimed the pane it moves to", () => {

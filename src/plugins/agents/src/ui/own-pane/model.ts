@@ -8,10 +8,7 @@
 // written after the look that asks for it, so what a copy does on winning a pane waits for the claim's answer. Pure: it
 // imports no Herdr and no kit.
 
-/**
- * The pane each copy of the chat view holds, by pane id: a token that copy made for itself, `<load>.<name>`, whose load is
- * the same for every copy made since the mod was last loaded.
- */
+/** The pane each copy of the chat view holds, by pane id: a token that copy made for itself. */
 export type PaneClaims = Readonly<Record<string, string>>;
 
 /** How sure a copy is that the focused pane is its own: a "focus" command proves it; a click or a first draw likely does. */

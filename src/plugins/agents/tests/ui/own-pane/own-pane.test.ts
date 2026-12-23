@@ -30,19 +30,6 @@ describe("the pane a copy holds", () => {
     assert.equal(ownPaneAfter({ ...base, claims: { p1: "other" }, proof: "likely" }), undefined);
   });
 
-  it("is taken from a claim made in another load of the mod, not from one made in the same load", () => {
-    const token = "l2.me";
-    for (const [holder, own] of [
-      ["l1.other", "p1"],
-      ["other", "p1"],
-      ["l2.other", undefined],
-    ] as const) {
-      const claims = { p1: holder };
-      assert.equal(ownPaneAfter({ ...base, token, claims, proof: "likely" }), own, holder);
-      assert.equal(ownPaneAfter({ ...base, token, claims, named: "p1" }), own, holder);
-    }
-  });
-
   it("does not move on a likely proof once one is held", () => {
     assert.equal(ownPaneAfter({ ...base, own: "p2", claims: { p2: "me" }, proof: "likely" }), "p2");
   });

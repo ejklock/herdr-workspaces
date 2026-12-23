@@ -92,22 +92,8 @@ function focusedChatPane({ focusedPane, chatPanes, namedForOthers }: OwnPaneInpu
 /** Whether the copy may hold the pane with no sure proof: listed, not named for another terminal and claimed by no other copy. */
 function isFree(input: OwnPaneInput, pane: string | undefined): boolean {
   if (pane === undefined || !input.chatPanes.includes(pane) || input.namedForOthers.includes(pane)) return false;
-  return !isAnothers(input.claims[pane], input.token);
-}
-
-/** What a token holds before its first dot: the load of the mod its copy was made in. */
-const loadOf = (token: string): string => token.slice(0, Math.max(0, token.indexOf(".")));
-
-/**
- * Whether a claim keeps a copy from a pane. A mods reload makes every copy again and may end the earlier ones where they
- * wait, with no closing, and the claims outlive the app: one made in another load of the mod keeps no copy from its pane.
- *
- * @param {string | undefined} holder - The token that claims the pane; undefined while none does.
- * @param {string} token - The copy's token.
- * @returns {boolean} True for the claim of another copy of the same load.
- */
-export function isAnothers(holder: string | undefined, token: string): boolean {
-  return holder !== undefined && holder !== token && loadOf(holder) === loadOf(token);
+  const holder = input.claims[pane];
+  return holder === undefined || holder === input.token;
 }
 
 /**
