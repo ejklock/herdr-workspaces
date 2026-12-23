@@ -53,8 +53,8 @@ function focusedElsewhere(
 
 /**
  * Settles the keyboard a remake gave the composer's field before any draw attached it, right after the draw that does.
- * The field gets it again only while the focus is known not to have left: a chat that knows no pane of its own cannot
- * tell, and leaves the keyboard where it is. It throws nothing.
+ * The field gets it again unless the focus left the chat's pane. A chat that knows no pane of its own cannot tell, so it
+ * settles nothing and the field's own word still counts. It throws nothing.
  *
  * @param {SettleField} settle - What settles that field's keyboard.
  * @param {Pick<KeyboardDeps, "hostFocus" | "report">} deps - The host's focus, and where a failure is written.
@@ -66,7 +66,8 @@ export function settleField(
   ownPane: string | undefined,
 ): void {
   const failed = (error: unknown): void => report(`The keyboard was not given again: ${String(error)}`);
-  const here = ownPane !== undefined && !focusedElsewhere(hostFocus, ownPane, failed);
+  if (ownPane === undefined) return;
+  const here = !focusedElsewhere(hostFocus, ownPane, failed);
   try {
     settle(here);
   } catch (error) {

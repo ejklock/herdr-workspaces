@@ -242,10 +242,13 @@ describe("the field given the keyboard before it was drawn", () => {
     assert.deepEqual(settled(null, "p1"), [true]);
   });
 
-  it("does not have it here once the focus is elsewhere, or while the chat knows no pane of its own", () => {
+  it("does not have it here once the focus is on another pane or a terminal in none", () => {
     assert.deepEqual(settled(onPane("p2"), "p1"), [false]);
     assert.deepEqual(settled(onTerminalInNoPane, "p1"), [false]);
-    assert.deepEqual(settled(null, undefined), [false]);
+  });
+
+  it("is left to its own word while the chat knows no pane of its own", () => {
+    assert.deepEqual(settled(null, undefined), []);
   });
 
   it("throws nothing when the field does, and writes the reason", () => {
