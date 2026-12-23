@@ -185,6 +185,33 @@ describe("a copy opened for a sub-agent beside a pane shared with its terminal",
     assert.deepEqual(Object.keys(claims()), ["p2"]);
   });
 
+  it("leaves the chat its pane when it closes while it holds that pane, taken before the pair was shared", async () => {
+    const { terminals, pairs } = twoPanes();
+    const [terminal] = terminals;
+    focus.pane = "p1";
+    const from = fields.length;
+    const { view, cx } = start({ terminal, subAgent: "call-1" });
+    openDrawn({ view, cx, terminal, from });
+    await waitUntil(() => claims()["p1"] !== undefined, 5000);
+    const subAgentToken = claims()["p1"];
+
+    for (const stop of stops.splice(0)) stop();
+    view.close(cx);
+    listedPanes.splice(1);
+    share(pairs.slice(0, 1));
+    const chat = openDrawn(begin(terminal));
+    await waitUntil(() => fields.some((field) => field.owner === chat.view), 5000);
+    await looks(16);
+    assert.deepEqual(Object.keys(claims()), ["p1"]);
+    assert.notEqual(claims()["p1"], subAgentToken);
+
+    focus.pane = "elsewhere";
+    await looks(4);
+    focus.pane = "p1";
+    await looks(8);
+    assert.equal(keyboard.holder, holderOf(fieldOf(chat)));
+  });
+
   it("leaves that pane to it when the chat reads a focus command once the focus is on that pane", async () => {
     const { terminals, pairs } = twoPanes();
     listedPanes.push(chatPane("p3"));

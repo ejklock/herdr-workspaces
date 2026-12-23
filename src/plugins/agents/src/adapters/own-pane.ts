@@ -1,7 +1,8 @@
 // The pane a copy of the chat view holds, as the root program reaches the host: what a tick's look reads of the focus, the
 // panes, the shared claims and the panes the chat toggle shares with their terminals, the claim written to the claims'
-// shared value and the source of the host's "focus" commands. No adapter throws. It imports nothing from Herdr or the kit,
-// so a node test runs it against a shared value, a list of panes and a command stream that are fakes.
+// shared value and dropped from it as the copy closes, and the source of the host's "focus" commands. Nothing here throws.
+// It imports nothing from Herdr or the kit, so a node test runs it against a shared value, a list of panes and a command
+// stream that are fakes.
 import { CHAT_PANES_SHARED, parseChatPanePairs } from "@herdr-ade/kernel";
 import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import type { FocusWatch } from "#chat-view/scroll.ts";
@@ -112,6 +113,23 @@ export function paneAdapters(deps: PaneDeps): Adapters<OwnPaneCommand, Msg> {
       return toPane(ok ? { type: "claimed", ok, pane: own, held } : { type: "claimed", ok });
     },
   };
+}
+
+/**
+ * Drops what a copy that closes still claims, since its claim on another copy's pane would keep that copy from it for as
+ * long as the pane is listed. A shared value that cannot be read or written is reported and stops nothing of the closing.
+ *
+ * @param {PaneDeps} deps - The shared values and where a failure is written.
+ * @param {string} token - The closing copy's token in the claims.
+ */
+export function dropClaims({ shared, setShared, report }: PaneDeps, token: string): void {
+  try {
+    const claims = claimsOf(shared(PANE_CLAIMS));
+    const others = claimsWith(claims, token, undefined, Object.keys(claims));
+    if (!sameClaims(claims, others)) setShared(PANE_CLAIMS, others);
+  } catch (error) {
+    report(`The claims of a closed chat pane were not dropped: ${String(error)}`);
+  }
 }
 
 /**

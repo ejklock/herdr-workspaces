@@ -47,7 +47,7 @@ import {
 } from "#adapters/composer.ts";
 import { appAdapters } from "#adapters/app.ts";
 import { keyboardAdapters } from "#adapters/keyboard.ts";
-import { focusSource, paneAdapters, paneReading } from "#adapters/own-pane.ts";
+import { dropClaims, focusSource, paneAdapters, paneReading, type PaneDeps } from "#adapters/own-pane.ts";
 import { conversationAdapters, linkSession, loopReports, sessionSource } from "#adapters/session.ts";
 import {
   initialComposer,
@@ -1784,6 +1784,8 @@ export default class ChatView extends View {
   private screen: ChatScreen | undefined;
   private keyboard: KeyboardHandles | undefined;
   private mounted: ProgramCopy | undefined;
+  /** Drops what this copy claims of the panes; undefined for the hidden copy, which claims none. */
+  private leavePanes: (() => void) | undefined;
 
   override init(_props: unknown, cx: AsyncContext): void {
     const given: Record<string, unknown> = props() ?? {};
@@ -1798,6 +1800,7 @@ export default class ChatView extends View {
     const field = makeComposerField(fieldPlaceholder({ switchable: false, mode: "steer" }, "", ""), FIELD_MAX_ROWS);
     const macOS = window()?.platform === "macos";
     const focusWatch = new FocusWatch();
+    const paneToken = uniqueName();
     const screen = new ChatScreen(cx, given, { session: link.session, clock, macOS, focusWatch });
     const keyboard: KeyboardHandles = {
       field,
@@ -1823,7 +1826,7 @@ export default class ChatView extends View {
         scroll: { look: () => screen.scrollLook() },
         pane: paneReading(
           { focused, panes, shared: sharedValue, now: clock.now },
-          uniqueName(),
+          paneToken,
           focusWatch,
           // A pane opened for one sub-agent is named by no pair: the toggle's are the panes it opened over a terminal.
           pinnedBy(given) === undefined ? terminalNamedBy(given) : undefined,
@@ -1842,6 +1845,12 @@ export default class ChatView extends View {
       { screen, keyboard },
     );
     const log = new LogWriter({ appHome, readTextFile: (path) => readTextFile(path), writeTextFile }, "agents.log");
+    const paneDeps: PaneDeps = {
+      shared: sharedValue,
+      setShared,
+      report: (message) => log.write("chat-view", message),
+    };
+    this.leavePanes = () => dropClaims(paneDeps, paneToken);
     this.screen = screen;
     this.keyboard = keyboard;
     // Armed after what can throw above, so a screen that fails to build leaves no timer, and before the program starts, so
@@ -1895,11 +1904,7 @@ export default class ChatView extends View {
             watch: screen.keyboardWatch,
             report: (message) => log.write("chat-view", message),
           }),
-          ...paneAdapters({
-            shared: sharedValue,
-            setShared,
-            report: (message) => log.write("chat-view", message),
-          }),
+          ...paneAdapters(paneDeps),
           ...scrollAdapters({
             session: link.session,
             screen: { askRecheckDraw: () => screen.askDraw() },
@@ -1939,11 +1944,13 @@ export default class ChatView extends View {
 
   /**
    * The loop stops first, with the sources of the session's and the composer's changes, so a late change reaches no
-   * listener of a screen being released. The look at the queues stops next, once the program is closed and before the
-   * screen is released, so a release that throws leaves no timer running. The keyboard's handles are released last.
+   * listener of a screen being released and no claim is written after this copy's are dropped. The look at the queues
+   * stops next, once the program is closed and before the screen is released, so a release that throws leaves no timer
+   * running. The keyboard's handles are released last.
    */
   override close(): void {
     this.mounted?.close();
+    this.leavePanes?.();
     this.queueLook?.cancel();
     this.screen?.close();
     if (this.keyboard !== undefined) for (const handle of Object.values(this.keyboard)) handle.release();

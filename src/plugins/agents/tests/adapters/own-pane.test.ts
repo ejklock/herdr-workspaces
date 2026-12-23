@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { mountOnScriptedHost } from "@herdr-ade/view-program/testing";
 import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import type { Program } from "@herdr-ade/view-program";
-import { focusSource, paneAdapters, paneReading, type PaneHost } from "#adapters/own-pane.ts";
+import { dropClaims, focusSource, paneAdapters, paneReading, type PaneHost } from "#adapters/own-pane.ts";
 import type { Msg } from "#ui/conversation/model.ts";
 import { initialOwnPane, type OwnPaneAsk, type OwnPaneMsg, type PaneLook } from "#ui/own-pane/model.ts";
 import { claimsOf, updateOwnPane } from "#ui/own-pane/update.ts";
@@ -118,6 +118,34 @@ describe("a claim", () => {
       store.state.broken[side] = "gone";
       adapters["pane.claim"](claim("p1"));
       assert.equal(lines.length, 2);
+    });
+  }
+});
+
+describe("the claims of a copy that closes", () => {
+  const cases = [
+    { name: "are dropped and the other copies' stay", held: { p1: "mine", p2: "other" }, writes: [{ p2: "other" }] },
+    { name: "are not written when it has none", held: { p2: "other" }, writes: [] },
+    { name: "are not written when nothing was ever shared", held: undefined, writes: [] },
+  ];
+
+  for (const { name, held, writes } of cases) {
+    it(name, () => {
+      const store = fakeShared(held);
+      dropClaims({ shared: store.shared, setShared: store.setShared, report: (line) => assert.fail(line) }, "mine");
+      assert.deepEqual(store.writes, writes);
+    });
+  }
+
+  for (const side of ["read", "write"] as const) {
+    it(`are reported and nothing is thrown when the ${side} of the shared value fails`, () => {
+      const store = fakeShared({ p1: "mine" });
+      store.state.broken[side] = "released";
+      const lines: string[] = [];
+      const report = (line: string): void => void lines.push(line);
+      dropClaims({ shared: store.shared, setShared: store.setShared, report }, "mine");
+      assert.deepEqual(store.writes, []);
+      assert.deepEqual(lines, ["The claims of a closed chat pane were not dropped: Error: released"]);
     });
   }
 });
