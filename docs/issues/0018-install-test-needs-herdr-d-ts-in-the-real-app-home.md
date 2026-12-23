@@ -2,7 +2,7 @@
 type: Issue
 title: Install test needs herdr.d.ts in the real app home
 description: bin/install.test.js:610 fails on a host whose ~/.config/herdr-app has no herdr.d.ts, keeping npm test red.
-status: open
+status: closed
 timestamp: 2026-11-23T23:48:57Z
 ---
 
@@ -18,4 +18,4 @@ timestamp: 2026-11-23T23:48:57Z
 
 ### Acceptance
 
-- [ ] `npm test` is green on a host whose app home has no `herdr.d.ts`, or the test skips with a stated reason.
+- [x] `npm test` is green on a host whose app home has no `herdr.d.ts`, or the test skips with a stated reason.
