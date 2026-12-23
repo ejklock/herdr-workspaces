@@ -15,6 +15,7 @@ on:
       - "src/plugins/agents/helper/**"
       - "src/plugins/agents/src/helper/**"
       - "src/plugins/agents/tests/helper/**"
+      - "src/plugins/agents/tests-heavy/helper/**"
       - ".github/workflows/helper.yml"
   push:
     branches:
@@ -23,6 +24,7 @@ on:
       - "src/plugins/agents/helper/**"
       - "src/plugins/agents/src/helper/**"
       - "src/plugins/agents/tests/helper/**"
+      - "src/plugins/agents/tests-heavy/helper/**"
       - ".github/workflows/helper.yml"
 
 permissions:

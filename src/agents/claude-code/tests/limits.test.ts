@@ -5,7 +5,7 @@ import { readClaudeCodeLimits, readLimitsAnswer, type LimitsTarget } from "#clau
 import type { Exec, ExecResult } from "@herdr-ade/agent-port";
 
 // Asking Claude Code for the signed-in account's rate limits: Herdr's `exec` is the only fake. Reading the answer is
-// driven through canned output; the script that starts the agent is run for real against a stand-in `claude`.
+// driven through canned output; `tests-heavy/limits.test.ts` runs the script that starts the agent for real.
 
 /** One control answer line, as Claude Code prints it for a request. */
 const answer = (requestId: string, response: unknown): string =>

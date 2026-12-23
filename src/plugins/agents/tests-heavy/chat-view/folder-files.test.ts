@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { listFolderFiles } from "../../src/chat-view/folder-files.ts";
 import type { Exec } from "@herdr-ade/agent-port";
 
+// The script that lists an agent's working folder, run for real in a git work tree and in a folder that is not one.
+
 let scratch = "";
 let quietGit: NodeJS.ProcessEnv = {};
 

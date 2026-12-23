@@ -1,13 +1,10 @@
-import { describe, it, before, after } from "node:test";
+import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { readClaudeCodeCommands, type CommandsTarget } from "#claude-code/commands.ts";
 import type { Exec, ExecResult } from "@herdr-ade/agent-port";
 
-// Asking Claude Code for its commands: Herdr's `exec` is the only fake. Parsing is driven through canned output; the
-// script that starts the agent is run for real against a stand-in `claude` that records how it was started.
+// Asking Claude Code for its commands: Herdr's `exec` is the only fake and answers with canned output. The script that
+// starts the agent is run for real in `tests-heavy/commands.test.ts`.
 
 /** Stands in the canned output for the id of the request the agent was sent, as a real agent answers with the id it got. */
 const SENT_ID = "@@sent-request-id@@";
@@ -52,33 +49,6 @@ const target = (overrides: Partial<CommandsTarget> = {}): CommandsTarget => ({
   foreground: { pid: 1, name: "claude", argv: ["claude"], cwd: "/work" },
   ...overrides,
 });
-
-let fakeBin = "";
-let scratch = "";
-
-/** A stand-in for `claude` that records its parent, folder, config root, arguments and input, then answers the request id it was sent. */
-const FAKE_CLAUDE = `#!/bin/sh
-input=$(cat)
-{
-  printf 'parent=%s\\n' "$PPID"
-  printf 'cwd=%s\\n' "$(pwd)"
-  printf 'config=%s\\n' "\${CLAUDE_CONFIG_DIR-unset}"
-  for argument in "$@"; do printf 'arg=%s\\n' "$argument"; done
-  printf 'stdin=%s\\n' "$input"
-} > "$FAKE_RECORD"
-id=$(printf %s "$input" | sed -n 's/.*"request_id":"\\([^"]*\\)".*/\\1/p')
-printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"commands":[{"name":"compact","description":"Free up context"}],"account":{"email":"me@example.com"}}}}\\n' "$id"
-`;
-
-before(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "commands-test-")));
-  fakeBin = join(scratch, "bin");
-  mkdirSync(fakeBin);
-  writeFileSync(join(fakeBin, "claude"), FAKE_CLAUDE);
-  chmodSync(join(fakeBin, "claude"), 0o755);
-});
-
-after(() => rmSync(scratch, { recursive: true, force: true }));
 
 describe("reading Claude Code's commands from its answer", () => {
   it("turns an answer into the commands, with their descriptions and argument hints", async () => {
@@ -205,8 +175,6 @@ describe("reading Claude Code's commands from its answer", () => {
 });
 
 describe("starting the agent's own program", () => {
-  /** The program and what follows it: the call's positional arguments after the script, its name, the folder and the config root. */
-
   it("asks on the agent's machine", async () => {
     const { exec, calls } = recordingExec({ code: 0, stdout: answerLine([]), stderr: "" });
     await readClaudeCodeCommands(exec, target({ on: "build-box" }));

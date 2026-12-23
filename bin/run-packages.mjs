@@ -9,7 +9,8 @@ import { text } from "node:stream/consumers";
 // Each package already runs its files at once, so only a few packages share the machine.
 const PACKAGES_AT_ONCE = 4;
 
-const [rootScript, packageScript] = process.argv.slice(2);
+const [rootScript, packageScript, ...rest] = process.argv.slice(2);
+if (rest.length > 0) throw new Error(`${rest.join(" ")}: give a test option in one package's folder, not at the root`);
 const manifestOf = (folder) => JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
 const packages = manifestOf(".")
   .workspaces.flatMap((pattern) => globSync(`${pattern}/package.json`))

@@ -16,13 +16,14 @@ echo "gh $*" >> "$STUB_LOG"
 echo ${pullRequestUrl}
 `;
 
-// "npm test" is stubbed: it records the version in package.json and how many commits the branch holds over main at that
-// moment. "npm version" runs the real npm, and can be made to fail or to also change a tracked file and create a new
+// "npm test" and "npm run test:heavy" are stubbed: each records the version in package.json and how many commits the
+// branch holds over main at that moment. "npm version" runs the real npm, and can be made to fail or to also change a tracked file and create a new
 // one, as a bump that strays beyond the two version files would; every other npm command runs the real npm.
 const stubNpm = `#!/bin/sh
-if [ "$1" = test ]; then
-  echo "npm test version=$(node -p "require('./package.json').version") commits-over-main=$(git rev-list --count main..HEAD)" >> "$STUB_LOG"
-  exit \${STUB_NPM_TEST_STATUS:-0}
+if [ "$1" = test ] || [ "$*" = "run test:heavy" ]; then
+  echo "npm $* version=$(node -p "require('./package.json').version") commits-over-main=$(git rev-list --count main..HEAD)" >> "$STUB_LOG"
+  [ "$*" = "$STUB_NPM_FAILS" ] && exit 1
+  exit 0
 fi
 if [ "$1" = version ] && [ -n "$STUB_NPM_VERSION_FAILS" ]; then
   echo "npm: stubbed version failure" >&2
@@ -227,8 +228,9 @@ for (const [title, version] of prepared) {
     assert.equal(git(s.origin, "rev-parse", "main"), mainBefore);
     assert.equal(git(s.clone, "rev-parse", "main"), mainBefore);
     assert.equal(git(s.clone, "branch", "--show-current"), "main");
-    const [testCall, ghCall] = calls(s);
-    assert.equal(testCall, `npm test version=${version} commits-over-main=0`);
+    const [unitCall, heavyCall, ghCall] = calls(s);
+    assert.equal(unitCall, `npm test version=${version} commits-over-main=0`);
+    assert.equal(heavyCall, `npm run test:heavy version=${version} commits-over-main=0`);
     assert.match(ghCall, new RegExp(`^gh pr create --base main --head ${branch.replace(/[/.]/g, "\\$&")}( |$)`));
   });
 }
@@ -350,17 +352,25 @@ for (const args of [[], ["--tag"], ["0.2.0", "--unknown"], ["0.2.0", "0.3.0"]]) 
   });
 }
 
-test("prepare removes its branch and leaves everything as found when the tests fail", (t) => {
-  const s = scratch(t);
-  const unchanged = snapshot(s);
+for (const [kind, fails, ran] of [
+  ["unit", "test", ["test"]],
+  ["heavy", "run test:heavy", ["test", "run test:heavy"]],
+]) {
+  test(`prepare removes its branch and leaves everything as found when the ${kind} tests fail`, (t) => {
+    const s = scratch(t);
+    const unchanged = snapshot(s);
 
-  const result = run(s, ["0.2.0"], { STUB_NPM_TEST_STATUS: "1" });
+    const result = run(s, ["0.2.0"], { STUB_NPM_FAILS: fails });
 
-  assert.equal(result.status, 1, result.stdout);
-  assert.match(result.stderr, /npm test failed/);
-  assert.deepEqual(snapshot(s), unchanged);
-  assert.deepEqual(calls(s), ["npm test version=0.2.0 commits-over-main=0"]);
-});
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, new RegExp(`npm ${fails} failed`));
+    assert.deepEqual(snapshot(s), unchanged);
+    assert.deepEqual(
+      calls(s),
+      ran.map((command) => `npm ${command} version=0.2.0 commits-over-main=0`),
+    );
+  });
+}
 
 test("prepare accepts a version whose part has more digits than the current one's, where a string comparison would refuse", (t) => {
   const s = scratch(t);

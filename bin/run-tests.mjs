@@ -14,7 +14,7 @@ const FOLDERS = { unit: "tests", heavy: "tests-heavy" };
 
 // What a unit test's process may do under Node's permission model: read, and write below the temporary folder (under both
 // of its names, since macOS links one to the other). Starting a process is not granted, so a test that does fails with
-// ERR_ACCESS_DENIED. Workers are, because `module.register` runs a test's loader hooks in one.
+// ERR_ACCESS_DENIED, as one that opens a network port does. Workers are, because `module.register` runs a test's loader hooks in one.
 const unitFlags = () => [
   "--permission",
   "--allow-fs-read=*",
@@ -46,8 +46,8 @@ run({
   execArgv: [...(kind === "unit" ? unitFlags() : []), ...limit],
   testNamePatterns: values["test-name-pattern"],
 })
-  .on("test:fail", () => {
-    process.exitCode = 1;
+  .on("test:fail", ({ todo }) => {
+    if (todo === undefined) process.exitCode = 1;
   })
   .compose(spec)
   .pipe(process.stdout);

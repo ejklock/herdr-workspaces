@@ -266,6 +266,7 @@ test("helper.yml runs on pull requests and on pushes to main that touch the help
     "src/plugins/agents/helper/**",
     "src/plugins/agents/src/helper/**",
     "src/plugins/agents/tests/helper/**",
+    "src/plugins/agents/tests-heavy/helper/**",
     ".github/workflows/helper.yml",
   ];
   const pullRequest = triggers.slice(triggers.indexOf("  pull_request:"), triggers.indexOf("  push:"));

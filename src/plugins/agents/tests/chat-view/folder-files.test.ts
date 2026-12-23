@@ -1,13 +1,10 @@
-import { describe, it, before, after } from "node:test";
+import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { listFolderFiles } from "../../src/chat-view/folder-files.ts";
 import type { Exec, ExecResult } from "@herdr-ade/agent-port";
 
-// Listing an agent's working folder: Herdr's `exec` is faked for the parsing and the failures; the script that lists the
-// files is run for real, in a git work tree and in a folder that is not one.
+// Listing an agent's working folder: Herdr's `exec` is faked for the parsing and the failures. The script that lists the
+// files is run for real in `tests-heavy/chat-view/folder-files.test.ts`.
 
 const MAX_PATHS = 20_000;
 
@@ -27,14 +24,6 @@ const listed = (...paths: string[]): ExecResult => ({
   stdout: paths.map((path) => `${path}\0`).join(""),
   stderr: "",
 });
-
-let scratch = "";
-
-before(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "folder-files-test-")));
-});
-
-after(() => rmSync(scratch, { recursive: true, force: true }));
 
 describe("reading the folder's files from the listing's output", () => {
   it("keeps a name that holds a space and one that holds a newline whole", async () => {

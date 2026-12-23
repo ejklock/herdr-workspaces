@@ -101,33 +101,59 @@ test("a folder given by name is run in place of the package's own", () => {
   assert.match(output, /tests 2\b/);
 });
 
-// A root with three packages: two with the script "check", which print and exit as given, and one without it.
-function rootWith(statusOfB) {
+// A root whose first script exits as given, with seven packages that have the script "check" (more than run at once), the
+// first exiting as given, and one that has not.
+function rootWith({ root = 0, first = 0 } = {}) {
   const manifest = (name, scripts) => JSON.stringify({ name, version: "1.0.0", scripts });
+  const checked = PACKAGES.map((name, at) => [
+    `src/${name}/package.json`,
+    manifest(name, { check: `echo ${name} ran && exit ${at === 0 ? first : 0}` }),
+  ]);
   return packageWith({
-    "package.json": JSON.stringify({ name: "root", workspaces: ["src/*"], scripts: { "check:root": "echo root ran" } }),
-    "src/a/package.json": manifest("a", { check: "echo a ran" }),
-    "src/b/package.json": manifest("b", { check: `echo b ran && exit ${statusOfB}` }),
-    "src/c/package.json": manifest("c", { other: "echo c ran" }),
+    "package.json": JSON.stringify({
+      name: "root",
+      workspaces: ["src/*"],
+      scripts: { "check:root": `echo root ran && exit ${root}` },
+    }),
+    ...Object.fromEntries(checked),
+    "src/other/package.json": manifest("other", { build: "echo other ran" }),
   });
 }
 
+const PACKAGES = ["a", "b", "c", "d", "e", "f", "g"];
+const ranIn = (output) => [...output.matchAll(/^(\w+) ran$/gm)].map(([, name]) => name).toSorted();
+
 test("the root command runs its own tests and those of every package that has the script", () => {
-  const { status, output } = start("run-packages.mjs", rootWith(0), ["check:root", "check"]);
+  const { status, output } = start("run-packages.mjs", rootWith(), ["check:root", "check"]);
   assert.equal(status, 0, output);
-  for (const ran of [/^root ran$/m, /^a ran$/m, /^b ran$/m]) assert.match(output, ran);
-  assert.doesNotMatch(output, /c ran/);
+  assert.deepEqual(ranIn(output), [...PACKAGES, "root"]);
 });
 
-test("one failing package fails the root command, which names it and still runs the others", () => {
-  const { status, output } = start("run-packages.mjs", rootWith(3), ["check:root", "check"]);
+for (const [who, failing, named] of [
+  ["package", { first: 3 }, "src/a"],
+  ["root script", { root: 3 }, "."],
+]) {
+  test(`one failing ${who} fails the root command, which names it and still runs all the others`, () => {
+    const { status, output } = start("run-packages.mjs", rootWith(failing), ["check:root", "check"]);
+    assert.equal(status, 1, output);
+    assert.deepEqual(ranIn(output), [...PACKAGES, "root"]);
+    assert.deepEqual(
+      [...output.matchAll(/^failed: (.*)$/gm)].map(([, folder]) => folder),
+      [named],
+    );
+  });
+}
+
+test("a test option at the root is refused instead of ignored", () => {
+  const args = ["check:root", "check", "--test-name-pattern=x"];
+  const { status, output } = start("run-packages.mjs", rootWith(), args);
   assert.equal(status, 1, output);
-  assert.match(output, /^a ran$/m);
-  assert.match(output, /^failed: src\/b$/m);
+  assert.match(output, /in one package's folder/);
+  assert.deepEqual(ranIn(output), []);
 });
 
 test("a script no package has fails the root command instead of passing with nothing run", () => {
-  const { status, output } = start("run-packages.mjs", rootWith(0), ["check:root", "chekc"]);
+  const { status, output } = start("run-packages.mjs", rootWith(), ["check:root", "chekc"]);
   assert.equal(status, 1, output);
   assert.match(output, /no package has the script chekc/);
 });

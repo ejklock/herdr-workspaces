@@ -1,8 +1,5 @@
-import { after, before, describe, it } from "node:test";
+import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { fetchRemoteImage } from "../../src/editor/remote-image.ts";
 import type { Exec, ExecResult } from "@herdr-ade/kernel";
 
@@ -31,12 +28,6 @@ function memoryFiles(): {
     written,
   };
 }
-
-let dir = "";
-before(() => {
-  dir = mkdtempSync(join(tmpdir(), "remote-image-"));
-});
-after(() => rmSync(dir, { recursive: true, force: true }));
 
 const TARGET = "/home/app/editor-preview/x.png.tmp";
 
