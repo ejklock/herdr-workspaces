@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ENTER_DELAY_MS } from "@herdr-ade/look";
 import { appAdapters, type AppDeps } from "#adapters/app.ts";
+import { backCommand } from "#chat/pane-swap.ts";
 import type { AppCommand, Msg } from "#ui/conversation/model.ts";
 
 /** A listing of this computer's core, a container on it and a machine reached over SSH. */
@@ -21,6 +22,7 @@ const ran = async (stdout: string, code = 0) => ({ code, stdout, stderr: "" });
 function computer(over: Partial<AppDeps> = {}) {
   const waited: number[] = [];
   const kept: string[][] = [];
+  const runs: string[] = [];
   /** How many listings were kept at each ask for a draw. */
   const draws: number[] = [];
   const deps: AppDeps = {
@@ -29,9 +31,10 @@ function computer(over: Partial<AppDeps> = {}) {
     knownAgents: async () => [{ key: "claude" }, { key: "pi" }],
     hc: async (args) => (args.join(" ") === "machine ls --json" ? ran(LISTING) : ran("", 2)),
     keepLocal: (local) => void kept.push([...local]),
+    run: (name) => void runs.push(name),
     ...over,
   };
-  return { deps, waited, kept, draws };
+  return { deps, waited, kept, draws, runs };
 }
 
 const run = async (deps: AppDeps, command: AppCommand): Promise<Msg | void> => {
@@ -79,6 +82,24 @@ describe("the agent programs Herdr knows", () => {
   it("are none when Herdr does not tell them", async () => {
     const { deps } = computer({ knownAgents: () => Promise.reject(new Error("no table")) });
     assert.deepEqual(await run(deps, { type: "app.programs" }), programs([]));
+  });
+});
+
+describe("the way back to the terminal", () => {
+  it("runs the command the chat toggle reads the terminal from, once, and answers nothing", async () => {
+    const { deps, runs } = computer();
+    assert.equal(await run(deps, { type: "app.backToTerminal", terminal: "box/t5" }), undefined);
+    assert.deepEqual(runs, [backCommand("box/t5")]);
+  });
+
+  it("leaves a refusal to the loop, which writes it to the log", async () => {
+    const refused = new Error("no such mod");
+    const { deps } = computer({
+      run: () => {
+        throw refused;
+      },
+    });
+    await assert.rejects(run(deps, { type: "app.backToTerminal", terminal: "t1" }), refused);
   });
 });
 

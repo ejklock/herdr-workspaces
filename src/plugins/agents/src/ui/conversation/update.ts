@@ -344,6 +344,8 @@ function appEventStep(model: Model, msg: AppMsg): Step {
     case "machines":
       // The reading of the app alone writes the machines; the listing's command asked for the draw that takes it.
       return [model, []];
+    case "back":
+      return [model, model.terminal === undefined ? [] : [{ type: "app.backToTerminal", terminal: model.terminal }]];
   }
 }
 

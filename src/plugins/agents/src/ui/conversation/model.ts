@@ -237,16 +237,20 @@ export type AppMsg =
   /** The keys of the agent programs Herdr knows. */
   | { readonly type: "programs"; readonly keys: readonly string[] }
   /** The machines that run on this computer were listed and kept, which the reading taken at a draw then shows. */
-  | { readonly type: "machines" };
+  | { readonly type: "machines" }
+  /** The Terminal button was pressed. */
+  | { readonly type: "back" };
 
 /**
- * What the program asks of the app: the wait before the content's entrance, the agent programs Herdr knows and the
- * machines that run on this computer.
+ * What the program asks of the app: the wait before the content's entrance, the agent programs Herdr knows, the machines
+ * that run on this computer, and the chat toggle to turn this chat pane back into its terminal, which the command names
+ * since the pane that has the focus when the click lands is not always this one.
  */
 export type AppCommand =
   | { readonly type: "app.enter" }
   | { readonly type: "app.programs" }
-  | { readonly type: "app.machines" };
+  | { readonly type: "app.machines" }
+  | { readonly type: "app.backToTerminal"; readonly terminal: string };
 
 /** What reaches the root program. */
 export type Msg =

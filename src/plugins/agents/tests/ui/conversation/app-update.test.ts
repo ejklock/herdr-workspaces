@@ -139,6 +139,19 @@ describe("the chat's layout", () => {
   });
 });
 
+describe("the way back to the terminal", () => {
+  it("asks the app for the terminal the pane names, and changes nothing", () => {
+    const named: Model = { ...initialModel, terminal: "box/t5" };
+    const [next, commands] = sent(named, { type: "back" });
+    assert.strictEqual(next, named);
+    assert.deepEqual(commands, [{ type: "app.backToTerminal", terminal: "box/t5" }]);
+  });
+
+  it("asks nothing in a pane that names no terminal", () => {
+    assert.deepEqual(sent(initialModel, { type: "back" }), [initialModel, []]);
+  });
+});
+
 describe("the agent programs Herdr knows", () => {
   const known = (): Model => sent(initialModel, { type: "programs", keys: ["claude", "pi"] })[0];
 

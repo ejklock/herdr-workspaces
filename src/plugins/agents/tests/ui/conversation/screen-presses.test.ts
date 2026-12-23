@@ -4,7 +4,18 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import { backCommand } from "#chat/pane-swap.ts";
-import { drawn, drawnUntil, layOut, listTerminals, resetBench, runs, start, waitUntil } from "./bench-mounted.ts";
+import {
+  drawn,
+  drawnUntil,
+  files,
+  layOut,
+  listTerminals,
+  refusal,
+  resetBench,
+  runs,
+  start,
+  waitUntil,
+} from "./bench-mounted.ts";
 import {
   begin,
   click,
@@ -101,6 +112,22 @@ describe("a click on the Terminal button of a chat pane", () => {
     kept(named, terminalButton)();
     await quiet(named);
     assert.deepEqual(runs, [{ name: backCommand(terminal), args: undefined }]);
+  });
+
+  it("leaves the chat as it was when the app refuses the command, and writes why", async () => {
+    const terminal = freshTerminal();
+    listTerminals([terminal]);
+    const chat = begin(terminal);
+    await quiet(chat);
+    refusal.error = new Error("no chat toggle in this layout");
+    assert.doesNotThrow(kept(chat, terminalButton));
+    await drawnUntil(chat.view, chat.cx, () => files.size > 0);
+    assert.equal(runs.length, 1);
+    assert.match(
+      [...files.values()].join(""),
+      /^\S+ chat-view: The command "app\.backToTerminal" failed: Error: no chat toggle in this layout\n$/,
+    );
+    assert.ok(findNode(drawn(chat.view, chat.cx), terminalButton) !== undefined);
   });
 });
 

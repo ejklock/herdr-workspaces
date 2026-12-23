@@ -132,6 +132,7 @@ export const restingFieldAdapters = (): Adapters<
     hc: unanswered,
     keepLocal: () => undefined,
     askDraw: () => undefined,
+    run: () => undefined,
   }),
   ...linkImages({} as ImageDeps).adapters,
   ...subAgentAdapters({} as SubAgentDeps),

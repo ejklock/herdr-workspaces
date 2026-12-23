@@ -338,6 +338,7 @@ export default class ChatView extends View {
               localHere = local;
             },
             askDraw,
+            run,
           }),
           ...images.adapters,
           ...composerAdapters(store.composer, (message) => log.write("chat-view", message)),

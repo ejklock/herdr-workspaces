@@ -3,11 +3,9 @@
 import { div, svg } from "gpui-kit";
 import type { Element, Entity } from "gpui-kit";
 import { ScrollHandle, TextareaState, v_flex, h_flex } from "gpui-base";
-import { run } from "herdr";
 import { ENTER, ENTER_RISE, Palette, STATUS_PULSE } from "@herdr-ade/look";
 import type { Clock } from "#follow/follow.ts";
 import type { SubAgent } from "@herdr-ade/agent-port";
-import { backCommand } from "#chat/pane-swap.ts";
 import type { ComposerMsg, HistoryReading } from "#ui/composer/model.ts";
 import { drawCard, LIST_ACTIONS, LIST_PANE_CONTEXT } from "#ui/composer/view/card.ts";
 import { historyOf, type HistoryKey } from "#ui/composer/input-history.ts";
@@ -1069,15 +1067,6 @@ export class ChatScreen {
     return status === "working" ? dot.loop("opacity", STATUS_PULSE) : dot;
   }
 
-  /**
-   * Asks the chat toggle to turn this chat pane back into its terminal. The command names the terminal, since the pane
-   * that has the focus when the click lands is not always this one; a chat pane whose props name no terminal does nothing.
-   * The command is the one `backCommand` in `chat/pane-swap.ts` builds and the toggle reads with `backTerminalOf`.
-   */
-  private turnBackToTerminal(): void {
-    if (this.model.terminal !== undefined) run(backCommand(this.model.terminal));
-  }
-
   private terminalButton(state: ChatState, palette: Palette, top: number): Element {
     return h_flex()
       .id("chat-terminal")
@@ -1091,7 +1080,7 @@ export class ChatScreen {
       .bg(palette.get("raised"))
       .text_color(palette.get("foreground"))
       .hover((style) => style.bg(palette.get("hover")))
-      .on_click(() => this.turnBackToTerminal())
+      .on_click(() => this.frame.send({ type: "appEvent", msg: { type: "back" } }))
       .child(svg("mods/chat-view/square-terminal.svg").size(14).text_color(palette.get("muted")))
       .child(div().text_size(LABEL_TEXT).font_medium().child(state.action));
   }
