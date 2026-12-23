@@ -153,6 +153,41 @@ describe("a press over a toggle that stopped without finishing", () => {
     await run.pass(0);
     assert.ok(run.commands.some((line) => line.includes('terminal.park {"terminal":"m/t2"}')));
   });
+
+  it("leaves the later one's chat pane alone when the earlier one wakes after it, its own split lost", async () => {
+    const run = await started({ rows: TABS.middle, latencies: { ...LATENCIES, "terminal.park": 90 } });
+    run.lostSplit = "m/t1";
+    run.press();
+    await run.pass(95);
+    run.hold();
+    await run.pass(STUCK_TOGGLE_MS + 5);
+    run.holdNoMore();
+    run.press("pane:p3");
+    await run.pass(ENDED_MS);
+    const [chat] = run.chatPairs();
+    assert.equal(chat?.[1], "m/t3");
+    run.letGo();
+    await run.pass(10_000);
+    assert.deepEqual(run.chatPairs(), [chat]);
+    assert.equal(run.stranded("m/t1"), false);
+  });
+
+  it("gives each its own chat pane when the earlier one's was listed before the later one's split", async () => {
+    const run = await stuck();
+    await run.pass(STUCK_TOGGLE_MS);
+    run.holdNoMore();
+    run.press("pane:p2");
+    await run.pass(ENDED_MS);
+    run.letGo();
+    await run.pass(ENDED_MS);
+    assert.deepEqual(
+      new Map(run.chatPairs().map(([pane, terminal]) => [terminal, run.splitFor(pane)])),
+      new Map([
+        ["m/t2", "m/t2"],
+        ["m/t1", "m/t1"],
+      ]),
+    );
+  });
 });
 
 describe("what is stored as a command runs", () => {

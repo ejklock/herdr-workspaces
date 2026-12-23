@@ -39,6 +39,8 @@ export class ToggleMemory {
   private stored: string;
   /** The lines of the failures already logged: what keeps failing is told once for each reason. */
   private readonly told = new Set<string>();
+  /** The terminals whose intent is left to the next instance of the block. */
+  private readonly left = new Set<string>();
   /** What each intent time found ahead of the clock is counted as, held here since the storage may refuse to hold it. */
   private readonly countedTimes = new Map<number, number>();
 
@@ -88,13 +90,16 @@ export class ToggleMemory {
   }
 
   /**
-   * The intents stored, each time ahead of the clock counted as the time it was first found so.
+   * The intents stored, but for those left to the next instance, each time ahead of the clock counted as the time it was
+   * first found so.
    *
    * @param {number} now - The time now, in milliseconds.
    * @returns {readonly PendingToggle[]} The intents.
    */
   pending(now: number): readonly PendingToggle[] {
-    return pendingFromText(this.asOf(now, this.host.storage.getItem(PENDING_KEY)));
+    return pendingFromText(this.asOf(now, this.host.storage.getItem(PENDING_KEY))).filter(
+      ({ terminal }) => !this.left.has(terminal),
+    );
   }
 
   /**
@@ -127,7 +132,10 @@ export class ToggleMemory {
    */
   beforeStep(step: Step, panes: readonly PaneRow[], now: number): void {
     const intent = pendingBefore(step, { panes, chats: this.known, now });
-    if (intent !== undefined) this.storePending((stored) => withPending(stored, intent));
+    if (intent !== undefined) {
+      this.left.delete(intent.terminal);
+      this.storePending((stored) => withPending(stored, intent));
+    }
     if (step.command === "terminal.keep") this.storePending((stored) => withKeepSent(stored, step.args.terminal, now));
   }
 
@@ -138,6 +146,16 @@ export class ToggleMemory {
    */
   dropIntents(terminals: readonly string[]): void {
     this.storePending((stored) => withoutPending(stored, terminals));
+  }
+
+  /**
+   * Leaves the intents of some terminals stored for the next instance of the block, and gives them no more in this one,
+   * until a toggle stores a new one.
+   *
+   * @param {readonly string[]} terminals - The terminals.
+   */
+  leaveIntents(terminals: readonly string[]): void {
+    for (const terminal of terminals) this.left.add(terminal);
   }
 
   /**

@@ -367,6 +367,17 @@ export function openedChatPane(before: readonly PaneRow[], after: readonly PaneR
 }
 
 /**
+ * The panes without the chat panes that opened since a split was sent.
+ *
+ * @param {readonly PaneRow[]} rows - The panes listed now.
+ * @param {ReadonlySet<string>} listed - The ids of the panes listed as the split was sent.
+ * @returns {readonly PaneRow[]} The panes that split did not open.
+ */
+export function withoutOpenedSince(rows: readonly PaneRow[], listed: ReadonlySet<string>): readonly PaneRow[] {
+  return rows.filter((row) => row.mod !== CHAT_MOD || listed.has(row.pane));
+}
+
+/**
  * The chat panes the toggle knows once a step has landed: a split adds the chat pane it opened, with the terminal its
  * props name, and a close drops the pane it closed.
  *

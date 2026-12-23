@@ -6,6 +6,7 @@ import {
   focusShown,
   keepPlacement,
   landed,
+  withoutOpenedSince,
   recovery,
   remembered,
   repairKeep,
@@ -48,7 +49,9 @@ export type RunnerHost = {
   readonly failed: (error: unknown) => void;
   /** Adds one line to the toggle's log; undefined for a line that belongs to no toggle. */
   readonly say: (toggle: number | undefined, line: string) => void;
-  readonly memory: Pick<ToggleMemory, "chats" | "remember" | "beforeStep" | "dropIntents">;
+  readonly memory: Pick<ToggleMemory, "chats" | "remember" | "beforeStep" | "dropIntents" | "leaveIntents">;
+  /** The split sent last, by any run of the block: the panes listed as it was sent. Each run that sends one sets it. */
+  readonly lastSplit: { listed: ReadonlySet<string> | undefined };
 };
 
 /** What a run has of its own: its number, the wait of its task, and what hears that it made progress. */
@@ -64,6 +67,8 @@ class StepRunner {
   private readonly task: RunnerTask;
   /** The steps that landed, in order. */
   private readonly ran: Step[] = [];
+  /** The panes listed as this run sent its split; undefined before that. */
+  private split: ReadonlySet<string> | undefined;
 
   constructor(host: RunnerHost, task: RunnerTask) {
     this.host = host;
@@ -85,7 +90,7 @@ class StepRunner {
   async perform(steps: readonly (Step | PendingSwap)[]): Promise<void> {
     const { host, ran } = this;
     for (const planned of steps) {
-      const before = host.panes();
+      const before = this.panes();
       const step = resolve(planned, before, host.memory.chats());
       if (step === undefined) {
         this.stop("Herdr did not list the pane to move left.");
@@ -97,11 +102,23 @@ class StepRunner {
       if (!(await this.tried(step, before))) return;
       // oxlint-disable-next-line eslint/no-await-in-loop -- as above
       if (!(await this.keepBesideAnchor(step))) return;
-      const after = host.panes();
+      const after = this.panes();
       host.memory.remember(remembered(host.memory.chats(), step, before, after));
       const focus = focusAfter(step, before, after);
       if (focus !== undefined) host.run(focus.command, focus.args);
     }
+  }
+
+  /**
+   * Every pane, without the chat panes that a later run's split may have opened: a run that was started over and wakes
+   * while it waits for its own split would take one of those for its own.
+   */
+  private panes(): readonly PaneRow[] {
+    const { listed } = this.host.lastSplit;
+    const rows = this.host.panes();
+    return this.split === undefined || listed === undefined || listed === this.split
+      ? rows
+      : withoutOpenedSince(rows, listed);
   }
 
   /** Runs a step and waits for it; one that never lands is recovered from. False when it did not land. */
@@ -117,7 +134,12 @@ class StepRunner {
 
   /** Runs one step; what a reload right after it needs is stored before it. */
   private command(step: Step): void {
-    this.host.memory.beforeStep(step, this.host.panes(), Date.now());
+    const panes = this.panes();
+    this.host.memory.beforeStep(step, panes, Date.now());
+    if (step.command === "pane.split") {
+      this.split = new Set(panes.map(({ pane }) => pane));
+      this.host.lastSplit.listed = this.split;
+    }
     this.host.run(step.command, step.args);
   }
 
@@ -159,7 +181,7 @@ class StepRunner {
     const anchor = anchorOf(this.ran);
     for (
       let repairs = 0;
-      anchor !== undefined && keepPlacement(terminal, anchor, this.host.panes()) === "misplaced";
+      anchor !== undefined && keepPlacement(terminal, anchor, this.panes()) === "misplaced";
       repairs += 1
     ) {
       const repair = repairKeep(terminal, anchor, repairs);
@@ -169,7 +191,7 @@ class StepRunner {
       }
       for (const again of repair.steps) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- each step runs once the one before shows
-        if (!(await this.tried(again, this.host.panes()))) return false;
+        if (!(await this.tried(again, this.panes()))) return false;
         // oxlint-disable-next-line eslint/no-await-in-loop -- as above
         await this.focusShows(again);
       }
@@ -182,7 +204,7 @@ class StepRunner {
     const undo = recovery(this.ran, failed);
     let restored = true;
     for (const back of undo) {
-      const prior = this.host.panes();
+      const prior = this.panes();
       this.command(back);
       // oxlint-disable-next-line eslint/no-await-in-loop -- each step runs once the one before shows
       restored = (await this.lands(back, prior)) && restored;
@@ -208,7 +230,7 @@ class StepRunner {
   private async lands(step: Step, before: readonly PaneRow[]): Promise<boolean> {
     const { host, task } = this;
     const began = Date.now();
-    for (let waited = 0; !landed(step, before, host.panes()); waited += LAND_POLL_MS) {
+    for (let waited = 0; !landed(step, before, this.panes()); waited += LAND_POLL_MS) {
       if (waited >= LAND_TIMEOUT_MS) {
         task.progressed();
         host.say(task.id, notLandedLine(step, LAND_TIMEOUT_MS));
@@ -226,7 +248,8 @@ class StepRunner {
 /**
  * Runs one toggle and writes its start, steps, end and the error it threw to the log. Its intents are dropped once it
  * ended, except those of a press's toggle that threw: the throw may be the block's own end at a mods reload, and what the
- * toggle left parked is given its pane from them. A repair that threw drops its own, so that it is not tried at every look.
+ * toggle left parked is given its pane from them. A repair that threw leaves its own to the next instance of the block: this
+ * one does not try it again, or it would throw at every look.
  *
  * @param {RunnerHost} host - What its steps are run through.
  * @param {ToggleRun} run - The toggle.
@@ -246,9 +269,9 @@ export async function runToggle(host: RunnerHost, run: ToggleRun, task: RunnerTa
     host.failed(error);
   }
   host.say(run.id, endLine(Date.now() - run.startedAt));
-  const intentsLeft = threw && run.repairs === undefined;
-  if (!intentsLeft) host.memory.dropIntents(terminalsOf(run.steps));
-  return { intentsLeft };
+  if (!threw) host.memory.dropIntents(terminalsOf(run.steps));
+  else if (run.repairs !== undefined) host.memory.leaveIntents([run.repairs]);
+  return { intentsLeft: threw && run.repairs === undefined };
 }
 
 /** The steps of a repair, which holds no swap still to be decided. */

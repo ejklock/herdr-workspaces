@@ -5,7 +5,16 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { LATENCIES, TABS, UNCUT, uncutToggles, VirtualHost, type Latencies, type Setup } from "./virtual-host.ts";
+import {
+  LATENCIES,
+  TABS,
+  UNCUT,
+  uncutToggles,
+  VirtualHost,
+  type Latencies,
+  type ReloadKind,
+  type Setup,
+} from "./virtual-host.ts";
 
 const reference: unknown = JSON.parse(readFileSync(new URL("./uncut-toggles.json", import.meta.url), "utf8"));
 
@@ -115,9 +124,10 @@ describe("a reload while a keep that is not a turn-back's is on its way", () => 
  *
  * @param {Latencies} latencies - The latencies.
  * @param {readonly string[]} parked - The terminals the intents name, each to be kept beside `p2`.
+ * @param {ReloadKind} [reloadKind] - What a reload does to the block; it stops it when not said.
  * @returns {VirtualHost} The host, with no block started.
  */
-function leftParked(latencies: Latencies, parked: readonly string[]): VirtualHost {
+function leftParked(latencies: Latencies, parked: readonly string[], reloadKind?: ReloadKind): VirtualHost {
   const intents = JSON.stringify(parked.map((terminal) => ({ terminal, anchor: "p2" })));
   return new VirtualHost({
     rows: [TABS.second[0]],
@@ -125,8 +135,13 @@ function leftParked(latencies: Latencies, parked: readonly string[]): VirtualHos
     latencies,
     parked,
     stored: { "chat-pending": intents },
+    reloadKind,
   });
 }
+
+/** The terminals the stored intents name. */
+const terminalsIn = (intents: string): string[] =>
+  (JSON.parse(intents) as { terminal: string }[]).map(({ terminal }) => terminal);
 
 describe("a restart that lists the other machine a second late", () => {
   const late = {
@@ -183,6 +198,62 @@ describe("intents a starting toggle cannot settle at once", () => {
     assert.equal(run.keeps("m/t1"), 0);
     await run.pass(2000);
     assert.deepEqual([run.keeps("m/t1"), run.tabOf("m/t1")], [1, "A"]);
+  });
+});
+
+describe("a repair that throws before its keep goes out", () => {
+  /** Two terminals left parked, the first one's repair throwing at its focus step. */
+  async function thrown(): Promise<VirtualHost> {
+    const run = leftParked(LATENCIES, ["m/t1", "m/t5"]);
+    run.refusesRun = (command) => (command === "pane.focus" ? "no such pane" : undefined);
+    run.start();
+    await run.pass(100);
+    run.refusesRun = () => undefined;
+    return run;
+  }
+
+  it("is not tried again by the same block, which goes on to the next terminal", async () => {
+    const run = await thrown();
+    await run.pass(SETTLE_MS);
+    assert.deepEqual([run.keeps("m/t1"), run.tabOf("m/t5")], [0, "A"]);
+    assert.equal(run.notes.length, 1);
+    assert.deepEqual(terminalsIn(run.intents()), ["m/t1"]);
+  });
+
+  it("is made by the next block", async () => {
+    const run = await thrown();
+    await run.pass(SETTLE_MS);
+    await run.reload();
+    await run.pass(SETTLE_MS);
+    assert.deepEqual([run.keeps("m/t1"), run.tabOf("m/t1"), run.intents()], [1, "A", "[]"]);
+  });
+
+  it("is made by the next block when the reload itself is what throws, while the focus is waited for", async () => {
+    for (const cut of [110, 200, 390]) {
+      const run = leftParked(LATENCIES, ["m/t1"], "throws");
+      run.focusTakes = 300;
+      run.start();
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one run at a time: the runs share the clock and the storage
+      await run.pass(cut);
+      assert.equal(run.keeps("m/t1"), 0);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+      await run.reload();
+      // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+      await run.pass(SETTLE_MS);
+      assert.deepEqual([cut, run.keeps("m/t1"), run.tabOf("m/t1"), run.intents()], [cut, 1, "A", "[]"]);
+    }
+  });
+
+  it("does not keep the same block from repairing a toggle of that terminal that throws later", async () => {
+    const run = await thrown();
+    await run.pass(SETTLE_MS);
+    run.place("m/t1", "p2");
+    run.press(`pane:${run.paneOf("m/t1") ?? ""}`);
+    run.refusesRun = (command) => (command === "pane.split" ? "no room" : undefined);
+    await run.pass(1000);
+    run.refusesRun = () => undefined;
+    await run.pass(SETTLE_MS);
+    assert.deepEqual([run.tabOf("m/t1"), run.intents()], ["A", "[]"]);
   });
 });
 

@@ -110,6 +110,7 @@ export function toggleAdapters(host: ToggleHost): ToggleAdapters {
     failed: (error) => reportFailure(host.notify, error, NEXT_WORKS),
     say,
     memory,
+    lastSplit: { listed: undefined },
   };
 
   /** The pane headers' chat buttons; every mod redraws on a shared value's change, so undefined when they are shared already. */

@@ -104,7 +104,7 @@ export type Setup = {
   /** What `localStorage` holds before the first block starts. */
   stored?: Readonly<Record<string, string>>;
   /** What a mods reload does to the block it replaces; it stops it when not said. */
-  reloadKind?: ReloadKind;
+  reloadKind?: ReloadKind | undefined;
 };
 
 export class VirtualHost implements Herdr {
@@ -121,6 +121,8 @@ export class VirtualHost implements Herdr {
   private view: Block | undefined;
   /** The sleeps that end only once they are let go; undefined while a sleep ends at its time. */
   private held: (() => void)[] | undefined;
+  /** The sleeps held before `holdNoMore`. */
+  private stuck: (() => void)[] = [];
   private listeners: { heard: (command: string) => void; block: { stopped: boolean } }[] = [];
   readonly stored: Map<string, string>;
   readonly shared = new Map<string, unknown>();
@@ -134,10 +136,16 @@ export class VirtualHost implements Herdr {
   log: string | null = null;
   /** Why a write of this name is refused now; undefined lets it through. */
   refuses: (name: string) => string | undefined = () => undefined;
+  /** Why a command of this name throws now; undefined runs it. */
+  refusesRun: (command: string) => string | undefined = () => undefined;
   /** What of the machine `m` is not listed yet; its layout is not ready while its panes are not. */
   late = { panes: false, terminals: false };
   /** A terminal whose keep never applies. */
   lostKeep: string | undefined;
+  /** A terminal whose chat pane never opens. */
+  lostSplit: string | undefined;
+  /** Each chat pane opened, with the terminal its split named. */
+  private readonly splits = new Map<string, string>();
   /** How long the app takes to show a focus, in milliseconds. */
   focusTakes = 0;
   /** How many of the next keeps land beside the wrong pane: at the end of the other tab. */
@@ -283,11 +291,28 @@ export class VirtualHost implements Herdr {
     this.held ??= [];
   }
 
+  /** From now on a new sleep ends at its time; the ones held stay held until `letGo`. */
+  holdNoMore(): void {
+    this.stuck = this.held ?? [];
+    this.held = undefined;
+  }
+
   /** Ends the sleeps held, and holds none from now on. */
   letGo(): void {
-    const held = this.held ?? [];
+    const held = [...this.stuck, ...(this.held ?? [])];
+    this.stuck = [];
     this.held = undefined;
     for (const wake of held) wake();
+  }
+
+  /** Places a parked terminal beside a pane as a person does from the sidebar, at once. */
+  place(terminal: string, beside: string): void {
+    this.insert(beside, { pane: `n${++this.opened}`, terminal });
+  }
+
+  /** @returns {string | undefined} The pane that shows a terminal. */
+  paneOf(terminal: string): string | undefined {
+    return this.rows.find((row) => row.terminal === terminal)?.pane;
   }
 
   /** Focuses a pane as a person does, at once. */
@@ -348,21 +373,40 @@ export class VirtualHost implements Herdr {
   }
 
   run(command: string, args: Record<string, unknown>): void {
+    const refusal = this.refusesRun(command);
+    if (refusal !== undefined) throw new Error(refusal);
     this.commands.push(`${this.now - this.began} ${command} ${JSON.stringify(args)}`);
     this.intentsAt.push({ command, intents: this.intents() });
+    if (command === "pane.focus") this.focusSoon(args["pane"] as string);
+    else this.at(this.latencies[command] ?? 0, () => this.apply(command, args));
+  }
+
+  /** What a command does to the panes once it applies. */
+  private apply(command: string, args: Record<string, unknown>): void {
     const { pane, terminal } = args as { pane: string; terminal: string };
-    if (command === "pane.focus") {
-      this.focusSoon(pane);
-      return;
-    }
-    this.at(this.latencies[command] ?? 0, () => {
-      if (command === "terminal.park") this.remove(this.rows.find((row) => row.terminal === terminal)?.pane);
-      if (command === "pane.close") this.remove(pane);
-      if (command === "terminal.keep" && terminal !== this.lostKeep && !this.shows(terminal))
-        this.insert(this.keptBeside(), { pane: `n${++this.opened}`, terminal });
-      if (command === "pane.split") this.insert(pane, { pane: `c${++this.opened}`, terminal: null, mod: "chat-view" });
-      if (command === "pane.swap") this.moveLeft(pane);
-    });
+    if (command === "terminal.park") this.remove(this.paneOf(terminal));
+    if (command === "pane.close") this.remove(pane);
+    if (command === "terminal.keep" && terminal !== this.lostKeep && !this.shows(terminal))
+      this.insert(this.keptBeside(), { pane: `n${++this.opened}`, terminal });
+    if (command === "pane.split") this.split(pane, (args as { props: { terminal: string } }).props.terminal);
+    if (command === "pane.swap") this.moveLeft(pane);
+  }
+
+  private split(beside: string, terminal: string): void {
+    if (terminal === this.lostSplit) return;
+    const pane = `c${++this.opened}`;
+    this.splits.set(pane, terminal);
+    this.insert(beside, { pane, terminal: null, mod: "chat-view" });
+  }
+
+  /** @returns {string | undefined} The terminal the split that opened a chat pane named. */
+  splitFor(pane: string): string | undefined {
+    return this.splits.get(pane);
+  }
+
+  /** @returns {readonly (readonly [string, string])[]} The chat panes stored, each with its terminal. */
+  chatPairs(): readonly (readonly [string, string])[] {
+    return JSON.parse(this.stored.get("chat-panes") ?? "[]") as [string, string][];
   }
 
   /** Focuses a pane once the app shows a focus: at once, unless `focusTakes` says when. */
