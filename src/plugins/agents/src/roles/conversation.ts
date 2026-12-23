@@ -1,0 +1,395 @@
+// The chat pane role: the view Herdr makes for each copy of the chat, and what every copy in the process shares (the one
+// composer and its waits, the machines last listed, the keys bound once). This is where the chat's program meets Herdr:
+// its reads and calls are Herdr's own, and its handles are the kit's.
+import { View, div } from "gpui-kit";
+import type { Context, AsyncContext, Element, Entity } from "gpui-kit";
+import { TextareaState } from "gpui-base";
+import {
+  agents,
+  appHome,
+  exec,
+  focused,
+  hc,
+  knownAgents,
+  layoutOptions,
+  nextCommand,
+  notify,
+  panes,
+  pickFiles,
+  props,
+  readTextFile,
+  run,
+  setShared,
+  settings,
+  shared as sharedValue,
+  terminals,
+  theme,
+  window,
+  writeTextFile,
+} from "herdr";
+import { LogWriter } from "@herdr-ade/kernel";
+import { startProgram, type ProgramCopy } from "@herdr-ade/view-program";
+import { createHelperRunners } from "#helper/runner.ts";
+import { adapterChooser } from "#adapters/registry.ts";
+import { SystemClipboard } from "#adapters/clipboard.ts";
+import {
+  composerAdapters,
+  composerFieldSource,
+  composerSource,
+  fieldAdapters,
+  historyAdapters,
+  listAdapters,
+  menuAdapters,
+} from "#adapters/composer.ts";
+import { appAdapters } from "#adapters/app.ts";
+import { keyboardAdapters } from "#adapters/keyboard.ts";
+import { dropClaims, focusSource, paneAdapters, paneReading, type PaneDeps } from "#adapters/own-pane.ts";
+import { conversationAdapters, linkSession, loopReports, sessionSource } from "#adapters/session.ts";
+import { terminalReads } from "#adapters/terminals.ts";
+import { ChatScreen } from "#chat-view/main.ts";
+import { makeComposerField } from "#ui/composer/view/handles.ts";
+import { conversationProgram, pinnedBy, terminalNamedBy } from "#ui/conversation/program.ts";
+import { fileSize } from "#ui/composer/attachments.ts";
+import {
+  FIELD_MAX_ROWS,
+  HISTORY_BINDINGS,
+  LIST_BINDINGS,
+  LIST_PANE_BINDINGS,
+  MENU_BINDINGS,
+  sendOtherBinding,
+} from "#ui/composer/view/card.ts";
+import { fieldPlaceholder, SharedComposer } from "#ui/composer/store.ts";
+import { linkImages } from "#adapters/images.ts";
+import { LaterActions, startLooking, type LookTask } from "#chat-view/looks.ts";
+import { isHostCopy } from "#chat-view/host.ts";
+import { FocusWatch } from "#chat-view/scroll.ts";
+import { shownTerminalOf } from "#chat-view/shown.ts";
+import { ClockSlots } from "#ui/clocks/slots.ts";
+import { makeClockText, type ClockEntity } from "#ui/clocks/view/clock-text.ts";
+import { clocksAdapters } from "#adapters/clocks.ts";
+import { REQUEST_BINDINGS } from "#chat-view/request-card.ts";
+import { RequestDesk } from "#chat-view/requests.ts";
+import { requestAdapters } from "#adapters/request.ts";
+import { scrollAdapters } from "#adapters/scroll.ts";
+import { subAgentAdapters } from "#adapters/sub-agent.ts";
+import type { KeyboardHandles } from "#ui/conversation/view.ts";
+
+/**
+ * A name that no other call gives, in this chat view or in another: the time and a random number. It names each fetch of
+ * an image and is each copy's token in the claims of the panes.
+ *
+ * @returns {string} Letters and digits.
+ */
+const uniqueName = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+
+const OWN_PLACEHOLDER = "Type your own answer, then Enter";
+
+/** Whether the completion menu's keys were bound: the keymap is the app's, so once for every chat view. */
+let menuKeysBound = false;
+
+/** Whether the key that does the send Enter does not was bound: once for every chat view, as the menu's keys. */
+let sendKeyBound = false;
+
+/**
+ * The machines that run on this computer, as the last chat pane to open read them; undefined until one has. Each pane's
+ * `app.machines` command writes it, a pane that opens starts from it and every draw reads it. It is module-level because
+ * the shared composer reads where a terminal runs with no pane to ask.
+ */
+let localHere: ReadonlySet<string> | undefined;
+
+/** The machines last listed as running on this computer, as a list of their own; undefined until a listing answered. */
+const listedHere = (): readonly string[] | undefined => localHere && [...localHere];
+
+/** The readings of the app's terminals, which every pane and the shared composer take. */
+const reads = terminalReads({ agents, panes, terminals, settings, layoutOptions, theme, local: listedHere });
+
+/**
+ * The one composer of every chat pane, made when the first pane opens and kept until the mod is reloaded: a terminal's
+ * draft, files and queued messages outlive the chat pane that showed them, which closes when the person switches the
+ * pane back to the terminal.
+ */
+let shared: SharedComposer | undefined;
+
+/**
+ * The shared composer's waits (a note taken off the card, the reads of a prompt after a key), kept until an open copy's
+ * own timer, a pane's or the host copy's, runs them: no timer of the shared composer belongs to a pane that may close before it ticks.
+ */
+const later = new LaterActions(() => Date.now());
+
+/**
+ * The shared composer, made on the first call. Nothing it holds belongs to a pane: its waits run on whichever pane's
+ * own timer is open (see `later`), so closing a pane never stops a notice or a handshake another pane can go on with.
+ *
+ * @returns {SharedComposer} The composer.
+ */
+function sharedComposer(): SharedComposer {
+  shared ??= new SharedComposer({
+    hc,
+    pickFiles: () => pickFiles({ prompt: "Attach", multiple: true }),
+    sizeOf: (path) => fileSize(exec, path),
+    clipboard: new SystemClipboard({ exec, platform: () => window()?.platform, appHome, now: () => Date.now() }),
+    isLocal: (terminal) => shownTerminalOf({ terminal, terminals: reads.rows(), local: localHere })?.local,
+    promptReader: reads.promptReader,
+    after: (milliseconds, action) => later.after(milliseconds, action),
+    now: () => Date.now(),
+  });
+  return shared;
+}
+
+/**
+ * Starts a copy's own look at the agents for the messages queued behind a turn, on the shared composer and the shared waits.
+ *
+ * @param {AsyncContext} cx - The view's context, whose timer the look runs on.
+ * @returns {LookTask} The look's timer, for the view to cancel when it closes.
+ */
+function lookAtQueue(cx: AsyncContext): LookTask {
+  return startLooking({
+    every: (milliseconds, tick) => cx.timer.every(milliseconds, () => tick()),
+    terminals: reads.observed,
+    shared: sharedComposer(),
+    later,
+    report: (error) =>
+      void notify({
+        title: "The chat view could not look at the agents",
+        body: error instanceof Error ? error.message : String(error),
+        level: "error",
+      }),
+  });
+}
+
+/**
+ * Binds the keys of the completion menu, the sub-agents' list, the request card and the history, and the key of the send
+ * Enter does not do, on the first call; later calls bind nothing.
+ *
+ * @param {AsyncContext} cx - The view's context.
+ * @param {boolean} macOS - Whether the window runs on macOS, which says which key does the other send.
+ */
+function bindKeysOnce(cx: AsyncContext, macOS: boolean): void {
+  if (!menuKeysBound) {
+    menuKeysBound = true;
+    cx.bind_keys([...MENU_BINDINGS, ...LIST_BINDINGS, ...LIST_PANE_BINDINGS, ...REQUEST_BINDINGS, ...HISTORY_BINDINGS]);
+  }
+  if (!sendKeyBound) {
+    sendKeyBound = true;
+    cx.bind_keys([sendOtherBinding(macOS)]);
+  }
+}
+
+/**
+ * The field for the person's own words on a question that takes them: one line that grows to three; Enter without Shift
+ * gives the words as the answer.
+ *
+ * @param {(text: string) => void} submitted - What takes the words.
+ * @returns {TextareaState} The field, empty.
+ */
+function makeOwnField(submitted: (text: string) => void): TextareaState {
+  const field = TextareaState.new({ placeholder: OWN_PLACEHOLDER });
+  field.set_auto_grow(1, 3);
+  field.on("submit", (event) => {
+    if (!event.shift) submitted(field.value());
+  });
+  return field;
+}
+
+/**
+ * The chat pane's view: each copy's look at the agents' queues and, in a chat pane, the root program mounted over a
+ * screen, whose keyboard handles it makes, lends through the program and releases. The hidden copy of the layout only
+ * looks: it draws nothing, holds no pane and never takes the keyboard.
+ */
+export default class ChatView extends View {
+  /** This copy's own look at the agents for the messages queued behind a turn; its timer ends with the copy. */
+  private queueLook: LookTask | undefined;
+  private screen: ChatScreen | undefined;
+  private keyboard: KeyboardHandles | undefined;
+  /** The small views of the words that move with the clock; undefined for the hidden copy, which draws none. */
+  private clocks: ClockSlots<ClockEntity> | undefined;
+  private mounted: ProgramCopy | undefined;
+  /** Drops what this copy claims of the panes; undefined for the hidden copy, which claims none. */
+  private leavePanes: (() => void) | undefined;
+
+  override init(_props: unknown, cx: AsyncContext): void {
+    const given: Record<string, unknown> = props() ?? {};
+    if (isHostCopy(given)) {
+      this.queueLook = lookAtQueue(cx);
+      return;
+    }
+    const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
+    const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
+    const link = linkSession({ hc, adapterFor: adapterChooser(runners, clock, exec), exec, clock });
+    const images = linkImages({ runners, exec, writeTextFile, appHome, token: uniqueName, sleep: clock.sleep });
+    const field = makeComposerField(fieldPlaceholder({ switchable: false, mode: "steer" }, "", ""), FIELD_MAX_ROWS);
+    const macOS = window()?.platform === "macos";
+    const focusWatch = new FocusWatch();
+    const paneToken = uniqueName();
+    const store = sharedComposer();
+    const screen = new ChatScreen(cx, given, {
+      session: link.session,
+      composer: store.composer,
+      reads: { rows: reads.rows, statusLists: reads.statusLists, local: () => localHere, layoutOptions },
+      clock,
+      macOS,
+      focusWatch,
+    });
+    bindKeysOnce(cx, macOS);
+    const keyboard: KeyboardHandles = {
+      field,
+      menu: cx.focus_handle(),
+      pane: cx.focus_handle(),
+      request: cx.focus_handle(),
+      ownField: makeOwnField((text) => screen.submitOwnWords(text)),
+    };
+    const clocks = new ClockSlots<ClockEntity>();
+    const program = conversationProgram(
+      {
+        seen: () => screen.seen(),
+        app: reads.appSeen,
+        local: listedHere,
+        macOS,
+        fieldSeen: () => screen.fieldSeen(),
+        menuSeen: () => screen.menuSeen(),
+        waiting: () => screen.waitingAgent(),
+        pillLook: () => screen.pillLook(),
+        subAgentDrawn: (state, callId) => screen.subAgentDrawn(state, callId),
+        pinnedLook: (callId) => screen.pinnedLook(callId),
+        framePictures: (state, shown) => screen.framePictures(state, shown),
+        scroll: { look: () => screen.scrollLook() },
+        pane: paneReading(
+          { focused, panes, shared: sharedValue, now: clock.now },
+          paneToken,
+          focusWatch,
+          // A pane opened for one sub-agent is named by no pair: the toggle's are the panes it opened over a terminal.
+          pinnedBy(given) === undefined ? terminalNamedBy(given) : undefined,
+        ),
+        clocksDue: () => clocks.due(),
+        focusCommands: focusSource(nextCommand, clock.now),
+        pending: (state) => screen.pendingOf(state),
+        images: images.source,
+        session: sessionSource(link, () => screen.sessionArrived()),
+        composer: composerSource(store, screen.composerSeat(), field),
+        field: composerFieldSource(field, {
+          terminal: () => screen.composerSeat().terminal(),
+          edited: (text) => screen.fieldEdited(text),
+          menu: () => screen.menuSeen(),
+        }),
+      },
+      { screen, keyboard, clocks },
+    );
+    const log = new LogWriter({ appHome, readTextFile: (path) => readTextFile(path), writeTextFile }, "agents.log");
+    const paneDeps: PaneDeps = {
+      shared: sharedValue,
+      setShared,
+      report: (message) => log.write("chat-view", message),
+    };
+    this.leavePanes = () => dropClaims(paneDeps, paneToken);
+    this.screen = screen;
+    this.keyboard = keyboard;
+    this.clocks = clocks;
+    // Armed after what can throw above, so a screen that fails to build leaves no timer, and before the program starts, so
+    // a queued message can go out before the first draw.
+    this.queueLook = lookAtQueue(cx);
+    this.mounted = startProgram(
+      program,
+      {
+        adapters: {
+          ...conversationAdapters(link),
+          ...appAdapters({
+            sleep: clock.sleep,
+            knownAgents,
+            hc,
+            keepLocal: (local) => {
+              localHere = local;
+            },
+            askDraw: () => screen.askDraw(),
+          }),
+          ...images.adapters,
+          ...composerAdapters(store.composer, (message) => log.write("chat-view", message)),
+          ...fieldAdapters(field, store.composer, { enter: (text) => screen.pressEnter(text) }),
+          ...menuAdapters({
+            lists: { commands: () => link.session.commands(), files: () => link.session.files() },
+            field,
+            store: store.composer,
+            seen: () => screen.menuSeen(),
+            now: clock.now,
+            report: (message) => log.write("chat-view", message),
+          }),
+          ...historyAdapters({
+            field,
+            store: store.composer,
+            seen: () => screen.menuSeen(),
+            report: (message) => log.write("chat-view", message),
+          }),
+          ...listAdapters({
+            screen: { open: (key) => screen.openEntry(key), leave: () => screen.leaveSubAgent() },
+            report: (message) => log.write("chat-view", message),
+          }),
+          ...subAgentAdapters({
+            session: link.session,
+            run,
+            screen: { terminal: () => screen.namedTerminal() },
+            report: (message) => log.write("chat-view", message),
+          }),
+          ...keyboardAdapters({
+            focusHolder: () => screen.focusHolder(),
+            viewHasKeyboard: () => keyboard.pane.is_focused(),
+            hostFocus: focused,
+            watch: screen.keyboardWatch,
+            report: (message) => log.write("chat-view", message),
+          }),
+          ...paneAdapters(paneDeps),
+          ...clocksAdapters({
+            clocks,
+            make: (read) => makeClockText(cx, read),
+            report: (message) => log.write("chat-view", message),
+          }),
+          ...scrollAdapters({
+            session: link.session,
+            screen: { askRecheckDraw: () => screen.askDraw() },
+            sleep: clock.sleep,
+            report: (message) => log.write("chat-view", message),
+          }),
+          ...requestAdapters({
+            desk: new RequestDesk({ hc, adapterFor: reads.requestAdapter, sleep: clock.sleep }),
+            screen: {
+              terminal: () => screen.composerSeat().terminal(),
+              focusOwn: () => keyboard.ownField.focus(),
+              // An empty field is left alone.
+              clearOwn: () => {
+                if (keyboard.ownField.value() !== "") keyboard.ownField.set_value("");
+              },
+            },
+            now: clock.now,
+            report: (message) => log.write("chat-view", message),
+          }),
+        },
+        ...loopReports(log, "chat-view"),
+        started: (viewCx) => log.useSleep((milliseconds) => viewCx.sleep(milliseconds)),
+      },
+      given,
+      cx,
+    );
+  }
+
+  render(_cx: Context): Element | Entity | string {
+    if (this.mounted === undefined) return div().id("chat-host").size_full();
+    const drawn = this.mounted.render();
+    // After the loop's draw, so the task comes after the one that runs the draw's commands: a field is filled before it
+    // takes the keyboard.
+    this.screen?.tellKeyboardDrawn();
+    return drawn;
+  }
+
+  /**
+   * The loop stops first, with the sources of the session's and the composer's changes, so a late change reaches no
+   * listener of a screen being released, no claim is written after this copy's are dropped and no small view is made after
+   * they are released. The look at the queues and the small views' timers stop next, once the program is closed and before
+   * the screen is released, so a release that throws leaves no timer running. The keyboard's handles are released last.
+   */
+  override close(): void {
+    this.mounted?.close();
+    this.leavePanes?.();
+    this.queueLook?.cancel();
+    this.clocks?.clear();
+    this.screen?.close();
+    if (this.keyboard !== undefined) for (const handle of Object.values(this.keyboard)) handle.release();
+  }
+}

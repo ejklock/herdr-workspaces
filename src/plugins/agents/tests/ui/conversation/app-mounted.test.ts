@@ -5,6 +5,7 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import { CLAUDE_CODE_KEY } from "#adapters/chat-programs.ts";
+import { terminalReads, type TerminalHost } from "#adapters/terminals.ts";
 import {
   appSettings,
   drawn,
@@ -37,8 +38,17 @@ import {
 import { longTranscript } from "./long-transcript.ts";
 
 // The specifier is a variable so the test typecheck, which has no Herdr types, does not follow it.
-const SCREEN = "#chat-view/main.ts";
-const { appSeen } = (await import(SCREEN)) as { appSeen: (terminal: string | undefined) => unknown };
+const HERDR = "herdr";
+const host = (await import(HERDR)) as Omit<TerminalHost, "local">;
+const { appSeen } = terminalReads({
+  agents: host.agents,
+  panes: host.panes,
+  terminals: host.terminals,
+  settings: host.settings,
+  layoutOptions: host.layoutOptions,
+  theme: host.theme,
+  local: () => undefined,
+});
 
 afterEach(resetBench);
 

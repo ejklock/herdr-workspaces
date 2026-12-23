@@ -16,6 +16,7 @@
     "#mods/*": "./src/mods/*",
     "#pane-header/*": "./src/pane-header/*",
     "#reader/*": "./src/reader/*",
+    "#roles/*": "./src/roles/*",
     "#ui/*": "./src/ui/*",
     "#usage/*": "./src/usage/*"
   },
