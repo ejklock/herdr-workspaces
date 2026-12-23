@@ -216,6 +216,14 @@ const spaceLabel = (terminal: TerminalRef): string | undefined => {
   return typeof label === "string" ? label : undefined;
 };
 
+/** The terminals behind a chat pane of a machine whose layout is not ready: its panes are not listed, so nothing says the chat pane is gone. */
+function awaitedAddresses(shared: unknown, machines: readonly MachineRow[]): readonly string[] {
+  const ready = new Set(machines.filter((m) => m.layout === "ready").map((m) => m.name ?? null));
+  return parseChatPanePairs(shared)
+    .filter(([paneId]) => !ready.has(machineOf(paneId)))
+    .map(([, address]) => address);
+}
+
 /** Whether no listed space holds the terminal: it has no space label, or one naming no space of its own machine, which is stale once that machine's layout is ready. */
 function isUnheld(terminal: TerminalRef, spaces: readonly SpaceRef[], machines: readonly MachineRow[]): boolean {
   const machine = machineOf(terminal.address);
@@ -250,7 +258,7 @@ export function unplacedTerminals<T extends TerminalRef>(
   panes: readonly { pane: string; mod?: string }[],
 ): T[] {
   const active = activeWorkspace(store, activeId);
-  const parked = chatParkedAddresses(shared, panes);
+  const parked = new Set([...chatParkedAddresses(shared, panes), ...awaitedAddresses(shared, machines)]);
   return terminals.filter((t) => {
     if (t.state !== "live" || parked.has(t.address)) return false;
     if (active && (!active.machine || machineOf(t.address) !== active.machine)) return false;
@@ -272,19 +280,36 @@ export function placeLabelArgs(terminal: { address: string }, space: SpaceRef): 
   return ["label", terminal.address, `herdr.space=${space.id.slice(prefix.length)}`];
 }
 
+/** A folder's path with no slash at its end; undefined for none. */
+const folderOf = (path: string | null | undefined): string | undefined => path?.replace(/\/+$/, "") || undefined;
+
+/** A space a terminal may be added to: its tabs say which panes it holds. */
+type AddableSpace = SpaceRef & { active?: boolean; tabs?: readonly { id: string }[] };
+
 /**
- * The shown space a terminal can be added to.
+ * The space a terminal is added to: of the spaces on its machine, the one with most panes in the terminal's own folder,
+ * the shown one before another with as many. A space's own folder says nothing here: Herdr keeps the one it was opened
+ * from, which is often another project's. With no pane in that folder it is the shown space.
  *
- * @param {{ address: string }} terminal - The terminal to add.
- * @param {(SpaceRef & { active?: boolean })[]} spaces - Every space Herdr lists.
- * @returns {SpaceRef | undefined} The shown space, undefined when none is shown or it is on another machine.
+ * @param {{ address: string; cwd?: string | null }} terminal - The terminal to add.
+ * @param {AddableSpace[]} spaces - Every space Herdr lists.
+ * @param {{ tab: string; cwd?: string | null }[]} panes - What panes() lists.
+ * @returns {AddableSpace | undefined} The space; undefined when none works in the folder and none of its machine is shown.
  */
-export function addTarget<S extends SpaceRef & { active?: boolean }>(
-  terminal: { address: string },
+export function addTarget<S extends AddableSpace>(
+  terminal: { address: string; cwd?: string | null },
   spaces: readonly S[],
+  panes: readonly { tab: string; cwd?: string | null }[] = [],
 ): S | undefined {
-  const shown = spaces.find((s) => s.active);
-  return shown && placeLabelArgs(terminal, shown) ? shown : undefined;
+  const folder = folderOf(terminal.cwd);
+  const tabs = panes.filter(({ cwd }) => folder !== undefined && folderOf(cwd) === folder).map(({ tab }) => tab);
+  const panesThere = ({ tabs: own = [] }: S): number => tabs.filter((tab) => own.some(({ id }) => id === tab)).length;
+  const reachable = spaces.filter((space) => placeLabelArgs(terminal, space) !== undefined);
+  const shown = reachable.find((space) => space.active);
+  return reachable.reduce(
+    (best, space) => (panesThere(space) > (best === undefined ? 0 : panesThere(best)) ? space : best),
+    shown,
+  );
 }
 
 /**

@@ -11,8 +11,8 @@ import { paint, when, type Send } from "#ui/spaces/view/draw.ts";
 /** The last folder of a path, a trailing slash ignored. */
 const base = (path: string): string => path.replace(/\/+$/, "").split("/").pop() ?? "";
 
-/** A small icon button of an "Unplaced" row; pressing it does not start a drag of the row beneath. */
-function iconButton(id: string, icon: string, t: Theme, action: () => void): Element {
+/** A small icon button of an "Unplaced" row, its tooltip saying what it does; a press starts no drag of the row beneath. */
+function iconButton(id: string, icon: string, tooltip: string, t: Theme, action: () => void): Element {
   return div()
     .id(id)
     .size(22)
@@ -23,6 +23,7 @@ function iconButton(id: string, icon: string, t: Theme, action: () => void): Ele
     .rounded(5)
     .text_color(paint(t, "dim"))
     .hover((s) => s.bg(paint(t, "hover")).text_color(paint(t, "foreground")))
+    .tooltip(tooltip)
     .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
     .on_click(action)
     .child(svg(`mods/workspaces/${icon}.svg`).size(13));
@@ -31,7 +32,7 @@ function iconButton(id: string, icon: string, t: Theme, action: () => void): Ele
 function unplacedRow(model: Model, term: TerminalFacts, send: Send): Element {
   const t = model.theme;
   const machine = machineOf(term.address);
-  const target = addTarget(term, model.spaces);
+  const target = addTarget(term, model.spaces, model.panes);
   const row = h_flex()
     .id(`unplaced-${term.address}`)
     .h(28)
@@ -68,12 +69,12 @@ function unplacedRow(model: Model, term: TerminalFacts, send: Send): Element {
   );
   return when(placed, target !== undefined, (el) =>
     el.child(
-      iconButton(`unplaced-add-${term.address}`, "plus", t, () =>
+      iconButton(`unplaced-add-${term.address}`, "plus", `Add to ${target?.name ?? "the space"}`, t, () =>
         send({ type: "unplacedAddRequested", address: term.address }),
       ),
     ),
   ).child(
-    iconButton(`unplaced-close-${term.address}`, "x", t, () =>
+    iconButton(`unplaced-close-${term.address}`, "x", "Close terminal", t, () =>
       send({ type: "unplacedCloseRequested", address: term.address }),
     ),
   );
