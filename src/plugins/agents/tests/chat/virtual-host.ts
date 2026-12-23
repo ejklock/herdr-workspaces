@@ -293,7 +293,7 @@ export class VirtualHost implements Herdr {
 
   /** From now on a new sleep ends at its time; the ones held stay held until `letGo`. */
   holdNoMore(): void {
-    this.stuck = this.held ?? [];
+    this.stuck = [...this.stuck, ...(this.held ?? [])];
     this.held = undefined;
   }
 

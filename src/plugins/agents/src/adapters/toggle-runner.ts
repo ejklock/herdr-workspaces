@@ -37,8 +37,8 @@ const LAND_POLL_MS = 50;
 /** How long at most a focus step is waited for before the next step runs anyway. */
 const FOCUS_TIMEOUT_MS = 1000;
 
-/** A split as it was sent: the ids of the panes listed then, whether its chat pane showed, and when it is given up. */
-type SentSplit = { readonly listed: ReadonlySet<string>; readonly until: number; shown: boolean };
+/** A split as it was sent: the ids of the panes listed then, whether its chat pane showed, and when it was sent. */
+type SentSplit = { readonly listed: ReadonlySet<string>; readonly sentAt: number; shown: boolean };
 
 /** What a toggle's steps are run through. */
 export type RunnerHost = {
@@ -94,7 +94,7 @@ class StepRunner {
     const { host, ran } = this;
     for (const planned of steps) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- each step runs once the one before shows
-      await this.otherSplitShows(planned);
+      while (this.otherSplitDue(planned)) await this.task.sleep(LAND_POLL_MS);
       const before = this.panes();
       const step = resolve(planned, before, host.memory.chats());
       if (step === undefined) {
@@ -134,20 +134,14 @@ class StepRunner {
   }
 
   /**
-   * Before a split, waits while the split of another run is on its way: a chat pane does not say which split opened it, so of two on their
-   * way at once each run could take the other's. One that does not show within the landing limit is waited for no longer.
+   * Whether the split of another run is on its way: a chat pane does not say which split opened it, so of two on their way
+   * at once each run could take the other's. One that did not show within the landing limit is waited for no longer.
    */
-  private async otherSplitShows(next: Step | PendingSwap): Promise<void> {
-    if ("swapLeft" in next || next.command !== "pane.split") return;
+  private otherSplitDue(next: Step | PendingSwap): boolean {
     const { last } = this.host.splits;
-    for (
-      let waited = 0;
-      last !== undefined && !last.shown && Date.now() < last.until && waited < LAND_TIMEOUT_MS;
-      waited += LAND_POLL_MS
-    ) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- the wait between two looks
-      await this.task.sleep(LAND_POLL_MS);
-    }
+    if ("swapLeft" in next || next.command !== "pane.split" || last === undefined || last.shown) return false;
+    const age = Date.now() - last.sentAt;
+    return age >= 0 && age < LAND_TIMEOUT_MS;
   }
 
   /** Runs a step and waits for it; one that never lands is recovered from. False when it did not land. */
@@ -165,12 +159,10 @@ class StepRunner {
   private command(step: Step): void {
     const panes = this.panes();
     this.host.memory.beforeStep(step, panes, Date.now());
-    if (step.command === "pane.split") {
-      const listed = new Set(panes.map(({ pane }) => pane));
-      this.split = { listed, until: Date.now() + LAND_TIMEOUT_MS, shown: false };
-      this.host.splits.last = this.split;
-    }
     this.host.run(step.command, step.args);
+    if (step.command !== "pane.split") return;
+    this.split = { listed: new Set(panes.map(({ pane }) => pane)), sentAt: Date.now(), shown: false };
+    this.host.splits.last = this.split;
   }
 
   private stop(reason: string): void {

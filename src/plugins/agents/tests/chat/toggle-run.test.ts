@@ -222,6 +222,47 @@ describe("a toggle started over that wakes before its own split is sent", () => 
     });
 });
 
+describe("splits sent one after another", () => {
+  it("does not hold the next press's after one that threw", async () => {
+    const run = await started({ rows: TABS.middle });
+    run.refusesRun = (command) => (command === "pane.split" ? "no room" : undefined);
+    run.press();
+    await run.pass(500);
+    run.refusesRun = () => undefined;
+    await run.pass(500);
+    run.press("pane:p3");
+    await run.pass(600);
+    assert.deepEqual(
+      run.chatPairs().map(([, terminal]) => terminal),
+      ["m/t3"],
+    );
+  });
+
+  it("sends those of two older runs that wake together one at a time", async () => {
+    for (const wake of [0, 30, 60, 90, 150, 300]) {
+      const run = await started({ rows: [...TABS.middle, { pane: "p4", tab: "A", terminal: "m/t4" }] });
+      for (const press of ["toggle", "pane:p2"]) {
+        run.press(press);
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one run at a time: the runs share the clock and the storage
+        await run.pass(10);
+        run.hold();
+        // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+        await run.pass(STUCK_TOGGLE_MS + 100);
+        run.holdNoMore();
+      }
+      run.press("pane:p4");
+      // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+      await run.pass(wake);
+      run.letGo();
+      // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+      await run.pass(30_000);
+      const wrong = run.chatPairs().filter(([pane, terminal]) => run.splitFor(pane) !== terminal);
+      const stranded = ["m/t1", "m/t2", "m/t4"].filter((terminal) => run.stranded(terminal));
+      assert.deepEqual({ wake, wrong, stranded }, { wake, wrong: [], stranded: [] });
+    }
+  });
+});
+
 describe("what is stored as a command runs", () => {
   it("names the terminal before its park and its close, and says its keep is sent before the keep", async () => {
     const run = await started({ rows: TABS.second });
