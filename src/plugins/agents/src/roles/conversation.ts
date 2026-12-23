@@ -251,7 +251,7 @@ export default class ChatView extends View {
         pillLook: () => screen.pillLook(),
         subAgentDrawn: (state, callId) => screen.subAgentDrawn(state, callId),
         pinnedLook: (callId) => screen.pinnedLook(callId),
-        framePictures: (state, shown) => screen.framePictures(state, shown),
+        framePictures: (state, shown, open) => screen.framePictures(state, shown, open),
         scroll: { look: () => screen.scrollLook() },
         pane: paneReading(
           { focused, panes, shared: sharedValue, now: clock.now },

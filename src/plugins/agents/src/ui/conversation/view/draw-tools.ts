@@ -6,7 +6,7 @@
 // one), the - or + mark, the lines and their changed words on the colors of the look package's `diffTints`. A line cut at the right
 // edge ends in "…".
 import { div } from "gpui-kit";
-import type { Context, Element } from "gpui-kit";
+import type { Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
   diffTints,
@@ -34,7 +34,7 @@ export type ToolDrawEnv = {
   /** The conversation column's width, in pixels, which a command's block breaks its lines to. */
   column: number;
   disclosure: Disclosure;
-  toggle(row: { id: string; defaultOpen: boolean }, cx: Context): void;
+  toggle(row: { id: string; defaultOpen: boolean }): void;
 };
 
 /** The size of a tool's name line, and of a group's title. */
@@ -143,7 +143,7 @@ export function showMore(
       .pl(indent)
       .gap(STACK * 2)
       .cursor_pointer()
-      .on_click((_event, cx) => env.toggle(fold, cx))
+      .on_click(() => env.toggle(fold))
       .child(mono(env, "…", "dim"))
       .child(mono(env, moreLines(count), "accent")),
   ];

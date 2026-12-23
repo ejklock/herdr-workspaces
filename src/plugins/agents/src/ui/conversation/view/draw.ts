@@ -69,13 +69,13 @@ export type DrawEnv = {
   heights: ReadonlyMap<string, number>;
   /** The turns that arrived and are drawn at their start until their entrance begins. */
   entering: ReadonlySet<string>;
-  toggle(row: { id: string; defaultOpen: boolean }, cx: Context): void;
+  toggle(row: { id: string; defaultOpen: boolean }): void;
   measured(id: string, height: number, cx: Context): void;
   /** The column's largest width, from the chat width the person chose in Settings > Look: pixels, or the pane's whole width. */
   width: ColumnWidth;
   /** The width the conversation's column was measured at; the column's own largest width until it is. */
   column: number;
-  columnMeasured(width: number, cx: Context): void;
+  columnMeasured(width: number): void;
   images: ImageEnv;
   /** What a sub-agent's row asks of the view; a row drawn without it shows only what the parent's transcript says. */
   subAgents?: SubAgentEnv;
@@ -308,7 +308,7 @@ function header(
     .items_center()
     .gap(SPACE.small - SPACE.hair)
     .cursor_pointer()
-    .on_click((_event, cx) => env.toggle(row, cx))
+    .on_click(() => env.toggle(row))
     .child(icon(env, open ? "chevron-down" : "chevron-right"))
     .children(content);
 }
@@ -447,6 +447,6 @@ export function drawTurn(env: DrawEnv, turn: TurnRows): Element {
     .top(entering ? ENTER_RISE : 0)
     .transition("opacity", ENTER)
     .transition("top", ENTER)
-    .on_size_change((size, cx) => env.columnMeasured(size.width, cx))
+    .on_size_change((size) => env.columnMeasured(size.width))
     .children(turn.rows.map((row) => draw(env, row)));
 }

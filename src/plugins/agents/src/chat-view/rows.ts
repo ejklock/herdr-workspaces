@@ -620,17 +620,22 @@ export class ConversationRows {
   }
 }
 
-/** Which rows the person opened or closed, by row id, so a redraw that adds lines keeps them. */
+/** Which rows the person opened or closed, by row id, so a redraw that adds lines keeps them. It never changes. */
 export class Disclosure {
-  private readonly chosen = new Map<string, boolean>();
+  private readonly chosen: ReadonlyMap<string, boolean>;
+
+  /** @param {ReadonlyMap<string, boolean>} chosen - Whether each row the person chose for is open, by row id. */
+  constructor(chosen: ReadonlyMap<string, boolean> = new Map()) {
+    this.chosen = chosen;
+  }
 
   /** Whether the row shows its content: the person's choice, else the row's own default. */
   isOpen(row: { id: string; defaultOpen: boolean }): boolean {
     return this.chosen.get(row.id) ?? row.defaultOpen;
   }
 
-  /** Opens a closed row and closes an open one. */
-  toggle(row: { id: string; defaultOpen: boolean }): void {
-    this.chosen.set(row.id, !this.isOpen(row));
+  /** The same choices with a closed row opened or an open one closed. */
+  toggled(row: { id: string; defaultOpen: boolean }): Disclosure {
+    return new Disclosure(new Map(this.chosen).set(row.id, !this.isOpen(row)));
   }
 }

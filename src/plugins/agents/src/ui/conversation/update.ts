@@ -11,7 +11,8 @@
 // says so, another holder takes over, or a bounded time passes on the looks.
 // A reading of what the drawing shows of the app changes the model only when a fact of it changed, and it alone writes
 // the local machines. The chat is laid out once and enters once, the agent programs read change the model only when their
-// set did, and the running pill takes no look before the chat is laid out.
+// set did, and the running pill takes no look before the chat is laid out. A press opens or closes a row, and the column
+// changes the model only when it is measured at another width.
 import { subAgentsOf } from "@herdr-ade/agent-port";
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
 import type { TerminalProgram } from "#chat-view/state.ts";
@@ -25,6 +26,7 @@ import type {
   KeyboardMsg,
   Model,
   Msg,
+  RowsMsg,
   Seen,
   SeenAgent,
   SeenRow,
@@ -294,6 +296,17 @@ function appStep(model: Model, { branch: read, local: listed, ...app }: AppSeen)
   return kept ? [model, []] : [{ ...model, app, branch, local }, []];
 }
 
+/**
+ * A press opens or closes a row. A width the column was measured at counts to the half pixel at zoom 1, so that one that
+ * differs by less asks for no draw; the zoom is the one last read, which the frame measured was drawn at, since each draw
+ * reads it.
+ */
+function rowsStep(model: Model, msg: RowsMsg): Step {
+  if (msg.type === "toggled") return [{ ...model, disclosure: model.disclosure.toggled(msg.row) }, []];
+  const column = Math.round((msg.width / model.app.zoom) * 2) / 2;
+  return [column === model.column ? model : { ...model, column }, []];
+}
+
 /** What happened to the chat's place in the app, or what a command of the app answered; what is held keeps the model. */
 function appEventStep(model: Model, msg: AppMsg): Step {
   switch (msg.type) {
@@ -438,6 +451,8 @@ export function update(model: Model, msg: Msg): Step {
       return appEventStep(model, msg.msg);
     case "clocksMade":
       return [{ ...model, clocksMade: model.clocksMade + 1 }, []];
+    case "rows":
+      return rowsStep(model, msg.msg);
     case "commandFailed":
       return [model, []];
     default:

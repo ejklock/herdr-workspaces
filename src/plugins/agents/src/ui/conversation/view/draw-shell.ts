@@ -4,7 +4,7 @@
 // "… +N lines" that shows the rest. A button at the top right copies the command as it ran. The agent's sh, bash,
 // shell, zsh and console fences draw in the same block.
 import { div, svg } from "gpui-kit";
-import type { Context, Element } from "gpui-kit";
+import type { Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
   SHELL_BLACK,
@@ -52,7 +52,7 @@ export type ShellDrawEnv = {
   /** The conversation column's width, in pixels. */
   column: number;
   disclosure: Disclosure;
-  toggle(row: { id: string; defaultOpen: boolean }, cx: Context): void;
+  toggle(row: { id: string; defaultOpen: boolean }): void;
 };
 
 /** What a command printed: its lines, whether it failed, and how many more lines show once "… +N lines" is pressed. */
@@ -154,7 +154,7 @@ function shellMore(env: ShellDrawEnv, output: ShellOutput): Element[] {
       .id(`${output.fold.id}-toggle`)
       .gap(STACK * 2)
       .cursor_pointer()
-      .on_click((_event, cx) => env.toggle(output.fold, cx))
+      .on_click(() => env.toggle(output.fold))
       .child(code(env, "…", SHELL_DIM))
       .child(code(env, label, legibleOn(SHELL_BLACK, env.palette.get("accent")))),
   ];

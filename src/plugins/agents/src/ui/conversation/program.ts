@@ -10,6 +10,7 @@
 import { reading, type Program, type SourceSub, type Sub, type TickSub } from "@herdr-ade/view-program";
 import type { ImageSource } from "#chat-view/images.ts";
 import type { PendingMessage } from "#chat-view/pending.ts";
+import type { Disclosure } from "#chat-view/rows.ts";
 import type { SessionState } from "#chat-view/session.ts";
 import type { FieldSeen, MenuSeen } from "#ui/composer/model.ts";
 import { initialModel, type AppSeen, type Command, type Model, type Msg, type Seen } from "#ui/conversation/model.ts";
@@ -86,10 +87,14 @@ export type ConversationHost = {
   /** Reads whether the main conversation names the sub-agent a pane was opened for, at each tick; undefined until the chat shows one. */
   readonly pinnedLook: (callId: string) => PinnedLook | undefined;
   /**
-   * Reads the pictures a draw of this state shows, of the sub-agent shown or of the main conversation; undefined for a
-   * state with no conversation and for a pane opened for a sub-agent that draws none of it.
+   * Reads the pictures a draw of this state shows with these rows open, of the sub-agent shown or of the main
+   * conversation; undefined for a state with no conversation and for a pane opened for a sub-agent that draws none of it.
    */
-  readonly framePictures: (session: SessionState, shown: string | undefined) => FramedPictures | undefined;
+  readonly framePictures: (
+    session: SessionState,
+    shown: string | undefined,
+    disclosure: Disclosure,
+  ) => FramedPictures | undefined;
   /** The source that keeps the store of the pictures of one source, told apart by its generation. */
   readonly images: (shown: ImageSource, generation: number) => SourceSub<Msg>;
   readonly session: SourceSub<Msg>;
@@ -183,16 +188,16 @@ export function conversationProgram(
     ...(pinned === undefined ? [] : [watchPinned(pinned)]),
   ];
   // Numbered too: a fold opened or closed changes which pictures a frame shows without changing the state read.
-  const framedReading = (session: SessionState, shown: string | undefined): Sub<Msg> =>
+  const framedReading = ({ session, subAgent: { shown }, disclosure }: Model): Sub<Msg> =>
     reading(
       "images.framed",
-      () => ({ draw: (draws += 1), framed: host.framePictures(session, shown) }),
+      () => ({ draw: (draws += 1), framed: host.framePictures(session, shown, disclosure) }),
       ({ framed }): Msg => ({ type: "images", msg: framed && { type: "framed", ...framed } }),
     );
   // The store outlives a state with no conversation: it goes only when another source is shown.
-  const imagesSubs = ({ session, subAgent, images }: Model): Sub<Msg>[] => [
-    ...(session.kind === "conversation" ? [framedReading(session, subAgent.shown)] : []),
-    ...(images.source === undefined ? [] : [host.images(images.source, images.generation)]),
+  const imagesSubs = (model: Model): Sub<Msg>[] => [
+    ...(model.session.kind === "conversation" ? [framedReading(model)] : []),
+    ...(model.images.source === undefined ? [] : [host.images(model.images.source, model.images.generation)]),
   ];
   const appMsg = (seen: AppSeen): Msg => ({ type: "app", seen });
   return {

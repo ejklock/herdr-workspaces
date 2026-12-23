@@ -57,7 +57,7 @@ const rowsOf = (turns: readonly Turn[], shown: ToolCallsShown = "automatic"): Ch
   new ConversationRows().of(turns, shown);
 
 /** What a pane keeps from one frame to the next: what the person opened and what was drawn open before. */
-type Pane = { readonly disclosure: Disclosure; readonly mounted: Set<string> };
+type Pane = { disclosure: Disclosure; readonly mounted: Set<string> };
 
 const newPane = (): Pane => ({ disclosure: new Disclosure(), mounted: new Set() });
 
@@ -135,20 +135,20 @@ describe("the pictures a frame shows", () => {
     const pane = newPane();
     frameShows(turns, pane, [1]);
 
-    pane.disclosure.toggle(rowOf(turns, "worked"));
+    pane.disclosure = pane.disclosure.toggled(rowOf(turns, "worked"));
     frameShows(turns, pane, [1]);
-    pane.disclosure.toggle(rowOf(turns, "tool-group"));
+    pane.disclosure = pane.disclosure.toggled(rowOf(turns, "tool-group"));
     frameShows(turns, pane, [1, 2, 3]);
 
-    pane.disclosure.toggle(rowOf(turns, "tool-group"));
-    pane.disclosure.toggle(rowOf(turns, "worked"));
+    pane.disclosure = pane.disclosure.toggled(rowOf(turns, "tool-group"));
+    pane.disclosure = pane.disclosure.toggled(rowOf(turns, "worked"));
     frameShows(turns, pane, [1, 2, 3]);
   });
 
   it("hold none of a group opened inside worked turns that were never opened", () => {
     const turns = rowsOf([turn([person("p1", 1), call("c1", [2]), said("a1")], true)]);
     const pane = newPane();
-    pane.disclosure.toggle(rowOf(turns, "tool-group"));
+    pane.disclosure = pane.disclosure.toggled(rowOf(turns, "tool-group"));
 
     frameShows(turns, pane, [1]);
   });

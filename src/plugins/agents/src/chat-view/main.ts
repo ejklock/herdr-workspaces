@@ -16,7 +16,7 @@ import {
   type HistoryReading,
   type MenuSeen,
 } from "#ui/composer/model.ts";
-import type { KeyboardMsg, Seen } from "#ui/conversation/model.ts";
+import type { KeyboardMsg, RowsModel, RowsMsg, Seen } from "#ui/conversation/model.ts";
 import { pinnedBy, terminalNamedBy } from "#ui/conversation/program.ts";
 import { drawCard, LIST_ACTIONS, LIST_PANE_CONTEXT } from "#ui/composer/view/card.ts";
 import { historyOf, type HistoryKey } from "#ui/composer/input-history.ts";
@@ -29,7 +29,6 @@ import {
   chatWidth,
   columnWidth,
   conversationLook,
-  MEDIUM_COLUMN,
   subAgentPlace,
   subAgentViewParts,
   toolCallsShown,
@@ -47,7 +46,7 @@ import { imageKey } from "./images.ts";
 import type { FramedPictures, ImagesModel, ImagesMsg } from "#ui/images/model.ts";
 import { picturesShown } from "#ui/images/walk.ts";
 import { sessionKey, type PendingMessage, type Shown } from "./pending.ts";
-import { ConversationRows, Disclosure, type ChatRows } from "./rows.ts";
+import { ConversationRows, type ChatRows, type Disclosure } from "./rows.ts";
 import { AreaWatch, FocusWatch, KeyboardWatch } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
 import { shownTerminalOf } from "./shown.ts";
@@ -118,8 +117,11 @@ const pictureEnv = ({ model, send }: Lent<ImagesModel, ImagesMsg>): ImageEnv => 
   appeared: (reference) => model.appeared.has(imageKey(reference)),
 });
 
-/** What the drawing of a conversation is given besides its state: the theme and what it asks about the pictures. */
-type Looks = { readonly palette: Palette; readonly pictures: ImageEnv };
+/** The rows' part of the program: which are open, the column's width and the way to send it a message. */
+type LentRows = Lent<RowsModel, RowsMsg>;
+
+/** What the drawing of a conversation is given besides its state: the theme, what it asks about the pictures, and its rows' part. */
+type Looks = { readonly palette: Palette; readonly pictures: ImageEnv; readonly rows: LentRows };
 
 /** How the key held with Enter is written in the field's placeholder and the hint: `⌘` on macOS, `Ctrl+` elsewhere. */
 const CTRL = "Ctrl+";
@@ -166,7 +168,6 @@ export class ChatScreen {
   private scroll: ScrollHandle | undefined;
   private zoom = 1;
   private readonly rowModel = new ConversationRows();
-  private readonly disclosure = new Disclosure();
   private readonly mounted = new Set<string>();
   private readonly heights = new Map<string, number>();
   /** Where the look before found the main scroll area, and which scroll a draw made last. */
@@ -209,8 +210,6 @@ export class ChatScreen {
   readonly keyboardWatch = new KeyboardWatch();
   /** The composer's part of the program's model as the last draw showed it: where ↑ and ↓ stand, which the card's key context reads. */
   private drawnComposer: ComposerModel = initialComposer;
-  /** The width the conversation's column was measured at; its largest width until it is, so a picture opened never overflows it. */
-  private column = MEDIUM_COLUMN;
   private asyncContext: AsyncContext | undefined;
   /** The sub-agent this pane was opened for, as its props name it; undefined for a pane opened for none. */
   private pinnedFor: string | undefined;
@@ -640,22 +639,27 @@ export class ChatScreen {
    *
    * @param {SessionState} state - The state about to be drawn.
    * @param {string | undefined} shown - The call id of the sub-agent shown; undefined for the main conversation.
+   * @param {Disclosure} open - Which rows that draw shows open.
    * @returns {FramedPictures | undefined} Where the pictures lie and each one in drawing order; undefined for a state with
    *   no conversation and for a pane opened for a sub-agent that draws none of it.
    */
-  framePictures(state: SessionState, shown: string | undefined): FramedPictures | undefined {
+  framePictures(state: SessionState, shown: string | undefined, open: Disclosure): FramedPictures | undefined {
     if (state.kind !== "conversation") return undefined;
     const agent = shown === undefined ? undefined : this.agentOf(shown);
     if (agent !== undefined) {
       const { live, split } = this.subAgentContent(agent);
-      return this.picturesOf(live?.source ?? state.source, split.turns);
+      return this.picturesOf(live?.source ?? state.source, split.turns, open);
     }
     if (this.pinnedFor !== undefined) return undefined;
-    return this.picturesOf(state.source, this.rowModel.of(state.turns, toolCallsShown(this.reads.layoutOptions())));
+    return this.picturesOf(
+      state.source,
+      this.rowModel.of(state.turns, toolCallsShown(this.reads.layoutOptions())),
+      open,
+    );
   }
 
-  private picturesOf(source: FramedPictures["source"], turns: ChatRows): FramedPictures {
-    return { source, references: picturesShown({ turns, disclosure: this.disclosure, mounted: this.mounted }) };
+  private picturesOf(source: FramedPictures["source"], turns: ChatRows, disclosure: Disclosure): FramedPictures {
+    return { source, references: picturesShown({ turns, disclosure, mounted: this.mounted }) };
   }
 
   /**
@@ -678,11 +682,11 @@ export class ChatScreen {
    * Draws the chat for the state the session last reported. It calls nothing of the session that starts work.
    *
    * @param {SessionState} view - The state to draw.
-   * @param {LentParts} parts - The keyboard's handles, the slots of the small views that draw the words that move with the clock, the composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, the request card's part, the sub-agent's, the pictures' and the scroll's, each with the way to send it a message, `keyboardAsks`, the ask for the keyboard that waits with the way to say a frame drew what takes it, the running pill's mark and what was read of the app before this draw, with whether the content has entered, the agent programs, the machines that run here and the way to say the chat was given a size. Each card's actions use the sender the last draw was lent.
+   * @param {LentParts} parts - The keyboard's handles, the slots of the small views that draw the words that move with the clock, the composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, the request card's part, the sub-agent's, the pictures', the scroll's and the rows', which says the ones open and the column's width, each with the way to send it a message, `keyboardAsks`, the ask for the keyboard that waits with the way to say a frame drew what takes it, the running pill's mark and what was read of the app before this draw, with whether the content has entered, the agent programs, the machines that run here and the way to say the chat was given a size. Each card's actions use the sender the last draw was lent.
    * @returns {Element} The chat's root element.
    */
   draw(view: SessionState, parts: LentParts): Element {
-    const { keyboard, clocks, composer, request, pill, subAgent, images, scroll, keyboardAsks, app } = parts;
+    const { keyboard, clocks, composer, request, pill, subAgent, images, scroll, rows, keyboardAsks, app } = parts;
     this.keyboard = keyboard;
     this.clocks = clocks;
     this.dueAsk = keyboardAsks.model.due;
@@ -718,7 +722,7 @@ export class ChatScreen {
     this.cardTerminal = shown?.terminal;
     this.cardAgent = (shown && seen.row?.program?.name) ?? "the agent";
     clocks.begin();
-    const content = this.content(view, chat, { palette, pictures: pictureEnv(images) });
+    const content = this.content(view, chat, { palette, pictures: pictureEnv(images), rows });
     clocks.end();
     return (
       v_flex()
@@ -788,19 +792,14 @@ export class ChatScreen {
   private conversation(
     view: Extract<SessionState, { kind: "conversation" }>,
     chat: ChatState,
-    { palette, pictures }: Looks,
+    { palette, pictures, rows: lent }: Looks,
   ): Element {
     const width = this.columnWidth();
     const rows = this.rowModel.of(view.turns, toolCallsShown(this.options));
     const env: DrawEnv = {
-      ...this.drawEnv(this.subAgentEnv(palette, width), pictures),
+      ...this.drawEnv(this.subAgentEnv(palette, width), pictures, lent),
       entering: this.drawnScroll.entering,
-      columnMeasured: (width, cx) => {
-        const measured = Math.round((width / this.zoom) * 2) / 2;
-        if (this.column === measured) return;
-        this.column = measured;
-        cx.notify();
-      },
+      columnMeasured: (width) => lent.send({ type: "columnMeasured", width }),
     };
     const turns = rows.map((turn) => drawTurn(env, turn));
     this.drawnScroll.pending.forEach((message) => turns.push(drawPending(env, message)));
@@ -1159,11 +1158,11 @@ export class ChatScreen {
   private subAgentView(
     view: Extract<SessionState, { kind: "conversation" }>,
     agent: SubAgent,
-    { palette, pictures }: Looks,
+    { palette, pictures, rows }: Looks,
   ): Element {
     const width = this.columnWidth();
     const subAgents = this.subAgentEnv(palette, width);
-    const content = this.subAgentRows(agent, subAgents, pictures);
+    const content = this.subAgentRows(agent, subAgents, pictures, rows);
     const area = v_flex()
       .id(SUB_AGENT_AREA)
       .size_full()
@@ -1228,28 +1227,25 @@ export class ChatScreen {
    * What the drawing of the rows needs of this view, for the main conversation and a sub-agent's alike; the main
    * conversation's turns also enter and its column is measured, a sub-agent's are drawn in place.
    */
-  private drawEnv(subAgents: SubAgentEnv, images: ImageEnv): DrawEnv {
+  private drawEnv(subAgents: SubAgentEnv, images: ImageEnv, rows: LentRows): DrawEnv {
     return {
       palette: subAgents.palette,
       width: subAgents.width,
       // Read while drawing, so Herdr draws the chat again when the person changes the look in Settings > Look.
       look: subAgents.look,
       mono: subAgents.mono,
-      disclosure: this.disclosure,
+      disclosure: rows.model.disclosure,
       mounted: this.mounted,
       heights: this.heights,
       entering: NOTHING_ENTERS,
-      toggle: (row, cx) => {
-        this.disclosure.toggle(row);
-        cx.notify();
-      },
+      toggle: (row) => rows.send({ type: "toggled", row }),
       measured: (id, height, cx) => {
         const measured = Math.round((height / this.zoom) * 2) / 2;
         if (this.heights.get(id) === measured) return;
         this.heights.set(id, measured);
         cx.notify();
       },
-      column: this.column,
+      column: rows.model.column,
       columnMeasured: () => undefined,
       images,
       subAgents,
@@ -1281,9 +1277,9 @@ export class ChatScreen {
   }
 
   /** The rows of a sub-agent's conversation: the prompt's card, its turns, a line while it is not read, and its footer. */
-  private subAgentRows(agent: SubAgent, subAgents: SubAgentEnv, pictures: ImageEnv): Element[] {
+  private subAgentRows(agent: SubAgent, subAgents: SubAgentEnv, pictures: ImageEnv, rows: LentRows): Element[] {
     const { split, unread } = this.subAgentContent(agent);
-    const env = this.drawEnv(subAgents, pictures);
+    const env = this.drawEnv(subAgents, pictures, rows);
     const content: Element[] = split.prompt === undefined ? [] : [drawPromptCard(subAgents, split.prompt)];
     content.push(...split.turns.map((turn) => drawTurn(env, turn)));
     if (unread)

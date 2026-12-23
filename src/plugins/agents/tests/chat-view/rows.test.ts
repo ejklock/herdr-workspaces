@@ -789,20 +789,18 @@ describe("which rows are open", () => {
   });
 
   it("flips a row on each toggle", () => {
-    const disclosure = new Disclosure();
     const row = { id: "w", defaultOpen: false };
-    disclosure.toggle(row);
-    assert.equal(disclosure.isOpen(row), true);
-    disclosure.toggle(row);
-    assert.equal(disclosure.isOpen(row), false);
+    const opened = new Disclosure().toggled(row);
+    assert.equal(opened.isOpen(row), true);
+    assert.equal(opened.toggled(row).isOpen(row), false);
+    assert.equal(opened.isOpen(row), true, "a toggle changes the choices it was asked of");
   });
 
   it("stays as the person left it across a redraw that adds lines, by the row's id", () => {
     const model = new ConversationRows();
-    const disclosure = new Disclosure();
     const before = [turnOf([person("p1", "go"), call("c1", "Bash"), say("a1", "ok")])];
     const fold = worked(model.of(before)[0] ?? { id: "", rows: [] });
-    disclosure.toggle(fold);
+    const disclosure = new Disclosure().toggled(fold);
     const after = [...before, turnOf([person("p2", "more"), say("a2", "sure")], { finished: false })];
     const [firstTurn] = model.of(after);
     const sameFold = worked(firstTurn ?? { id: "", rows: [] });
@@ -811,10 +809,9 @@ describe("which rows are open", () => {
 
   it("keeps what the person chose for a tool group when its turn finishes and the group moves into the fold", () => {
     const model = new ConversationRows();
-    const disclosure = new Disclosure();
     const running = turnOf([person("p1", "go"), call("c1", "Bash")], { finished: false });
     const group = groupIn(rowsOfTurn(running).rows);
-    disclosure.toggle(group);
+    const disclosure = new Disclosure().toggled(group);
     assert.equal(disclosure.isOpen(group), false);
     const finished = turnOf([person("p1", "go"), call("c1", "Bash"), say("a1", "ok")]);
     const [turnRows] = model.of([finished]);
