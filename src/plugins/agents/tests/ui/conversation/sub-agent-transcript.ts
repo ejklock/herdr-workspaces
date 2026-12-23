@@ -1,6 +1,6 @@
 // A Claude Code transcript that ends with the main agent starting one or two sub-agents: the chat then draws the list of
 // sub-agents under the card, which ↑ and ↓ move a highlight over while the field is empty.
-import type { FollowLine } from "@herdr-ade/agent-port";
+import type { FollowLine, Turn } from "@herdr-ade/agent-port";
 import { longTranscript } from "./long-transcript.ts";
 
 const SUB_AGENTS = [
@@ -46,3 +46,30 @@ export function transcriptWithSubAgent(turns: number, subAgents: 1 | 2 = 1): Fol
   });
   return [...lines, { start: last.end, end: last.end + Buffer.byteLength(text) + 1, text }];
 }
+
+/** One turn in which the main agent started the sub-agent of each call id. */
+export const turnNaming = (...callIds: readonly string[]): Turn => ({
+  id: "turn-1",
+  items: callIds.map((callId) => ({
+    kind: "tool-call",
+    id: `item-${callId}`,
+    callId,
+    name: "Agent",
+    input: {},
+    result: null,
+    view: {
+      kind: "agent",
+      agentType: "reviewer",
+      task: "review the parser",
+      background: false,
+      agentId: null,
+      state: "running",
+      toolUses: null,
+      durationMs: null,
+      summary: null,
+    },
+  })),
+  startedAt: 1,
+  endedAt: 2,
+  finished: true,
+});

@@ -6,8 +6,9 @@
 // scroll's, with the main area.
 // A click, the pane's part and the request card ask for the keyboard: each ask is numbered and waits until it is applied,
 // until a press asks for the card's own-words field, or, for one of the pane's part, until the focus is away from the
-// chat's pane. A conversation that does not name the sub-agent shown leaves it, and asks for the keyboard as the pane's
-// part does if its view had it.
+// chat's pane. A conversation that does not name the sub-agent shown leaves it. When what holds the keyboard changes with
+// what is shown, such as the message drawn while another conversation is found, it is asked for as the pane's part does,
+// if the holder before had it.
 // A field given the keyboard by an ask applied or by a press, which has not said it has it, has it on its way: until it
 // says so, another holder takes over, or a bounded time passes on the looks.
 // A reading of what the drawing shows of the app changes the model only when a fact of it changed, and it alone writes
@@ -166,6 +167,19 @@ function keyboardGiven(model: Model): Model {
 }
 
 /**
+ * The step of a change of what the chat shows, with the keyboard going along when another holder takes it: the field's is
+ * asked for when it has it or has it on its way, and what stood in place of the pane is asked whether it had it, since only
+ * the host says. The request card asks for its own as it comes and goes.
+ */
+function withKeyboardFrom(before: Model, [next, commands]: Step): Step {
+  const from = keyboardHolder(before);
+  if (from === keyboardHolder(next)) return [next, commands];
+  if (from === "pane") return [next, [...commands, { type: "keyboard.viewLeft" }]];
+  const held = from === "field" && (before.composer.focused || before.keyboardLanding !== undefined);
+  return [held ? askedForKeyboard(next, "pane") : next, commands];
+}
+
+/**
  * What a look's time does to the keyboard on its way: the first look sets when it expires, and the one that reaches that
  * time gives it up, as does one before the first, whose clock went back.
  */
@@ -178,7 +192,7 @@ function landingAt(model: Model, now: number): Model {
 }
 
 /**
- * A click asks for the keyboard, and so does a sub-agent's view that was left while it had it, as the pane's part does:
+ * A click asks for the keyboard, and so does what stood in place of the pane and was left while it had it, as the pane's part does:
  * the person did not pick the chat. A frame that is to give it has the ask that waits given, tied to the chat's own pane
  * when that ask ends at the focus leaving that pane, and it is over once it was applied; an ask that a later one
  * replaced, or that is over already, keeps the model and asks nothing.
@@ -329,7 +343,7 @@ function appStep(model: Model, { branch: read, local: listed, ...app }: AppSeen)
   const branch = read === undefined ? model.branch : read;
   const local = listed === undefined ? model.local : machinesAfter(model.local, listed);
   const kept = branch === model.branch && local === model.local && sameApp(model.app, app);
-  return kept ? [model, []] : [{ ...model, app, branch, local }, []];
+  return kept ? [model, []] : withKeyboardFrom(model, [{ ...model, app, branch, local }, []]);
 }
 
 /** What happened to the chat's place in the app, or what a command of the app answered; what is held keeps the model. */
@@ -350,16 +364,14 @@ function appEventStep(model: Model, msg: AppMsg): Step {
 }
 
 /**
- * A conversation that does not name the sub-agent shown leaves it for the main one, as the choice of that does, and
- * asks whether its view had the keyboard. A state with no conversation keeps it, since the same one may come back.
+ * A conversation that does not name the sub-agent shown leaves it for the main one, as the choice of that does. A state
+ * with no conversation keeps it, since the same one may come back.
  */
 function unnamedSubAgentStep(model: Model): Step {
   const { session, subAgent } = model;
   if (session.kind !== "conversation" || subAgent.shown === undefined) return [model, []];
   if (subAgentsOf(session.turns).some((agent) => agent.callId === subAgent.shown)) return [model, []];
-  const [next, commands] = subAgentStep(model, { type: "choose", callId: undefined });
-  // A pinned pane keeps its sub-agent, so the choice changes nothing there.
-  return next === model ? [model, []] : [next, [...commands, { type: "keyboard.viewLeft" }]];
+  return subAgentStep(model, { type: "choose", callId: undefined });
 }
 
 /**
@@ -370,13 +382,15 @@ function unnamedSubAgentStep(model: Model): Step {
 function namedSubAgentStep(model: Model, msg: SubAgentMsg | undefined): Step {
   const [moved, commands] = subAgentStep(model, msg);
   if (msg?.type !== "choose") return [moved, commands];
-  const [next, left] = unnamedSubAgentStep(moved === model ? moved : keyboardGiven(moved));
+  const given = moved === model ? moved : keyboardGiven(moved);
+  const [next, left] = withKeyboardFrom(given, unnamedSubAgentStep(given));
   return [next, [...commands, ...left]];
 }
 
 /** A state the session was read to be in; one that draws the same as the held one changes nothing. */
 function sessionReadStep(model: Model, state: SessionState): Step {
-  return sameSession(model.session, state) ? [model, []] : unnamedSubAgentStep({ ...model, session: state });
+  if (sameSession(model.session, state)) return [model, []];
+  return withKeyboardFrom(model, unnamedSubAgentStep({ ...model, session: state }));
 }
 
 /** The scroll's part of the program takes the message, with what of the program says whether a look counts. */
@@ -421,7 +435,7 @@ function lookStep(model: Model, { pane, scroll, clocksDue }: Extract<Msg, { type
 /** A change the session reports, which the scroll's part takes too, before the draw that shows it. */
 function sessionChangedStep(model: Model, state: SessionState): Step {
   const [scroll, commands] = arrived(model.scroll, state, model.laidOut);
-  const [next, left] = unnamedSubAgentStep({ ...model, session: state, scroll });
+  const [next, left] = withKeyboardFrom(model, unnamedSubAgentStep({ ...model, session: state, scroll }));
   return [next, [...commands, ...left]];
 }
 

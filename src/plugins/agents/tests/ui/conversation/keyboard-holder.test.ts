@@ -4,11 +4,19 @@ import assert from "node:assert/strict";
 import { keyboardHolder, type KeyboardHolder } from "#ui/conversation/keyboard.ts";
 import { initialModel, type Model } from "#ui/conversation/model.ts";
 import { update } from "#ui/conversation/update.ts";
+import { turnNaming } from "./sub-agent-transcript.ts";
 
 const CALL = "call-1";
 
-const inPane: Model = { ...initialModel, app: { ...initialModel.app, options: { subagents_view: "pane" } } };
-const inChat: Model = { ...initialModel, app: { ...initialModel.app, options: { subagents_view: "chat" } } };
+/** A chat that shows a conversation, with no option chosen. */
+const talking: Model = {
+  ...initialModel,
+  session: { kind: "conversation", turns: [turnNaming(CALL)] } as unknown as Model["session"],
+};
+const inPane: Model = { ...talking, app: { ...talking.app, options: { subagents_view: "pane" } } };
+const inChat: Model = { ...talking, app: { ...talking.app, options: { subagents_view: "chat" } } };
+
+const finding = (model: Model): Model => ({ ...model, session: { kind: "finding" } });
 
 const asked = (model: Model): Model => ({
   ...model,
@@ -47,13 +55,20 @@ const CASES: readonly { name: string; model: Model; holder: KeyboardHolder }[] =
   { name: "a sub-agent is shown in place of the pane", model: viewing(inPane, CALL), holder: "pane" },
   { name: "a request is shown while a sub-agent is", model: asked(viewing(inPane, CALL)), holder: "request" },
   { name: "a sub-agent is shown in the chat", model: viewing(inChat, CALL), holder: "field" },
-  { name: "the options name no place for sub-agents", model: viewing(initialModel, CALL), holder: "field" },
+  { name: "the options name no place for sub-agents", model: viewing(talking, CALL), holder: "field" },
   {
     name: "the pane was opened for a sub-agent it does not show",
     model: viewing(inPane, undefined, CALL),
     holder: "field",
   },
   { name: "the pane was opened for the sub-agent it shows", model: viewing(inPane, CALL, CALL), holder: "field" },
+  { name: "there is no conversation", model: finding(inChat), holder: "pane" },
+  { name: "there is no conversation and a request was shown", model: finding(asked(inChat)), holder: "pane" },
+  {
+    name: "there is no conversation in a pane opened for a sub-agent",
+    model: finding(viewing(inPane, CALL, CALL)),
+    holder: "field",
+  },
   { name: "a sub-agent was just chosen", model: chosen(inPane, CALL), holder: "pane" },
   { name: "the main agent was just chosen again", model: chosen(chosen(inPane, CALL), undefined), holder: "field" },
 ];

@@ -5,7 +5,7 @@ import { registerHooks } from "node:module";
 import { elementTree, findNode, inHostCall, madeByHost, type ElementNode } from "@herdr-ade/view-program/testing";
 import { LOOK_MS } from "#chat-view/looks.ts";
 import { drawingSends, makeContext } from "./bench-context.ts";
-import { endDraw, events, keyboard, resetKeyboard } from "./bench-events.ts";
+import { endDraw, events, keyboard, loseKeyboard, resetKeyboard } from "./bench-events.ts";
 
 const STANDINS: Record<string, string> = {
   herdr: new URL("./bench-herdr.ts", import.meta.url).href,
@@ -81,7 +81,7 @@ export { drawingSends, keyboard };
 export const { links } = await import("./bench-session-link.ts");
 export const { looks } = await import("./bench-looks.ts");
 export const { fields, starting, holderOf } = await import("./bench-base.ts");
-export const { transcript, arriving, earlier, subAgentTranscript, prompt, requests } =
+export const { transcript, arriving, earlier, opening, subAgentTranscript, prompt, requests } =
   await import("./bench-registry.ts");
 
 const cleanups: (() => void)[] = [];
@@ -102,6 +102,7 @@ export function resetBench(): void {
   refusal.error = undefined;
   fields.length = 0;
   transcript.lines = [];
+  opening.until = undefined;
   arriving.lines = [];
   earlier.pages = [];
   earlier.asks = 0;
@@ -168,7 +169,7 @@ export async function waitUntil(done: () => boolean, most = 200): Promise<void> 
  *   a moment for; the draw waits for it before it ends, so that it ends after the command.
  */
 export async function drawnOnce(view: View, cx: Cx, settled?: () => boolean): Promise<void> {
-  view.render(cx);
+  loseUndrawn(elementTree(view.render(cx)), view, cx);
   await letAnswersRun();
   if (settled !== undefined) await waitUntil(settled);
   endDraw();
@@ -204,6 +205,7 @@ export type Cx = ReturnType<typeof start>["cx"];
 export function layOut(view: View, cx: Cx): void {
   const tree = elementTree(view.render(cx));
   if (typeof tree === "string") throw new Error("the chat drew text");
+  loseUndrawn(tree, view, cx);
   const root = findNode(tree, (node) => node.calls.some((call) => call.name === "id" && call.args[0] === "chat-root"));
   const onSize = root?.calls.find((call) => call.name === "on_size_change")?.args[0];
   if (typeof onSize !== "function") throw new Error("the chat's root takes no layout event");
@@ -280,17 +282,23 @@ export async function drawnUntilStill(view: View, cx: Cx, most = 200): Promise<v
   throw new Error(`the chat still asked for draws after ${most} rounds of two`);
 }
 
+/** Whether an element of the tree was given this value by a call of that name. */
+const given = (tree: ElementNode, name: string, value: unknown): boolean =>
+  findNode(tree, (node) => node.calls.some((call) => call.name === name && call.args[0] === value)) !== undefined;
+
 /**
- * Takes the keyboard from a handle of the chat that the draw attached to nothing, as the kit does: read right after the
- * draw that left the sub-agent's view out, its handle said it had no keyboard, and it had said it did just before
- * (Herdr 0.1.21).
+ * Takes the keyboard from a handle or the field of the chat that the draw attached to nothing, as the kit does: read right
+ * after the draw that left it out, the handle said it had no keyboard and the field was told it lost it, and each had it
+ * just before (Herdr 0.1.21).
  */
-function loseUndrawn(tree: ElementNode, cx: Cx): void {
+function loseUndrawn(tree: ReturnType<typeof elementTree>, view: View, cx: Cx): void {
   const holder: unknown = keyboard.holder;
-  if (!cx.focusHandles.some((handle) => handle === holder)) return;
-  const tracks = (node: ElementNode): boolean =>
-    node.calls.some((call) => call.name === "track_focus" && call.args[0] === holder);
-  if (findNode(tree, tracks) === undefined) keyboard.holder = undefined;
+  if (holder === undefined || typeof tree === "string") return;
+  const isHandle = cx.focusHandles.some((handle) => handle === holder);
+  // The field for the person's own words is drawn by the request card, which stands in no message.
+  const isField = fields.some((field) => field.owner === view && holderOf(field) === holder);
+  if (isHandle && !given(tree, "track_focus", holder)) loseKeyboard();
+  if (isField && given(tree, "id", "chat-message")) loseKeyboard();
 }
 
 /**
@@ -303,6 +311,6 @@ function loseUndrawn(tree: ElementNode, cx: Cx): void {
 export function drawn(view: View, cx: Cx): ElementNode {
   const tree = elementTree(view.render(cx));
   if (typeof tree === "string") throw new Error("the chat drew text");
-  loseUndrawn(tree, cx);
+  loseUndrawn(tree, view, cx);
   return tree;
 }

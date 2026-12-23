@@ -24,6 +24,7 @@ const SHOWN: Shown = { session: '[null,"/t.jsonl"]', turns: [] };
 /** A chat of t1, which the app lists. */
 const chat = (over: Partial<Model> = {}): Model => ({
   ...initialModel,
+  session: CONVERSATION,
   terminal: "t1",
   app: { ...initialModel.app, row: { address: "t1", status: "idle", program: undefined } },
   ...over,

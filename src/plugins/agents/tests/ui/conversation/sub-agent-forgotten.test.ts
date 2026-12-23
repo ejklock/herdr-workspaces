@@ -32,38 +32,11 @@ import { fieldOf, freshTerminal, handlerOf, idOf, quiet, says, type Chat } from 
 import { longTranscript } from "./long-transcript.ts";
 import { restingAgent } from "./resting-field.ts";
 import { hasCard, keyboardOnView, subAgentShown, withSubAgentOpen } from "./sub-agent-driver.ts";
-import { transcriptWithSubAgent } from "./sub-agent-transcript.ts";
+import { transcriptWithSubAgent, turnNaming } from "./sub-agent-transcript.ts";
 
 type Conversation = Extract<SessionState, { kind: "conversation" }>;
 
 const source: ImageSource = { target: { terminal: "t1", machine: null, local: true }, transcript: "/work/one.jsonl" };
-
-/** One turn in which the main agent started the sub-agent of each call id. */
-const turnNaming = (...callIds: readonly string[]): Turn => ({
-  id: "turn-1",
-  items: callIds.map((callId) => ({
-    kind: "tool-call",
-    id: `item-${callId}`,
-    callId,
-    name: "Agent",
-    input: {},
-    result: null,
-    view: {
-      kind: "agent",
-      agentType: "reviewer",
-      task: "review the parser",
-      background: false,
-      agentId: null,
-      state: "running",
-      toolUses: null,
-      durationMs: null,
-      summary: null,
-    },
-  })),
-  startedAt: 1,
-  endedAt: 2,
-  finished: true,
-});
 
 const conversation = (turns: readonly Turn[], epoch = 1): Conversation => ({
   kind: "conversation",
@@ -82,9 +55,10 @@ const empty = conversation([], 2);
 const finding: SessionState = { kind: "finding" };
 const stopped: SessionState = { kind: "stopped", text: "Stopped", hint: "" };
 
-/** A chat that shows the sub-agent "a" of its conversation, three of whose turns were drawn. */
+/** A chat that shows, in place of the pane, the sub-agent "a" of its conversation, three of whose turns were drawn. */
 const viewing: Model = {
   ...initialModel,
+  app: { ...initialModel.app, options: { subagents_view: "pane" } },
   session: naming,
   subAgent: { ...initialSubAgent, shown: "a", turnsDrawn: 3 },
 };
@@ -111,6 +85,9 @@ function run(from: Model, msgs: readonly Msg[]): { readonly model: Model; readon
   return { model, commands };
 }
 
+/** The same with the sub-agent above the input card, whose field keeps the keyboard. */
+const viewingInChat: Model = { ...viewing, app: initialModel.app };
+
 const LEFT: readonly Command[] = [{ type: "subAgent.open", callId: undefined }, { type: "keyboard.viewLeft" }];
 
 type Case = {
@@ -128,6 +105,13 @@ const none = { shown: undefined, turnsDrawn: undefined, commands: [] };
 
 const CASES: readonly Case[] = [
   { name: "leaves it for a conversation that does not name it", from: viewing, states: [another], ...forgotten },
+  {
+    name: "leaves one shown in the chat with no word of the keyboard, which stays on the field",
+    from: viewingInChat,
+    states: [another],
+    ...forgotten,
+    commands: [{ type: "subAgent.open", callId: undefined }],
+  },
   { name: "leaves it for a conversation with no turns", from: viewing, states: [empty], ...forgotten },
   {
     name: "keeps it for a conversation that names it",
@@ -150,7 +134,12 @@ const CASES: readonly Case[] = [
     ...kept,
   },
   { name: "keeps a pinned pane's, whatever the conversation names", from: pinned, states: [another], ...kept },
-  { name: "asks nothing while none is shown", from: initialModel, states: [another], ...none },
+  {
+    name: "asks nothing while none is shown",
+    from: { ...viewing, subAgent: initialSubAgent },
+    states: [another],
+    ...none,
+  },
   { name: "asks nothing more at the change after it was left", from: viewing, states: [another, empty], ...forgotten },
 ];
 

@@ -424,7 +424,10 @@ hold is a failed line of the report, and the checks that wait on it are skipped:
 - Another tab is shown and the chat's again: a text typed next, with no click, goes out. The mods are then installed again
   four times over the open chat, and a text typed after each, and one typed after another tab and back, go out too.
 
-The shots, `00-prompt-line.png` to `13-after-reload-and-a-tab.png`, go to `$AGENTS_OUT/composer/shots` and the log to
+Last, `/clear` starts another conversation in the terminal three times, and what is typed after each, with no click, must go
+out.
+
+The shots, `00-prompt-line.png` to `14-typed-after-clear-3.png`, go to `$AGENTS_OUT/composer/shots` and the log to
 `$AGENTS_OUT/composer/composer-proof.log`. The accessibility tree names only buttons, so what no check reads is read
 from the shots: the placeholder (`Ask anything. @ files, / commands`), which row is highlighted and the look of the rows.
 Run it with `sem --id se-heavy --fg sh test/agents/run.sh composer`.

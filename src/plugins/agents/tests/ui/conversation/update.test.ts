@@ -63,7 +63,8 @@ describe("what the session reports to the root program", () => {
     const { model, commands } = run([{ type: "sessionChanged", state: a }]);
     assert.notEqual(model, initialModel);
     assert.equal(model.session, a);
-    assert.deepEqual(commands, [[]]);
+    // The message drawn before it held the keyboard, if the chat had it.
+    assert.deepEqual(commands, [[{ type: "keyboard.viewLeft" }]]);
   });
 
   it("gives a new model for a change equal to the one shown, so the change is drawn once", () => {

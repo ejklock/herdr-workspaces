@@ -82,8 +82,8 @@ function conversationOf(
 }
 
 /** What holds the keyboard, as the frame says. */
-const holderIn = ({ model: { request, app }, subAgent }: DrawnFrame): KeyboardHolder =>
-  keyboardHolder({ request, subAgent, app });
+const holderIn = ({ model: { session, request, app }, subAgent }: DrawnFrame): KeyboardHolder =>
+  keyboardHolder({ session, request, subAgent, app });
 
 /** What the last draw says of its ask: whether it attached what the ask waits for. */
 const attachedIn = (frame: DrawnFrame, shown: Shown | undefined): boolean =>

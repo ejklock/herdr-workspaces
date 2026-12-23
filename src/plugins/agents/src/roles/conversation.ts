@@ -392,7 +392,7 @@ export default class ChatView extends View {
           }),
           ...keyboardAdapters({
             focusHolder: between.focusHolder,
-            viewHadKeyboard: () => (frame.holds("pane") ? keyboard.pane.is_focused() : frame.viewHeld),
+            viewHadKeyboard: () => (frame.holds("pane") ? keyboard.pane.is_focused() : frame.takePaneHeld()),
             hostFocus: focused,
             watch: asks,
             report: (message) => log.write("chat-view", message),

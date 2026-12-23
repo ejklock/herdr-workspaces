@@ -156,7 +156,7 @@ export type KeyboardAsks = {
 /**
  * What reaches the asks for the keyboard: a click anywhere in the chat, a frame that is to give the keyboard for the ask
  * of a number that waited, which drew what holds it or, for a click's, a conversation, that the ask of a number was
- * applied, and that the sub-agent's view that was left had the keyboard.
+ * applied, and that what stood in place of the pane and was left had the keyboard.
  */
 export type KeyboardMsg =
   | { readonly type: "asked" }
@@ -182,8 +182,8 @@ export type KeyboardCommand =
       readonly tiedPane: string | undefined;
     }
   /**
-   * Reads whether the sub-agent's view that was just left had the keyboard, which only the host knows: the person may be
-   * typing in another pane.
+   * Reads whether what stood in place of the pane and was just left, a sub-agent's view or a message, had the keyboard,
+   * which only the host knows: the person may be typing in another pane.
    */
   | { readonly type: "keyboard.viewLeft" };
 

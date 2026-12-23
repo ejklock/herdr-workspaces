@@ -37,6 +37,14 @@ export function takeKeyboard(next: KeyboardHolder): void {
   else next.gained?.();
 }
 
+/** Leaves the keyboard with nothing: what held it was drawn no more, and hears it as a blur. */
+export function loseKeyboard(): void {
+  const before = keyboard.holder;
+  keyboard.holder = undefined;
+  for (let at = heldBack.length - 1; at >= 0; at -= 1) if (heldBack[at]?.holder === before) heldBack.splice(at, 1);
+  before?.lost?.();
+}
+
 /** Ends a draw: delivers the focus events that were held back through the draw that followed the one they were given in. */
 export function endDraw(): void {
   const due = heldBack.filter((held) => (held.age += 1) >= 2);

@@ -1,6 +1,6 @@
 // The keyboard's commands as the root program reaches the host: the keyboard given to what holds it, for an ask that a
 // draw sent, while no press overtook it, no later draw found none waiting and, for one tied to a pane, the focus is not
-// away from that pane; and whether the sub-agent's view that was left had the keyboard. No adapter throws: an ask whose
+// away from that pane; and whether what stood in place of the pane and was left had the keyboard. No adapter throws: an ask whose
 // focus threw or was refused for the focus being away stays to be given by a later draw, a focus that cannot be read
 // counts as nowhere, and a read of the view that threw answers nothing. It imports nothing from Herdr or the kit, so a
 // node test runs it against a focus that is a fake.
@@ -15,7 +15,7 @@ export type KeyboardDeps = {
   /** Gives the keyboard to what holds it in the frame drawn last. */
   readonly focusHolder: () => void;
   /**
-   * Whether the sub-agent's view in place of the pane has the keyboard or, once a draw left it out, had it until then. A
+   * Whether what stands in place of the pane has the keyboard or, once a draw left it out, had it until then. A
    * "no" leaves the keyboard where it is until a click.
    */
   readonly viewHadKeyboard: () => boolean;

@@ -1,4 +1,4 @@
-// What the frame keeps of the keyboard of a sub-agent's view that a draw left out: what the view said before that draw,
+// What the frame keeps of the keyboard of what stood in place of the pane and a draw left out: what it said before that draw,
 // since the kit answers "no" for it from that draw on. Each case is the draws in order, with what the view said before each
 // and whether the draw attached it.
 import { describe, it } from "node:test";
@@ -33,7 +33,8 @@ describe("whether the sub-agent's view had the keyboard when a draw left it out"
         frame.begin(initialModel, () => undefined, saidBefore);
         if (attached) frame.attach("pane");
       }
-      assert.equal(frame.viewHeld, held);
+      assert.equal(frame.takePaneHeld(), held);
+      assert.equal(frame.takePaneHeld(), false, "it is answered once");
     });
   }
 });

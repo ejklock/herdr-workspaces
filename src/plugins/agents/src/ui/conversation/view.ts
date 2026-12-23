@@ -26,7 +26,13 @@ const unnamed = (view: Extract<SessionState, { kind: "conversation" }>): Session
 function content(draw: ChatDraw): Element {
   const { model, handles, width, chat } = draw;
   const view = model.session;
-  const message = (said: SessionState): Element => drawMessage(chromeEnv(draw), width, said, chat);
+  const message = (said: SessionState): Element => {
+    const drawn = drawMessage(chromeEnv(draw), width, said, chat);
+    if (model.subAgent.pinned !== undefined) return drawn;
+    // With no field drawn the message holds the keyboard, or the kit takes it from the chat and no draw can tell whose it was.
+    handles.frame.attach("pane");
+    return drawn.id("chat-message").track_focus(handles.keyboard.pane);
+  };
   if (view.kind !== "conversation") return message(view);
   const agent = handles.rows.agentOf(model.subAgent.shown);
   if (agent !== undefined) return drawSubAgentConversation(draw, view, agent);

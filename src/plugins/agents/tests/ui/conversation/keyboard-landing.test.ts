@@ -41,7 +41,7 @@ import {
 } from "./card-driver.ts";
 import { restingAgent } from "./resting-field.ts";
 import { keyboardOnView, withSubAgentOpen } from "./sub-agent-driver.ts";
-import { transcriptWithSubAgent } from "./sub-agent-transcript.ts";
+import { transcriptWithSubAgent, turnNaming } from "./sub-agent-transcript.ts";
 
 const { takeKeyboard, endDraw } = await import("./bench-events.ts");
 const { focus: paneFocus } = await import("./bench-herdr.ts");
@@ -63,17 +63,19 @@ const request: AgentRequest = {
   same: "parser",
 };
 
-/** A conversation that names no sub-agent. */
-const unnaming: SessionState = {
+/** A conversation whose one turn names the sub-agents given. */
+const conversationNaming = (...callIds: readonly string[]): SessionState => ({
   kind: "conversation",
   source: { target: { terminal: "t1", machine: null, local: true }, transcript: "/work/one.jsonl" },
-  turns: [],
+  turns: [turnNaming(...callIds)],
   epoch: 2,
   earlier: "none",
   notice: undefined,
   permissionLabel: undefined,
   shellPrefix: "!",
-};
+});
+
+const unnaming = conversationNaming();
 
 const freeze = <T>(value: T): T => {
   if (typeof value !== "object" || value === null || Object.isFrozen(value)) return value;
@@ -108,26 +110,29 @@ const lookAt = (now: number): Msg => ({
   } satisfies PaneLook,
 });
 
+/** A chat that shows a conversation, whose field takes the keyboard. */
+const talking: Model = { ...initialModel, session: conversationNaming("a") };
+
 /** A chat whose layout shows a sub-agent in the place given. */
 const placing = (place: "chat" | "pane"): Model => ({
-  ...initialModel,
-  app: { ...initialModel.app, options: { subagents_view: place } },
+  ...talking,
+  app: { ...talking.app, options: { subagents_view: place } },
 });
 
 /** A model that shows the sub-agent "a". */
 const viewing = (model: Model): Model => ({ ...model, subAgent: { ...initialSubAgent, shown: "a" } });
 
 /** The model once the opening's ask was applied: none waits, and the keyboard is on its way to the field. */
-const onItsWay = (model: Model = initialModel): Model => after(model, applied(1));
+const onItsWay = (model: Model = talking): Model => after(model, applied(1));
 
 /** The model once the field said it has the keyboard and the opening's ask was applied: none on its way. */
-const arrived = (model: Model = initialModel): Model => after(model, focused(true), applied(1), focused(false));
+const arrived = (model: Model = talking): Model => after(model, focused(true), applied(1), focused(false));
 
 const WAITING = { expiresAt: undefined };
 
 describe("the keyboard on its way to the field", () => {
   const starts: readonly { readonly when: string; readonly from: Model; readonly msg: Msg }[] = [
-    { when: "an ask is applied with the field as the holder and not focused", from: initialModel, msg: applied(1) },
+    { when: "an ask is applied with the field as the holder and not focused", from: talking, msg: applied(1) },
     {
       when: "a press goes back to main from a view in place of the pane",
       from: arrived(viewing(placing("pane"))),
@@ -143,10 +148,10 @@ describe("the keyboard on its way to the field", () => {
   }
 
   const stays: readonly { readonly when: string; readonly from: Model; readonly msgs: readonly Msg[] }[] = [
-    { when: "the field already said it has the keyboard", from: initialModel, msgs: [focused(true), applied(1)] },
-    { when: "the request card is the holder", from: initialModel, msgs: [cardShows, applied(2)] },
+    { when: "the field already said it has the keyboard", from: talking, msgs: [focused(true), applied(1)] },
+    { when: "the request card is the holder", from: talking, msgs: [cardShows, applied(2)] },
     { when: "the sub-agent's view is the holder", from: viewing(placing("pane")), msgs: [applied(1)] },
-    { when: "the number applied is not the one waiting", from: initialModel, msgs: [applied(7)] },
+    { when: "the number applied is not the one waiting", from: talking, msgs: [applied(7)] },
     { when: "a choice changes nothing", from: arrived(), msgs: [choose(undefined)] },
     {
       when: "a press in place of the pane chooses a sub-agent the conversation does not name, whose view it moved the keyboard to",
@@ -171,8 +176,8 @@ describe("the keyboard on its way to the field", () => {
   }
 
   const ends: readonly { readonly when: string; readonly from: Model; readonly msgs: readonly Msg[] }[] = [
-    { when: "the field says it has the keyboard", from: initialModel, msgs: [focused(true)] },
-    { when: "a later ask is applied whose holder is the card", from: initialModel, msgs: [cardShows, applied(2)] },
+    { when: "the field says it has the keyboard", from: talking, msgs: [focused(true)] },
+    { when: "a later ask is applied whose holder is the card", from: talking, msgs: [cardShows, applied(2)] },
     { when: "a press shows a sub-agent in place of the pane", from: placing("pane"), msgs: [choose("a")] },
   ];
   for (const { when, from, msgs } of ends) {
@@ -191,7 +196,7 @@ describe("the keyboard on its way to the field", () => {
 
   it("is given up at the first look that reaches 500 ms after the first one, and kept unchanged before", () => {
     // Looked at once before, so that a later look finds nothing else to change.
-    const first = after(onItsWay(after(initialModel, lookAt(NOW))), lookAt(NOW));
+    const first = after(onItsWay(after(talking, lookAt(NOW))), lookAt(NOW));
     assert.deepEqual(first.keyboardLanding, { expiresAt: NOW + 500 });
     assert.strictEqual(after(first, lookAt(NOW)), first, "the look at once changed the model");
     assert.strictEqual(after(first, lookAt(NOW + 499)), first, "the look at 499 ms changed the model");

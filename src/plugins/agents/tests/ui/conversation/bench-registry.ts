@@ -38,8 +38,14 @@ const earlierPage = async () => {
   return lines === undefined ? { kind: "beginning" as const } : { kind: "lines" as const, lines };
 };
 
+/** What the main transcript waits for before it opens, so that a test holds the chat at finding a conversation. */
+export const opening: { until: Promise<void> | undefined } = { until: undefined };
+
 const follower = () => ({
-  open: async () => ({ kind: "lines" as const, lines: transcript.lines }),
+  open: async () => {
+    await opening.until;
+    return { kind: "lines" as const, lines: transcript.lines };
+  },
   next: nextOf(() => arriving.lines),
   earlier: earlierPage,
   close: () => undefined,
