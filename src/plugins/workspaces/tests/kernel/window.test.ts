@@ -225,7 +225,7 @@ test("open plan: every mod folder of the main home is mirrored, one the project 
 test("open plan: a mod folder the open removes is not mirrored back from the main home", () => {
   const plan = openPlan({
     ...planInput,
-    present: ["mods/my-files", "mods/my-changes", "mods/my-diff", "mods/my-notes"],
+    present: ["mods/my-files", "mods/My-Changes", "mods/my-diff", "mods/my-notes"],
   });
   assert.deepEqual(
     plan.filter((s) => s.kind === "mirror").map((s) => s.to),

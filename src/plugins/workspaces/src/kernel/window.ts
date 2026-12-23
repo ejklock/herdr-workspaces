@@ -74,7 +74,7 @@ export function windowShared(
   };
 }
 
-type WindowSource = { path: string; dir: boolean; optional?: true };
+type WindowSource = { path: string; dir: boolean; optional?: true; mod?: string };
 
 const OWN_MOD = "mods/workspaces";
 
@@ -97,12 +97,16 @@ export const OPTIONAL_WINDOW_SOURCES: readonly string[] = WINDOW_SOURCES.filter(
 /** The folder names the editor mods had before they were renamed; a window home may still hold copies. */
 const EARLIER_MODS = ["my-files", "my-changes", "my-diff"];
 
-/** The sources an open mirrors: this mod, every other mod folder in `present` the open does not remove, and the rest. */
+/**
+ * The sources an open mirrors: this mod, every other mod folder in `present` the open does not remove, and the rest. A
+ * folder's name is compared in lower case, since the volume may ignore case.
+ */
 function sourcesOf(present: readonly string[]): WindowSource[] {
   const leftOut = new Set([OWN_MOD, ...EARLIER_MODS.map((name) => `mods/${name}`)]);
-  const mods = [OWN_MOD, ...present.filter((path) => path.startsWith("mods/") && !leftOut.has(path))];
+  const mods = present.filter((path) => path.startsWith("mods/") && !leftOut.has(path.toLowerCase()));
   return [
-    ...mods.map((path) => ({ path, dir: true })),
+    { path: OWN_MOD, dir: true },
+    ...mods.map((path) => ({ path, dir: true, mod: path.slice("mods/".length) })),
     ...WINDOW_SOURCES.filter((s) => !s.optional || present.includes(s.path)),
   ];
 }
@@ -113,7 +117,8 @@ export type OpenStep =
   | { kind: "folders"; paths: string[] }
   | { kind: "removeFolders"; paths: string[] }
   | { kind: "remove"; path: string }
-  | { kind: "mirror"; from: string; to: string; dir: boolean }
+  /** `mod` names an installed mod the window can open without. */
+  | { kind: "mirror"; from: string; to: string; dir: boolean; mod?: string }
   | { kind: "shared"; path: string; id: string | null | undefined; mainHome: string }
   | { kind: "launch"; command: string; args: string[] };
 
@@ -149,6 +154,7 @@ export function openPlan({
     from: `${mainHome}/${s.path}`,
     to: `${home}/${s.path}`,
     dir: s.dir,
+    ...(s.mod === undefined ? {} : { mod: s.mod }),
   }));
   return [
     { kind: "running", socket: `${home}/herdr-app.sock` },

@@ -16,6 +16,7 @@ import {
   STEP_LABELS,
   TITLE,
   failure,
+  modNotCopied,
   planOpen,
   stepProgram,
   type PlannedStep,
@@ -86,6 +87,21 @@ function reasonOf(error: unknown): string {
 }
 
 /**
+ * Runs the steps one after the other; gives the first failure, or undefined. A mod the window can open without that did
+ * not copy whole is told to the person, and the steps go on.
+ */
+async function runSteps(host: Host, steps: readonly PlannedStep[]): Promise<string | undefined> {
+  for (const step of steps) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- each step needs the one before it done
+    const reason = await runStep(host, step).catch(reasonOf);
+    if (reason === undefined) continue;
+    if (step.kind !== "mirror" || step.mod === undefined) return failure(STEP_LABELS[step.kind], reason);
+    host({ verb: "notify", notice: modNotCopied(step.mod, reason) });
+  }
+  return undefined;
+}
+
+/**
  * Runs the plan: gives { error } naming the step that failed, { launched: true } with the window's socket once the
  * window was started, or {} when nothing was started (already open here or elsewhere, or no window folder for the id).
  */
@@ -106,12 +122,8 @@ async function startOpen(host: Host, command: OpenWindowCommand): Promise<OpenSt
       host({ verb: "notify", notice: ALREADY_RUNNING });
       return {};
     }
-    for (const step of plan.steps) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- the steps run one after the other, and the first failure stops the open
-      const reason = await runStep(host, step).catch(reasonOf);
-      if (reason !== undefined) return { error: failure(STEP_LABELS[step.kind], reason) };
-    }
-    return { launched: true, socket: plan.socket };
+    const error = await runSteps(host, plan.steps);
+    return error === undefined ? { launched: true, socket: plan.socket } : { error };
   } catch (error) {
     return { error: failure("Opening the window", reasonOf(error)) };
   }

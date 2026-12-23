@@ -21,6 +21,19 @@ export type PlannedStep = Exclude<OpenStep, { kind: "running" }>;
 /** A step of the open that is run as a program of the machine. */
 export type ProgramStep = Exclude<PlannedStep, { kind: "shared" }>;
 
+/**
+ * What the person is told when a mod the window can open without did not copy whole.
+ *
+ * @param {string} mod - The mod's folder name.
+ * @param {string} reason - Why the copy failed.
+ * @returns {Notice} The notification.
+ */
+export const modNotCopied = (mod: string, reason: string): Notice => ({
+  title: `The window opens without the whole mod ${mod}`,
+  body: reason.trim() || "no details",
+  level: "error",
+});
+
 /** What each step is called in the notification that names the one that failed. */
 export const STEP_LABELS: Readonly<Record<PlannedStep["kind"], string>> = {
   folders: "Making the window's folders",
@@ -41,8 +54,10 @@ export const STEP_LABELS: Readonly<Record<PlannedStep["kind"], string>> = {
 export const failure = (step: string, detail: unknown): string => `${step}: ${String(detail).trim() || "no details"}`;
 
 /**
- * The program a step runs. A folder is mirrored with its deletions (a mod removed from the main home goes from the copy too)
- * and symlinks followed, since keys.json and settings.json are often links.
+ * The program a step runs. A folder is mirrored with its deletions (a file gone from a mod goes from the copy too; a mod
+ * uninstalled from the main home stays in the window's) and symlinks followed, since a mod, keys.json and settings.json
+ * are often links. A mod's hidden folders stay out: the browser writes and deletes its frames in one while a page moves,
+ * which fails the copy, and a linked checkout holds its history in another.
  *
  * @param {ProgramStep} step - A step that runs a program.
  * @returns {{ command: string, args: string[] }} The program and its arguments.
@@ -53,7 +68,16 @@ export function stepProgram(step: ProgramStep): { command: string; args: string[
       return { command: "/bin/mkdir", args: ["-p", ...step.paths] };
     case "mirror":
       return step.dir
-        ? { command: "/usr/bin/rsync", args: ["-aL", "--delete", `${step.from}/`, `${step.to}/`] }
+        ? {
+            command: "/usr/bin/rsync",
+            args: [
+              "-aL",
+              "--delete",
+              ...(step.mod === undefined ? [] : ["--exclude=/.*/"]),
+              `${step.from}/`,
+              `${step.to}/`,
+            ],
+          }
         : { command: "/bin/cp", args: ["-f", step.from, step.to] };
     case "remove":
       return { command: "/bin/rm", args: ["-f", step.path] };

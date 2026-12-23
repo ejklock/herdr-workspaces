@@ -7,6 +7,7 @@
 // | open a workspace             | adapter, scripted host   | nothing running, every step succeeds                  | the steps run in order, the shared state is written, |
 // |                              |                          |                                                       | Herdr is launched, then waited for; no notice        |
 // | installed mods               | adapter                  | the listing names mods, one of them removed at open   | each mod is copied but that one                      |
+// | a mod fails to copy          | adapter                  | one exits 23, one throws; the workspaces mod exits 23 | a notice per mod and the launch; no launch           |
 // | mods cannot be listed        | adapter                  | the listing exits 1 with a reason                     | an error notice; no step runs                        |
 // | already running              | adapter                  | the socket answers at once                            | an info notice; no step runs                         |
 // | refused plan                 | adapter                  | own home; an id that is no slug                       | the notices; no step runs                            |
@@ -188,6 +189,44 @@ describe("running a window open", () => {
       host.execs.filter((call) => call.command === "/usr/bin/rsync").map((call) => call.args.at(-1)),
       ["workspaces", "browser", "chat"].map((mod) => `${WINDOW_HOME}/base/mods/${mod}/`),
     );
+  });
+
+  it("opens the window without a mod that fails to copy, and names it with the reason", async () => {
+    let probes = 0;
+    const listed = ["workspaces", "broken", "slow", "chat"].map((mod) => `${APP_HOME}/mods/${mod}\n`).join("");
+    const host = scriptedHost({
+      exec: (call) => {
+        if (isModListing(call)) return { code: 0, stdout: listed };
+        if (call.args.at(-1)?.endsWith("/mods/broken/")) return { code: 23, stderr: "symlink has no referent" };
+        if (call.args.at(-1)?.endsWith("/mods/slow/")) throw new Error("timed out");
+        return { code: isSocketProbe(call) && ++probes === 1 ? 1 : 0 };
+      },
+    });
+    await openWorkspaceWindow(open("base"), host.run);
+    assert.deepEqual(host.notices, [
+      { title: "The window opens without the whole mod broken", body: "symlink has no referent", level: "error" },
+      { title: "The window opens without the whole mod slow", body: "timed out", level: "error" },
+    ]);
+    assert.ok(host.execs.some((call) => call.args.at(-1) === `${WINDOW_HOME}/base/mods/chat/`));
+    assert.ok(host.execs.some((call) => call.command === "/usr/bin/open"));
+  });
+
+  it("does not open when the workspaces mod itself fails to copy", async () => {
+    const host = scriptedHost({
+      exec: (call) =>
+        call.args.at(-1)?.endsWith("/mods/workspaces/")
+          ? { code: 23, stderr: "Permission denied" }
+          : { code: isSocketProbe(call) ? 1 : 0 },
+    });
+    await openWorkspaceWindow(open("base"), host.run);
+    assert.deepEqual(host.notices, [
+      {
+        title: "Could not open the workspace window",
+        body: "Copying the mods and settings: Permission denied",
+        level: "error",
+      },
+    ]);
+    assert.ok(!host.execs.some((call) => call.command === "/usr/bin/open"));
   });
 
   it("opens nothing and gives the reason when the main home's mods cannot be listed", async () => {
