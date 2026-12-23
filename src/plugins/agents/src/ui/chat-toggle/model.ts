@@ -54,6 +54,8 @@ export type ToggleMsg =
       readonly buttons: Readonly<Record<string, PaneButton>> | undefined;
       /** Whether the storage or the shared value holds other chat panes than the ones known. */
       readonly unsaved: boolean;
+      /** The terminals with a pane again whose intent a repair that threw left to the next instance. */
+      readonly placed: readonly string[];
     }
   | {
       /** A look at the intents left. */
@@ -75,6 +77,8 @@ export type ToggleCommand =
   /** Forgets chat panes, by their ids, and writes the ones left where they are not written yet. */
   | { readonly type: "chats.forget"; readonly panes: readonly string[] }
   | { readonly type: "buttons.share"; readonly buttons: Readonly<Record<string, PaneButton>> }
+  /** Drops the intents left for terminals that have a pane again. */
+  | { readonly type: "intents.drop"; readonly terminals: readonly string[] }
   /** Drops the intents that need nothing more, and stores the times of the others as they are counted. */
   | { readonly type: "intents.settle"; readonly done: readonly PendingToggle[] }
   | { readonly type: "failure.log"; readonly why: string };

@@ -106,6 +106,7 @@ describe("a look at the pane list", () => {
     seen: seenWith(),
     buttons: undefined,
     unsaved: false,
+    placed: [],
     ...over,
   });
   const noChat = seenWith({ panes: PANES.slice(0, 2) });
@@ -114,6 +115,12 @@ describe("a look at the pane list", () => {
     ["asks for nothing when nothing changed", initialModel, looked(), []],
     ["shares the buttons that changed", initialModel, looked({ buttons }), [{ type: "buttons.share", buttons }]],
     ["forgets a chat pane that is gone", initialModel, looked({ seen: noChat }), [forget("c1")]],
+    [
+      "drops the intents left for terminals that have a pane again",
+      initialModel,
+      looked({ placed: ["t1"] }),
+      [{ type: "intents.drop", terminals: ["t1"] }],
+    ],
     ["writes again what is not written", initialModel, looked({ unsaved: true }), [forget()]],
     [
       "forgets nothing while no pane is listed",

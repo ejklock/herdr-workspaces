@@ -37,6 +37,9 @@ const LAND_POLL_MS = 50;
 /** How long at most a focus step is waited for before the next step runs anyway. */
 const FOCUS_TIMEOUT_MS = 1000;
 
+/** A split as it was sent: the ids of the panes listed then, whether its chat pane showed, and when it is given up. */
+type SentSplit = { readonly listed: ReadonlySet<string>; readonly until: number; shown: boolean };
+
 /** What a toggle's steps are run through. */
 export type RunnerHost = {
   readonly panes: () => readonly PaneRow[];
@@ -50,8 +53,8 @@ export type RunnerHost = {
   /** Adds one line to the toggle's log; undefined for a line that belongs to no toggle. */
   readonly say: (toggle: number | undefined, line: string) => void;
   readonly memory: Pick<ToggleMemory, "chats" | "remember" | "beforeStep" | "dropIntents" | "leaveIntents">;
-  /** The split sent last, by any run of the block: the panes listed as it was sent. Each run that sends one sets it. */
-  readonly lastSplit: { listed: ReadonlySet<string> | undefined };
+  /** The split sent last, by any run of the block; a run that sends one sets it. */
+  readonly splits: { last: SentSplit | undefined };
 };
 
 /** What a run has of its own: its number, the wait of its task, and what hears that it made progress. */
@@ -67,8 +70,8 @@ class StepRunner {
   private readonly task: RunnerTask;
   /** The steps that landed, in order. */
   private readonly ran: Step[] = [];
-  /** The panes listed as this run sent its split; undefined before that. */
-  private split: ReadonlySet<string> | undefined;
+  /** The split this run sent; undefined before that. */
+  private split: SentSplit | undefined;
 
   constructor(host: RunnerHost, task: RunnerTask) {
     this.host = host;
@@ -90,6 +93,8 @@ class StepRunner {
   async perform(steps: readonly (Step | PendingSwap)[]): Promise<void> {
     const { host, ran } = this;
     for (const planned of steps) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each step runs once the one before shows
+      if ("command" in planned && planned.command === "pane.split") await this.otherSplitShows();
       const before = this.panes();
       const step = resolve(planned, before, host.memory.chats());
       if (step === undefined) {
@@ -104,21 +109,38 @@ class StepRunner {
       if (!(await this.keepBesideAnchor(step))) return;
       const after = this.panes();
       host.memory.remember(remembered(host.memory.chats(), step, before, after));
+      if (step.command === "pane.split" && this.split !== undefined) this.split.shown = true;
       const focus = focusAfter(step, before, after);
       if (focus !== undefined) host.run(focus.command, focus.args);
     }
   }
 
   /**
-   * Every pane, without the chat panes that a later run's split may have opened: a run that was started over and wakes
-   * while it waits for its own split would take one of those for its own.
+   * Every pane, without the chat panes that opened since another run sent a split after this one's: a run that was started
+   * over and wakes while it waits for its own split would take the later run's chat pane for its own.
    */
   private panes(): readonly PaneRow[] {
-    const { listed } = this.host.lastSplit;
+    const { last } = this.host.splits;
     const rows = this.host.panes();
-    return this.split === undefined || listed === undefined || listed === this.split
+    return this.split === undefined || last === undefined || last === this.split
       ? rows
-      : withoutOpenedSince(rows, listed);
+      : withoutOpenedSince(rows, last.listed);
+  }
+
+  /**
+   * Waits while the split of another run is on its way: a chat pane does not say which split opened it, so of two on their
+   * way at once each run could take the other's. One that does not show within the landing limit is waited for no longer.
+   */
+  private async otherSplitShows(): Promise<void> {
+    const { last } = this.host.splits;
+    for (
+      let waited = 0;
+      last !== undefined && !last.shown && Date.now() < last.until && waited < LAND_TIMEOUT_MS;
+      waited += LAND_POLL_MS
+    ) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- the wait between two looks
+      await this.task.sleep(LAND_POLL_MS);
+    }
   }
 
   /** Runs a step and waits for it; one that never lands is recovered from. False when it did not land. */
@@ -137,8 +159,9 @@ class StepRunner {
     const panes = this.panes();
     this.host.memory.beforeStep(step, panes, Date.now());
     if (step.command === "pane.split") {
-      this.split = new Set(panes.map(({ pane }) => pane));
-      this.host.lastSplit.listed = this.split;
+      const listed = new Set(panes.map(({ pane }) => pane));
+      this.split = { listed, until: Date.now() + LAND_TIMEOUT_MS, shown: false };
+      this.host.splits.last = this.split;
     }
     this.host.run(step.command, step.args);
   }

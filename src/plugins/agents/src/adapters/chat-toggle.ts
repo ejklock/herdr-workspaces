@@ -110,7 +110,7 @@ export function toggleAdapters(host: ToggleHost): ToggleAdapters {
     failed: (error) => reportFailure(host.notify, error, NEXT_WORKS),
     say,
     memory,
-    lastSplit: { listed: undefined },
+    splits: { last: undefined },
   };
 
   /** The pane headers' chat buttons; every mod redraws on a shared value's change, so undefined when they are shared already. */
@@ -144,6 +144,7 @@ export function toggleAdapters(host: ToggleHost): ToggleAdapters {
           seen: { panes, chats: memory.chats() },
           buttons: changedButtons(panes),
           unsaved: memory.unsaved(),
+          placed: memory.leftPlaced(panes),
         };
       },
       lookAtIntents: () => {
@@ -170,6 +171,7 @@ export function toggleAdapters(host: ToggleHost): ToggleAdapters {
     adapters: {
       "chats.forget": ({ panes }) => memory.forget(panes),
       "buttons.share": ({ buttons }) => void host.setShared(PANE_BUTTONS_SHARED, buttons),
+      "intents.drop": ({ terminals }) => memory.dropIntents(terminals),
       "intents.settle": ({ done }) => memory.settle(done, Date.now()),
       "failure.log": ({ why }) => memory.failed(why),
     },

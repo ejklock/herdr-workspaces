@@ -244,6 +244,19 @@ describe("a repair that throws before its keep goes out", () => {
     }
   });
 
+  it("is not made once the terminal had a pane again, so a park the person makes later stays", async () => {
+    const run = await thrown();
+    await run.pass(SETTLE_MS);
+    run.place("m/t1", "p2");
+    await run.pass(SETTLE_MS);
+    assert.equal(run.intents(), "[]");
+    run.run("terminal.park", { terminal: "m/t1" });
+    await run.pass(SETTLE_MS);
+    await run.reload();
+    await run.pass(SETTLE_MS);
+    assert.deepEqual([run.keeps("m/t1"), run.tabOf("m/t1")], [0, undefined]);
+  });
+
   it("does not keep the same block from repairing a toggle of that terminal that throws later", async () => {
     const run = await thrown();
     await run.pass(SETTLE_MS);

@@ -190,6 +190,38 @@ describe("a press over a toggle that stopped without finishing", () => {
   });
 });
 
+describe("a toggle started over that wakes before its own split is sent", () => {
+  /** Where each terminal's chat pane is, by the terminal its split named, against the terminal the toggle knows it for. */
+  const known = (run: VirtualHost): [string | undefined, string][] =>
+    run.chatPairs().map(([pane, terminal]) => [run.splitFor(pane), terminal]);
+
+  for (const split of [116, 150, 200, 400])
+    it(`gives each its own chat pane whenever it wakes, with a split of ${split} ms`, async () => {
+      const wrong: unknown[] = [];
+      for (let wake = 0; wake <= 600; wake += 15) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one run at a time: the runs share the clock and the storage
+        const run = await started({ rows: TABS.middle, latencies: { ...LATENCIES, "pane.split": split } });
+        run.press();
+        // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+        await run.pass(10);
+        run.hold();
+        // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+        await run.pass(STUCK_TOGGLE_MS + 100);
+        run.holdNoMore();
+        run.press("pane:p3");
+        // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+        await run.pass(wake);
+        run.letGo();
+        // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+        await run.pass(20_000);
+        const pairs = known(run);
+        const right = pairs.length === 2 && pairs.every(([named, terminal]) => named === terminal);
+        if (!right || run.notes.length > 0) wrong.push({ wake, pairs, notes: run.notes });
+      }
+      assert.deepEqual(wrong, []);
+    });
+});
+
 describe("what is stored as a command runs", () => {
   it("names the terminal before its park and its close, and says its keep is sent before the keep", async () => {
     const run = await started({ rows: TABS.second });

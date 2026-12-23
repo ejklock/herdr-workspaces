@@ -140,11 +140,23 @@ export class ToggleMemory {
   }
 
   /**
-   * Drops the intents of a toggle that ended.
+   * The terminals whose intent is left to the next instance and that have a pane again, so that the intent is over: kept, it
+   * would undo a park the person makes later.
    *
-   * @param {readonly string[]} terminals - The terminals its steps were about.
+   * @param {readonly PaneRow[]} panes - Every pane, as listed now.
+   * @returns {readonly string[]} The terminals.
+   */
+  leftPlaced(panes: readonly PaneRow[]): readonly string[] {
+    return [...this.left].filter((terminal) => panes.some((row) => row.terminal === terminal));
+  }
+
+  /**
+   * Drops the intents of some terminals: those of a toggle that ended, or those that are over.
+   *
+   * @param {readonly string[]} terminals - The terminals.
    */
   dropIntents(terminals: readonly string[]): void {
+    for (const terminal of terminals) this.left.delete(terminal);
     this.storePending((stored) => withoutPending(stored, terminals));
   }
 

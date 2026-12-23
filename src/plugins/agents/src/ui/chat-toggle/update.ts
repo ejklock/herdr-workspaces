@@ -54,15 +54,17 @@ function started(
 /**
  * A look at the pane list: the pane headers' buttons are shared when they changed, and the chat panes no longer listed are
  * forgotten. None is while a toggle runs, nor while the list is empty: it is so while the app restores its tabs after a
- * start, and forgetting then would drop every chat pane.
+ * start, and forgetting then would drop every chat pane. An intent left to the next instance goes once its terminal has a
+ * pane again.
  */
-function looked(model: ToggleModel, { seen: { panes, chats }, buttons, unsaved }: Of<"looked">): Next {
+function looked(model: ToggleModel, { seen: { panes, chats }, buttons, unsaved, placed }: Of<"looked">): Next {
   const commands: ToggleCommand[] = [];
   if (!isHeld(model.lock) && panes.length > 0) {
     const left = forgetClosed(chats, panes);
     const gone = [...chats.keys()].filter((pane) => !left.has(pane));
     if (gone.length > 0 || unsaved) commands.push({ type: "chats.forget", panes: gone });
   }
+  if (placed.length > 0) commands.push({ type: "intents.drop", terminals: placed });
   if (buttons !== undefined) commands.push({ type: "buttons.share", buttons });
   return [model, commands];
 }
