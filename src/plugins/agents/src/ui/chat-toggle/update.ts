@@ -68,8 +68,9 @@ function looked(model: ToggleModel, { seen: { panes, chats }, buttons, unsaved }
 }
 
 /**
- * Gives its pane back to a terminal an earlier instance left with neither its pane nor a chat pane, one terminal at a
- * time, so a keep that never lands does not drop the others. The intents that need nothing are cleared at once, that of
+ * Gives its pane back to a terminal that an earlier instance, or a toggle that threw, left with neither its pane nor a
+ * chat pane, one terminal at a time, so a keep that never lands does not drop the others. A park the person makes within
+ * 5 s of a toggle that threw before its own park reads as that toggle's, and is undone once. The intents that need nothing are cleared at once, that of
  * the repaired terminal when its repair ends. The intents are looked at until none waits and no repair is left.
  */
 function intentsLooked(model: ToggleModel, msg: Of<"intentsLooked">): Next {

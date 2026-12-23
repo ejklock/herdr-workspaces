@@ -17,7 +17,7 @@ export type ToggleWorld = {
   readonly hear: (send: Send, host: SourceHost) => void;
   /** Reads what a look at the pane list needs. */
   readonly look: () => ToggleMsg;
-  /** Reads what a look at the intents of an earlier instance needs. */
+  /** Reads what a look at the intents left needs. */
   readonly lookAtIntents: () => ToggleMsg;
   /** Runs the steps of one toggle, sending its progress and its end, until its task ends. */
   readonly run: (run: ToggleRun, send: Send, host: SourceHost) => void;

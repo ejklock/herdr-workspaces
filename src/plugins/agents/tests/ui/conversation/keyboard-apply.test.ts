@@ -73,7 +73,7 @@ async function lookedAtTheFocus(): Promise<void> {
  * what its opening asked for, and would give the keyboard to its field after it was taken.
  */
 async function takenElsewhere(chat: Chat): Promise<void> {
-  do {
+  for (let tries = 0; tries < 5; tries += 1) {
     takeKeyboard(elsewhere);
     // oxlint-disable-next-line eslint/no-await-in-loop -- each try must rest before the keyboard is read
     await lookedAtTheFocus();
@@ -81,7 +81,9 @@ async function takenElsewhere(chat: Chat): Promise<void> {
     await quiet(chat);
     // oxlint-disable-next-line eslint/no-await-in-loop -- as above
     await lookedAtTheFocus();
-  } while (keyboard.holder !== elsewhere);
+    if (keyboard.holder === elsewhere) return;
+  }
+  assert.fail("the chat takes the keyboard back each time it is taken elsewhere");
 }
 
 /** How many times any of the chat's fields was given the keyboard. */

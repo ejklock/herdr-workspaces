@@ -89,8 +89,9 @@ export const TABS = {
 const drained = (): Promise<unknown> => new Promise((resolve) => setImmediate(resolve));
 
 /**
- * What a mods reload does to the block it replaces, since Herdr does not document which it is: the block stops where it
- * waits, is closed and has to stop what it runs itself, or runs on until its context throws at the next use.
+ * What a mods reload does to the block it replaces. Herdr 0.1.21 stops it where it waits (its log says "a reload stranded
+ * script tasks"); the kit's types also say that a block is closed, and has to stop what it runs itself, and that the
+ * context of a replaced build throws at its next use.
  */
 export type ReloadKind = "stops" | "closes" | "throws";
 

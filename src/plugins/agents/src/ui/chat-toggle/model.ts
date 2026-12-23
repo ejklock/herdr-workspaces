@@ -1,7 +1,7 @@
 // The chat toggle's state and what happens to it. The state is the lock, the toggles whose steps run and whether an intent
-// left by an earlier instance of the block, or by a toggle that threw, may still wait. The chat panes are not in it: they are written the moment a step
-// lands, before the next one runs, so a mods reload at any step still finds them, and each message carries them as they
-// are then.
+// left by an earlier instance of the block, or by a toggle that threw, may still wait. The chat panes are not in it: they
+// are written the moment a step lands, before the next one runs, so a mods reload at any step still finds them, and each
+// message carries them as they are then.
 import type { PaneButton } from "#chat/pane-buttons.ts";
 import type { FocusRow, PaneRow, PendingSwap, Step } from "#chat/pane-swap.ts";
 import type { MachineState, PendingToggle } from "#chat/toggle-intent.ts";
@@ -23,7 +23,7 @@ export type ToggleRun = {
   readonly startedAt: number;
   /** How long the toggle it started over had shown no progress, in milliseconds; undefined when none held the lock. */
   readonly overriddenAfter: number | undefined;
-  /** The terminal an earlier instance left with no pane, for a run that gives it one; undefined for a press's. */
+  /** The terminal an earlier instance or a toggle that threw left with no pane, for a run that gives it one; undefined for a press's. */
   readonly repairs: string | undefined;
 };
 
