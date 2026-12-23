@@ -16,7 +16,8 @@ import {
   type HistoryReading,
   type MenuSeen,
 } from "#ui/composer/model.ts";
-import type { KeyboardMsg, RowsMsg, Seen } from "#ui/conversation/model.ts";
+import type { FieldNow, KeyboardMsg, RowsMsg, Seen } from "#ui/conversation/model.ts";
+import { menuSeenOf, shownTerminal } from "#ui/conversation/target.ts";
 import { pinnedBy, terminalNamedBy } from "#ui/conversation/program.ts";
 import { drawCard, LIST_ACTIONS, LIST_PANE_CONTEXT } from "#ui/composer/view/card.ts";
 import { historyOf, type HistoryKey } from "#ui/composer/input-history.ts";
@@ -57,19 +58,13 @@ import { ClockSlots } from "#ui/clocks/slots.ts";
 import type { ClockEntity } from "#ui/clocks/view/clock-text.ts";
 import type { EscapeNow } from "#ui/composer/escape-key.ts";
 import { cardInputs, escapeNow } from "#ui/composer/card-inputs.ts";
-import { initialPill, type PillLook, type PillMark } from "#ui/pill/model.ts";
+import { initialPill, type PillMark } from "#ui/pill/model.ts";
 import { drawPill } from "#ui/pill/view/draw-pill.ts";
 import { drawRequestCard } from "#ui/request/view/draw-request.ts";
 import { pressCardKey, type CardKey } from "./request-card.ts";
-import { initialRequest, type RequestModel, type RequestMsg, type WaitingAgent } from "#ui/request/model.ts";
+import { initialRequest, type RequestModel, type RequestMsg } from "#ui/request/model.ts";
 import { initialScroll, type ScrollLook, type ScrollModel, type ScrollMsg } from "#ui/scroll/model.ts";
-import {
-  initialSubAgent,
-  type PinnedLook,
-  type SubAgentDrawn,
-  type SubAgentModel,
-  type SubAgentMsg,
-} from "#ui/sub-agent/model.ts";
+import { initialSubAgent, type SubAgentDrawn, type SubAgentModel, type SubAgentMsg } from "#ui/sub-agent/model.ts";
 import { updateSubAgent } from "#ui/sub-agent/update.ts";
 import { keyboardHolder, type KeyboardHolder } from "#ui/conversation/keyboard.ts";
 import type { KeyboardHandles, Lent, LentParts } from "#ui/conversation/view.ts";
@@ -146,6 +141,8 @@ export type ScreenParts = {
   /** The composer every chat pane shares. */
   readonly composer: Composer;
   readonly reads: ScreenReads;
+  /** Reads what the input card's field is now, with the time. */
+  readonly fieldNow: () => FieldNow;
   readonly clock: Clock;
   /** Whether the window runs on macOS. */
   readonly macOS: boolean;
@@ -195,6 +192,8 @@ export class ChatScreen {
   private sendComposer: ((msg: ComposerMsg) => void) | undefined;
   /** What is read of the app at a press or a tick, rather than as the last draw was lent it. */
   private readonly reads: ScreenReads;
+  /** Reads what the input card's field is now, with the time. */
+  private readonly fieldNow: () => FieldNow;
   /** The time the completion menu's lists are told fresh by. */
   private clock: Clock | undefined;
   /** The terminal the chat shows, as the last frame saw it. */
@@ -258,6 +257,7 @@ export class ChatScreen {
     this.focusWatch = parts.focusWatch;
     this.composer = parts.composer;
     this.reads = parts.reads;
+    this.fieldNow = parts.fieldNow;
     const { clock } = parts;
     this.session = parts.session;
     this.clock = clock;
@@ -321,26 +321,13 @@ export class ChatScreen {
   }
 
   /**
-   * What the completion menu follows now: the terminal it follows, the field's text and caret, and the time. A selection
-   * counts as no caret, so the menu closes. In shell mode a slash starts a path and not a command, so the menu is given
-   * no text and stays closed. A message the arrows brought back opens no menu while it is shown unchanged: the root
-   * program decides that from where the arrows stand.
+   * What the completion menu follows now.
    *
-   * @returns {MenuSeen} The reading, which the field's source, the follow's tick and a key of the menu send to the program.
+   * @returns {MenuSeen} The reading, which the field's source and a key of the menu send to the program.
    */
   menuSeen(): MenuSeen {
-    const { field, clock } = this;
-    const now = clock?.now() ?? 0;
-    if (field === undefined) return { terminal: undefined, draft: "", caret: 0, now };
-    const terminal = this.menuTerminal();
-    const shell = terminal !== undefined && this.composer?.card(terminal, undefined).shell === true;
-    const range = field.selected_range();
-    return {
-      terminal,
-      draft: shell ? "" : field.value(),
-      caret: range.start === range.end ? range.end : 0,
-      now,
-    };
+    const conversation = this.session?.state().kind === "conversation";
+    return menuSeenOf({ shown: this.cardTerminal, conversation }, this.fieldNow());
   }
 
   /**
@@ -410,17 +397,6 @@ export class ChatScreen {
     if (viewed !== undefined) return viewingPlaceholder(viewed.agentType);
     const status = statusOfTerminal(terminal, this.reads.statusLists());
     return fieldPlaceholder(composer.card(terminal, status), this.cardAgent, this.modifier);
-  }
-
-  /**
-   * The terminal the completion menu follows: the one whose draft the field holds, while the chat draws its
-   * conversation. Undefined otherwise, and the menu is closed.
-   */
-  private menuTerminal(): string | undefined {
-    const terminal = this.fieldTerminal;
-    if (terminal === undefined || terminal !== this.cardTerminal || this.session?.state().kind !== "conversation")
-      return undefined;
-    return terminal;
   }
 
   /**
@@ -710,7 +686,7 @@ export class ChatScreen {
     this.sendComposer = composer.send;
     this.sendRequest = request.send;
     this.drawnRequest = request.model;
-    const { terminal, branch, macOS, app: seen, entered, agentPrograms, local, laidOut } = app;
+    const { terminal, branch, macOS, app: seen, entered, agentPrograms, laidOut } = app;
     this.options = seen.options;
     this.mono = seen.mono;
     this.zoom = seen.zoom;
@@ -718,14 +694,13 @@ export class ChatScreen {
     this.modifier = macOS ? COMMAND : CTRL;
     this.drawnStatus = seen.status;
     const palette = new Palette(seen.theme);
-    const terminals = seen.row === undefined ? [] : [seen.row];
     const chat = chatStateOf({
       terminal,
       agents: seen.agent === undefined ? [] : [seen.agent],
-      terminals,
+      terminals: seen.row === undefined ? [] : [seen.row],
       agentPrograms: new Set(agentPrograms),
     });
-    const shown = shownTerminalOf({ terminal, terminals, local: local && new Set(local) });
+    const shown = shownTerminal(app);
     this.drawnComposer = composer.model;
     this.cardTerminal = shown?.terminal;
     this.cardAgent = (shown && seen.row?.program?.name) ?? "the agent";
@@ -903,19 +878,6 @@ export class ChatScreen {
       );
     }
     return this.conversation(view, chat, looks);
-  }
-
-  /**
-   * What a tick of the watch over a pane opened for a sub-agent reads: whether the loaded part of the main conversation
-   * names it, and where the earlier turns stand. Finding it reads the whole conversation, so only such a pane asks.
-   *
-   * @param {string} callId - The call id of the sub-agent the pane was opened for.
-   * @returns {PinnedLook | undefined} The reading; undefined until the chat is laid out and shows a conversation.
-   */
-  pinnedLook(callId: string): PinnedLook | undefined {
-    const state = this.session?.state();
-    if (this.hidden || state?.kind !== "conversation") return undefined;
-    return { found: this.agentOf(callId) !== undefined, earlier: state.earlier };
   }
 
   /** The sub-agent of that call, as the main conversation says it now; undefined while the conversation does not name it. */
@@ -1129,16 +1091,6 @@ export class ChatScreen {
   /** How many of the conversation's sub-agents run now. */
   private runningSubAgents(): number {
     return this.session?.subAgents().filter((agent) => agent.state === "running").length ?? 0;
-  }
-
-  /**
-   * What a tick of the running pill's watch reads: the shown agent's status and the time. Undefined until the chat is laid
-   * out, so the pill notes nothing and asks for no draw before that.
-   *
-   * @returns {PillLook | undefined} The reading.
-   */
-  pillLook(): PillLook | undefined {
-    return this.hidden ? undefined : { status: this.target().status, at: Date.now() };
   }
 
   /**
@@ -1386,14 +1338,6 @@ export class ChatScreen {
       this.keyboardWatch.pressed();
     }
     this.sendRequest?.({ type: "key", key, turns: this.conversationTurns(), at: this.clock?.now() ?? 0 });
-  }
-
-  /** The terminal and the conversation of the agent the chat shows, while it waits for the person; else undefined. */
-  waitingAgent(): WaitingAgent | undefined {
-    const terminal = this.targetTerminal();
-    const turns = this.conversationTurns();
-    if (this.hidden || terminal === undefined || turns === undefined) return undefined;
-    return statusOfTerminal(terminal, this.reads.statusLists()) === "blocked" ? { terminal, turns } : undefined;
   }
 
   /** The turns of the conversation the chat shows, which a request is read and answered with; undefined while it shows none. */

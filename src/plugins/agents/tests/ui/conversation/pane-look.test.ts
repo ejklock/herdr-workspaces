@@ -10,7 +10,7 @@ import { FocusWatch } from "#chat-view/scroll.ts";
 import type { Command, Model, Msg, Seen } from "#ui/conversation/model.ts";
 import { conversationProgram, SCROLL_POLL_MS } from "#ui/conversation/program.ts";
 import type { ScreenHandles } from "#ui/conversation/view.ts";
-import { idleField, restingAgent, restingField, restingFieldAdapters, restingMenu } from "./resting-field.ts";
+import { idleField, restingAgent, restingField, restingFieldAdapters } from "./resting-field.ts";
 
 const NOW = 1_800_000_000_000;
 
@@ -46,7 +46,6 @@ function mounted(pairs?: readonly (readonly [string, string])[]) {
       composer: idle("composer"),
       fieldSeen: restingField,
       ...restingAgent,
-      menuSeen: restingMenu,
       field: idleField,
       pane,
       focusCommands: idle("focusCommands"),

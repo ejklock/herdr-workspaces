@@ -1,8 +1,8 @@
 // The chat view's root program: the session's changes arrive as the source `session`, the shared composer's as the source
 // `composer` and the composer's text field's events as the source `field`; the store of the pictures' source is kept as a
 // source of its own, and the host's "focus" commands are a source too. Ticks of their own look at the main scroll area,
-// the focus and the panes, have the completion menu follow the field's caret, watch for an agent that waits on the request
-// card, watch the agent's status for the running pill and, in a pane opened for a sub-agent, look for it. Read at each
+// the focus and the panes, have the completion menu follow the field's caret and, once the chat is laid out, watch the
+// agent's status for the request card and the running pill and, in a pane opened for a sub-agent, look for it. Read at each
 // draw: what the chat sees, what its field holds, the rows of the messages not yet shown, what the view of a sub-agent and
 // the pictures of a frame are about to show, and what the drawing shows of the app, which is also read as the pane opens.
 // The agent programs Herdr knows and the local machines are asked for as the pane opens. The screen lent to the program
@@ -12,16 +12,23 @@ import type { ImageSource } from "#chat-view/images.ts";
 import type { PendingMessage } from "#chat-view/pending.ts";
 import type { Disclosure } from "#chat-view/rows.ts";
 import type { SessionState } from "#chat-view/session.ts";
-import type { FieldSeen, MenuSeen } from "#ui/composer/model.ts";
-import { initialModel, type AppSeen, type Command, type Model, type Msg, type Seen } from "#ui/conversation/model.ts";
+import type { FieldSeen } from "#ui/composer/model.ts";
+import {
+  initialModel,
+  type AgentNow,
+  type AppSeen,
+  type Command,
+  type FieldNow,
+  type Model,
+  type Msg,
+  type Seen,
+} from "#ui/conversation/model.ts";
 import { update } from "#ui/conversation/update.ts";
 import { conversationView, type ScreenHandles } from "#ui/conversation/view.ts";
 import type { FramedPictures } from "#ui/images/model.ts";
 import type { PaneLook } from "#ui/own-pane/model.ts";
-import type { PillLook } from "#ui/pill/model.ts";
-import type { WaitingAgent } from "#ui/request/model.ts";
 import type { ScrollLook } from "#ui/scroll/model.ts";
-import type { PinnedLook, SubAgentDrawn } from "#ui/sub-agent/model.ts";
+import type { SubAgentDrawn } from "#ui/sub-agent/model.ts";
 
 /**
  * How often the scroll area is looked at, to pin it to the newest row and to see when the top is reached, and with it the
@@ -36,24 +43,22 @@ const SCROLL_TICK = "scroll";
 export const MENU_FOLLOW_MS = 100;
 
 /**
- * How often the request card looks at whether the agent the chat shows waits for the person, which no message of the host
- * says; the card asks for a read of the agent's screen at each look, and its adapter makes one only when due.
+ * How often the agent's status is looked at, which no message of the host says: the request card shows once the agent
+ * waits for the person and asks for a read of its screen at each look, of which its adapter makes one only when due, and
+ * the running pill follows the status and its own Done time.
  */
-export const REQUEST_WATCH_MS = 100;
+export const AGENT_WATCH_MS = 100;
 
 /** Names the tick of that watch among the program's subscriptions. */
-const WATCH_TICK = "requestWatch";
-
-/** How often the running pill looks at the agent's status, which no message of the host says, and at its Done time. */
-export const PILL_WATCH_MS = 100;
+const WATCH_TICK = "agentWatch";
 
 /** How often a pane opened for a sub-agent looks for it in the main conversation. */
 export const PINNED_WATCH_MS = 100;
 
 /**
  * What the host lends the program: a way to look at what the chat sees, at what its field holds, at what the drawing shows
- * of the app, at the main scroll area, at the focus and the panes, at the machines last listed, at the agent that waits for
- * the person, at the status the running pill follows, at the sub-agent shown and at the pictures a frame shows, the sources
+ * of the app, at the main scroll area, at the focus and the panes, at the machines last listed, at what decides the agent's
+ * status, at the sub-agent shown and at the pictures a frame shows, the sources
  * of the session's, the composer's, the field's and the host commands' messages, the source of the pictures' store, and the
  * platform the window runs on.
  */
@@ -76,16 +81,12 @@ export type ConversationHost = {
   readonly clocksDue: () => boolean;
   /** Reads the messages sent that the conversation of this state does not show yet, as the clock judges them now. */
   readonly pending: (session: SessionState) => readonly PendingMessage[];
-  /** Reads what the completion menu follows, with the time, at each tick of the follow. */
-  readonly menuSeen: () => MenuSeen;
-  /** Reads the agent the chat shows while it waits for the person, at each tick of the request card's watch. */
-  readonly waiting: () => WaitingAgent | undefined;
-  /** Reads the shown agent's status and the time at each tick of the pill's watch; undefined until the chat is laid out. */
-  readonly pillLook: () => PillLook | undefined;
+  /** Reads what the field is now, with the time, at each tick of the completion menu's follow. */
+  readonly fieldNow: () => FieldNow;
+  /** Reads what decides the agent's status now, with the time, at each tick of its watch. */
+  readonly agentNow: () => AgentNow;
   /** Reads what a draw of this state shows of the sub-agent's view; undefined while it shows none of that sub-agent. */
   readonly subAgentDrawn: (session: SessionState, callId: string) => SubAgentDrawn | undefined;
-  /** Reads whether the main conversation names the sub-agent a pane was opened for, at each tick; undefined until the chat shows one. */
-  readonly pinnedLook: (callId: string) => PinnedLook | undefined;
   /**
    * Reads the pictures a draw of this state shows with these rows open, of the sub-agent shown or of the main
    * conversation; undefined for a state with no conversation and for a pane opened for a sub-agent that draws none of it.
@@ -141,19 +142,13 @@ export function conversationProgram(
     key: "menuFollow",
     kind: "tick",
     ms: MENU_FOLLOW_MS,
-    toMsg: (): Msg => ({ type: "composer", msg: { type: "menuFollow", seen: host.menuSeen() } }),
+    toMsg: (): Msg => ({ type: "watch", watch: { of: "menu", field: host.fieldNow() } }),
   };
-  const watchRequest: TickSub<Msg> = {
+  const watchAgent: TickSub<Msg> = {
     key: WATCH_TICK,
     kind: "tick",
-    ms: REQUEST_WATCH_MS,
-    toMsg: (): Msg => ({ type: "request", msg: { type: "watch", waiting: host.waiting() } }),
-  };
-  const watchPill: TickSub<Msg> = {
-    key: "pillWatch",
-    kind: "tick",
-    ms: PILL_WATCH_MS,
-    toMsg: (): Msg => ({ type: "pill", look: host.pillLook() }),
+    ms: AGENT_WATCH_MS,
+    toMsg: (): Msg => ({ type: "watch", watch: { of: "agent", ...host.agentNow() } }),
   };
   const watchScroll: TickSub<Msg> = {
     key: SCROLL_TICK,
@@ -174,19 +169,17 @@ export function conversationProgram(
       () => ({ draw: (draws += 1), drawn: host.subAgentDrawn(session, callId) }),
       ({ drawn }): Msg => ({ type: "subAgent", msg: drawn && { type: "drawn", ...drawn } }),
     );
-  const watchPinned = (callId: string): TickSub<Msg> => ({
+  const watchPinned: TickSub<Msg> = {
     key: "pinnedWatch",
     kind: "tick",
     ms: PINNED_WATCH_MS,
-    toMsg: (): Msg => {
-      const look = host.pinnedLook(callId);
-      return { type: "subAgent", msg: look && { type: "watch", ...look } };
-    },
-  });
-  const subAgentSubs = ({ session, subAgent: { shown, pinned } }: Model): Sub<Msg>[] => [
-    ...(shown === undefined ? [] : [drawnReading(session, shown)]),
-    ...(pinned === undefined ? [] : [watchPinned(pinned)]),
-  ];
+    toMsg: (): Msg => ({ type: "watch", watch: { of: "pinned" } }),
+  };
+  // Wanted once the chat is laid out: a copy never drawn reads no list of the app for them and moves no card.
+  const agentSubs = ({ laidOut, subAgent: { pinned } }: Model): Sub<Msg>[] =>
+    laidOut ? [watchAgent, ...(pinned === undefined ? [] : [watchPinned])] : [];
+  const subAgentSubs = ({ session, subAgent: { shown } }: Model): Sub<Msg>[] =>
+    shown === undefined ? [] : [drawnReading(session, shown)];
   // Numbered too: a fold opened or closed changes which pictures a frame shows without changing the state read.
   const framedReading = ({ session, subAgent: { shown }, disclosure }: Model): Sub<Msg> =>
     reading(
@@ -219,8 +212,7 @@ export function conversationProgram(
       host.focusCommands,
       watchScroll,
       followMenu,
-      watchRequest,
-      watchPill,
+      ...agentSubs(model),
       reading("seen", host.seen, (seen): Msg => ({ type: "seen", seen })),
       reading("app", () => host.app(model.terminal), appMsg),
       // Taken before the view, so the row of a message just sent is in the same draw.

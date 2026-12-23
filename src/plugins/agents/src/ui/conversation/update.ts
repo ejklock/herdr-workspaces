@@ -1,8 +1,9 @@
 // The chat view's root program: the session's reports become the model, a change of what the chat sees asks the session
 // to look again, the input card's messages go to the composer's part of the program, the request card's to its own, the
-// looks of the running pill's watch to the pill's, what moves the sub-agent shown to the sub-agent's, what moves the
-// pictures to theirs and what moves the scroll to the scroll's, which also takes each change the session reports. A tick's
-// look goes to the pane's part, with what it read of the focus and the panes, and to the scroll's, with the main area.
+// ticks of the watches to the parts they are for, joined with the model, what moves the sub-agent shown to the
+// sub-agent's, what moves the pictures to theirs and what moves the scroll to the scroll's, which also takes each change
+// the session reports. A tick's look goes to the pane's part, with what it read of the focus and the panes, and to the
+// scroll's, with the main area.
 // A click, the pane's part and the request card ask for the keyboard: each ask is numbered and waits until it is applied,
 // until a press asks for the card's own-words field, or, for one of the pane's part, until the focus is away from the
 // chat's pane. A conversation that does not name the sub-agent shown leaves it, and asks for the keyboard as the pane's
@@ -11,14 +12,16 @@
 // says so, another holder takes over, or a bounded time passes on the looks.
 // A reading of what the drawing shows of the app changes the model only when a fact of it changed, and it alone writes
 // the local machines. The chat is laid out once and enters once, the agent programs read change the model only when their
-// set did, and the running pill takes no look before the chat is laid out. A press opens or closes a row.
+// set did. A press opens or closes a row.
 import { subAgentsOf } from "@herdr-ade/agent-port";
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
-import type { TerminalProgram } from "#chat-view/state.ts";
+import { statusOfTerminal, type TerminalProgram } from "#chat-view/state.ts";
 import type { ComposerMsg } from "#ui/composer/model.ts";
 import { updateComposer } from "#ui/composer/update.ts";
 import { keyboardHolder } from "#ui/conversation/keyboard.ts";
+import { cardTerminalOf, menuSeenOf, shownTerminal } from "#ui/conversation/target.ts";
 import type {
+  AgentNow,
   AppMsg,
   AppSeen,
   Command,
@@ -28,6 +31,7 @@ import type {
   Seen,
   SeenAgent,
   SeenRow,
+  WatchTick,
 } from "#ui/conversation/model.ts";
 import type { ImagesMsg } from "#ui/images/model.ts";
 import { updateImages } from "#ui/images/update.ts";
@@ -216,14 +220,26 @@ function requestStep(model: Model, msg: RequestMsg): Step {
   return [ownWords ? wantEnded(next) : next, commands];
 }
 
-/**
- * The pill's part of the program takes a look, with whether the session's state is a conversation; none takes nothing,
- * and none is taken before the model says the chat is laid out.
- */
-function pillStep(model: Model, look: PillLook | undefined): Step {
-  if (look === undefined || !model.laidOut) return [model, []];
+/** The pill's part of the program takes a look, with whether the session's state is a conversation. */
+function pillAfter(model: Model, look: PillLook): Model {
   const pill = updatePill(model.pill, { ...look, conversation: model.session.kind === "conversation" });
-  return [pill === model.pill ? model : { ...model, pill }, []];
+  return pill === model.pill ? model : { ...model, pill };
+}
+
+/**
+ * A tick of the agent's watch. The status is the one of the terminal the card acts for: the request card looks at an
+ * agent that waits for the person, with its conversation, and at none else; the pill follows whatever the status is.
+ */
+function agentStep(model: Model, { held, lists, at }: AgentNow): Step {
+  const { session } = model;
+  const terminal = cardTerminalOf(model, held);
+  const status = terminal === undefined ? undefined : statusOfTerminal(terminal, lists);
+  const waits = terminal !== undefined && status === "blocked" && session.kind === "conversation";
+  const [next, commands] = requestStep(model, {
+    type: "watch",
+    waiting: waits ? { terminal, turns: session.turns } : undefined,
+  });
+  return [pillAfter(next, { status, at }), commands];
 }
 
 /** The sub-agent's part of the program takes the message; none takes nothing. */
@@ -231,6 +247,28 @@ function subAgentStep(model: Model, msg: SubAgentMsg | undefined): Step {
   if (msg === undefined) return [model, []];
   const [subAgent, commands] = updateSubAgent(model.subAgent, msg);
   return [subAgent === model.subAgent ? model : { ...model, subAgent }, commands];
+}
+
+/** A tick of the watch of a pane opened for a sub-agent: whether the conversation names it, and what lies before. */
+function pinnedStep(model: Model): Step {
+  const { session, subAgent } = model;
+  if (session.kind !== "conversation" || subAgent.pinned === undefined) return [model, []];
+  const found = subAgentsOf(session.turns).some((agent) => agent.callId === subAgent.pinned);
+  return subAgentStep(model, { type: "watch", found, earlier: session.earlier });
+}
+
+/** A tick of a watch, joined with the model. */
+function watchStep(model: Model, tick: WatchTick): Step {
+  switch (tick.of) {
+    case "menu": {
+      const chat = { shown: shownTerminal(model)?.terminal, conversation: model.session.kind === "conversation" };
+      return composerStep(model, { type: "menuFollow", seen: menuSeenOf(chat, tick.field) });
+    }
+    case "agent":
+      return agentStep(model, tick);
+    case "pinned":
+      return pinnedStep(model);
+  }
 }
 
 /** The pictures' part of the program takes the message; none takes nothing. */
@@ -386,12 +424,12 @@ function sessionChangedStep(model: Model, state: SessionState): Step {
 }
 
 /**
- * What is sent to parts of the program: the input card's, the request card's, the pill's, the sub-agent's, the pictures',
- * the scroll's, the pane's or the keyboard asks', and a tick's look, which is the pane's and the scroll's.
+ * What is sent to parts of the program: the input card's, the request card's, a tick of the watches, the sub-agent's,
+ * the pictures', the scroll's, the pane's or the keyboard asks', and a tick's look, which is the pane's and the scroll's.
  */
 type PartMsg = Extract<
   Msg,
-  { type: "composer" | "request" | "pill" | "subAgent" | "images" | "scroll" | "pane" | "keyboard" | "look" }
+  { type: "composer" | "request" | "watch" | "subAgent" | "images" | "scroll" | "pane" | "keyboard" | "look" }
 >;
 
 function partStep(model: Model, msg: PartMsg): Step {
@@ -400,8 +438,8 @@ function partStep(model: Model, msg: PartMsg): Step {
       return composerStep(model, msg.msg);
     case "request":
       return requestStep(model, msg.msg);
-    case "pill":
-      return pillStep(model, msg.look);
+    case "watch":
+      return watchStep(model, msg.watch);
     case "subAgent":
       return namedSubAgentStep(model, msg.msg);
     case "images":

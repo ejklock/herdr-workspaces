@@ -36,6 +36,7 @@ import {
   composerAdapters,
   composerFieldSource,
   composerSource,
+  fieldReading,
   fieldAdapters,
   historyAdapters,
   listAdapters,
@@ -64,6 +65,7 @@ import { LaterActions, startLooking, type LookTask } from "#chat-view/looks.ts";
 import { isHostCopy } from "#chat-view/host.ts";
 import { FocusWatch } from "#chat-view/scroll.ts";
 import { shownTerminalOf } from "#chat-view/shown.ts";
+import type { StatusLists } from "#chat-view/state.ts";
 import { ClockSlots } from "#ui/clocks/slots.ts";
 import { makeClockText, type ClockEntity } from "#ui/clocks/view/clock-text.ts";
 import { clocksAdapters } from "#adapters/clocks.ts";
@@ -83,6 +85,9 @@ import type { KeyboardHandles } from "#ui/conversation/view.ts";
 const uniqueName = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 
 const OWN_PLACEHOLDER = "Type your own answer, then Enter";
+
+/** The lists of a copy that acts for no terminal, which has no status to read: its watch reads none of the app's. */
+const NO_LISTS: StatusLists = { agents: [], panes: [], terminals: [] };
 
 /** Whether the completion menu's keys were bound: the keymap is the app's, so once for every chat view. */
 let menuKeysBound = false;
@@ -222,10 +227,12 @@ export default class ChatView extends View {
     const focusWatch = new FocusWatch();
     const paneToken = uniqueName();
     const store = sharedComposer();
+    const fieldNow = fieldReading(field, store.composer, clock.now);
     const screen = new ChatScreen(cx, given, {
       session: link.session,
       composer: store.composer,
       reads: { rows: reads.rows, statusLists: reads.statusLists, local: () => localHere, layoutOptions },
+      fieldNow,
       clock,
       macOS,
       focusWatch,
@@ -246,11 +253,13 @@ export default class ChatView extends View {
         local: listedHere,
         macOS,
         fieldSeen: () => screen.fieldSeen(),
-        menuSeen: () => screen.menuSeen(),
-        waiting: () => screen.waitingAgent(),
-        pillLook: () => screen.pillLook(),
+        fieldNow,
+        agentNow: () => {
+          const held = field.holds();
+          const follows = held !== undefined || terminalNamedBy(given) !== undefined;
+          return { held, lists: follows ? reads.statusLists() : NO_LISTS, at: clock.now() };
+        },
         subAgentDrawn: (state, callId) => screen.subAgentDrawn(state, callId),
-        pinnedLook: (callId) => screen.pinnedLook(callId),
         framePictures: (state, shown, open) => screen.framePictures(state, shown, open),
         scroll: { look: () => screen.scrollLook() },
         pane: paneReading(

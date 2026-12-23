@@ -3,7 +3,7 @@
 // asserted exactly.
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { drawnUntilStill, listTerminals, resetBench, start, TERMINAL } from "./bench-mounted.ts";
+import { drawnUntilStill, layOut, listTerminals, resetBench, start, TERMINAL } from "./bench-mounted.ts";
 import { openChat, type Chat } from "./card-driver.ts";
 
 const { listReads, resetListReads } = await import("./bench-herdr.ts");
@@ -13,22 +13,21 @@ afterEach(resetBench);
 /** How long a copy that is no longer drawn is watched. */
 const HIDDEN_MS = 5000;
 
-/** How long a copy that was never laid out is watched. */
+/** How long a copy that was never laid out, or that names no terminal, is watched. */
 const NEVER_LAID_OUT_MS = 2000;
 
 /**
  * What a ceiling adds to the most observed: two draws, or two reads of a list. That covers one more tick's reads of the
- * agents and of the terminals but not its three of the panes, which need no room, since no tick beyond the most counted
- * lands in the time watched (see `MOST_READS`).
+ * agents and of the terminals and its two of the panes.
  */
 const MARGIN = 2;
 
 /**
  * The most reads of each list over 5 s. An interval never runs ahead of its period, so the copy's 100 ms timers tick 50
- * times at most, and a loaded machine only lowers the count: at two reads of the agents and of the terminals and three of
- * the panes a tick, 100, 150 and 100. A ceiling higher than that by more than the margin would let another reader in.
+ * times at most, and a loaded machine only lowers the count: at one read of the agents and of the terminals and two of
+ * the panes a tick, 50, 100 and 50. A ceiling higher than that by more than the margin would let another reader in.
  */
-const MOST_READS = { agents: 100, panes: 150, terminals: 100 };
+const MOST_READS = { agents: 50, panes: 100, terminals: 50 };
 
 const READ_CEILINGS = {
   agents: MOST_READS.agents + MARGIN,
@@ -89,6 +88,17 @@ describe("a copy that was drawn and is not drawn any more", () => {
   });
 });
 
+describe("a laid-out copy whose pane names no terminal", () => {
+  it("reads no agent or terminal, as it has no status to follow", async () => {
+    const { view, cx } = start({});
+    layOut(view, cx);
+    await drawnUntilStill(view, cx);
+    resetListReads();
+    await wait(NEVER_LAID_OUT_MS);
+    assert.deepEqual([listReads.agents, listReads.terminals], [0, 0]);
+  });
+});
+
 describe("a copy that was never laid out", () => {
   it("asks for no draw once it has drawn until still", async () => {
     const { view, cx } = start({ terminal: TERMINAL });
@@ -99,9 +109,11 @@ describe("a copy that was never laid out", () => {
     assert.ok(asked <= NOT_LAID_OUT_DRAWS, `asked for ${asked} draws, ceiling ${NOT_LAID_OUT_DRAWS}`);
   });
 
-  it("asks for no more than the watchdog's draws while it is never drawn", async () => {
+  it("asks for no more than the watchdog's draws and reads no agent or terminal while it is never drawn", async () => {
     const { cx } = start({ terminal: TERMINAL });
+    resetListReads();
     await wait(NEVER_LAID_OUT_MS);
+    assert.deepEqual([listReads.agents, listReads.terminals], [0, 0], "it reads the lists the drawing shows");
     assert.ok(cx.notifies <= NEVER_DRAWN_DRAWS, `asked for ${cx.notifies} draws, ceiling ${NEVER_DRAWN_DRAWS}`);
   });
 });

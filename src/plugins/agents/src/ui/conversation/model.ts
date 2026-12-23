@@ -2,7 +2,7 @@
 // Pure: it imports no Herdr and no kit (the session's and the app's types are type-only), so it runs under Node.
 import { Disclosure } from "#chat-view/rows.ts";
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
-import type { AgentRow, Status, TerminalProgram } from "#chat-view/state.ts";
+import type { AgentRow, Status, StatusLists, TerminalProgram } from "#chat-view/state.ts";
 import {
   initialComposer,
   type ComposerCommand,
@@ -21,7 +21,7 @@ import {
   type OwnPaneMsg,
   type PaneLook,
 } from "#ui/own-pane/model.ts";
-import { initialPill, type PillLook, type PillModel } from "#ui/pill/model.ts";
+import { initialPill, type PillModel } from "#ui/pill/model.ts";
 import { initialRequest, type RequestHostCommand, type RequestModel, type RequestMsg } from "#ui/request/model.ts";
 import {
   initialScroll,
@@ -187,6 +187,38 @@ export type KeyboardCommand =
    */
   | { readonly type: "keyboard.viewLeft" };
 
+/** What the input card's field is at a tick, and the time. */
+export type FieldNow = {
+  /** The terminal whose draft the field holds; undefined until it was filled once. */
+  readonly held: string | undefined;
+  readonly text: string;
+  /** The caret's offset in the text, in UTF-16 units; 0 while a selection is held. */
+  readonly caret: number;
+  /** Whether a shell command is typed for that terminal. */
+  readonly shell: boolean;
+  readonly now: number;
+};
+
+/** What decides an agent's status at a tick, which no message of the host says, and the time. */
+export type AgentNow = {
+  /** The terminal whose draft the field holds; undefined until it was filled once. */
+  readonly held: string | undefined;
+  readonly lists: StatusLists;
+  readonly at: number;
+};
+
+/**
+ * What a tick of a watch read. It carries only what the host says now, since a tick that runs does not see the model
+ * change: the update joins it with the model.
+ */
+export type WatchTick =
+  /** The completion menu follows the field. */
+  | { readonly of: "menu"; readonly field: FieldNow }
+  /** The request card waits for an agent that waits for the person, and the running pill follows the agent's status. */
+  | ({ readonly of: "agent" } & AgentNow)
+  /** A pane opened for a sub-agent looks for it in the conversation, which the model holds. */
+  | { readonly of: "pinned" };
+
 /** What the person does on the rows: a press on one that opens, or closes once open. */
 export type RowsMsg = {
   readonly type: "toggled";
@@ -226,11 +258,11 @@ export type Msg =
   | { readonly type: "seen"; readonly seen: Seen }
   /** What the input card's part of the program is sent: an action of the card, or a change of the shared composer. */
   | { readonly type: "composer"; readonly msg: ComposerMsg }
-  /** What the request card's part of the program is sent: the watch of a waiting agent, what the person does on the card and what its commands answered. */
+  /** What the request card's part of the program is sent: what the person does on the card and what its commands answered. */
   | { readonly type: "request"; readonly msg: RequestMsg }
-  /** What a tick of the running pill's watch read; undefined while the chat is not laid out, when nothing is noted. */
-  | { readonly type: "pill"; readonly look: PillLook | undefined }
-  /** What the sub-agent's part of the program is sent; undefined for a reading or a tick that read nothing. */
+  /** A tick of one of the watches, with what it read of the host. */
+  | { readonly type: "watch"; readonly watch: WatchTick }
+  /** What the sub-agent's part of the program is sent; undefined for a reading that read nothing. */
   | { readonly type: "subAgent"; readonly msg: SubAgentMsg | undefined }
   /** What the pictures' part of the program is sent; undefined for a reading of a frame that shows none. */
   | { readonly type: "images"; readonly msg: ImagesMsg | undefined }

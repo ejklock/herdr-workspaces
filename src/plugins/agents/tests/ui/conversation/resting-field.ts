@@ -29,9 +29,11 @@ import type {
 } from "#ui/composer/model.ts";
 import {
   initialModel,
+  type AgentNow,
   type AppCommand,
   type AppSeen,
   type ClocksCommand,
+  type FieldNow,
   type KeyboardCommand,
   type Msg,
 } from "#ui/conversation/model.ts";
@@ -61,7 +63,7 @@ export const restingField = (): FieldSeen => ({
  *
  * @returns {MenuSeen} The reading.
  */
-export const restingMenu = (): MenuSeen => ({ terminal: undefined, draft: "", caret: 0, now: 0 });
+const restingMenu = (): MenuSeen => ({ terminal: undefined, draft: "", caret: 0, now: 0 });
 
 /** A scroll area that is not drawn, so the look at it changes nothing. */
 const restingScroll = (): ScrollLook => ({
@@ -88,7 +90,7 @@ const restingPane = (): PaneLook => ({
 /** The source of the host's commands for a test that sends none. */
 const restingCommands: SourceSub<Msg> = { key: "focusCommands", kind: "source", start: () => () => undefined };
 
-/** What the drawing shows of the app, the scroll's watch with its look at the focus and the panes, the request card, the running pill and the sub-agent's part watch in a chat that is not laid out, shows no terminal and no sub-agent and where no agent waits for the person. */
+/** What the drawing shows of the app, the scroll's watch with its look at the focus and the panes, the field and the agent's status the watches read in a chat that is not laid out, shows no terminal and no sub-agent and where no agent waits for the person. */
 export const restingAgent = {
   app: (): AppSeen => ({ ...initialModel.app, branch: undefined, local: undefined }),
   local: (): undefined => undefined,
@@ -98,10 +100,9 @@ export const restingAgent = {
   clocksDue: (): boolean => false,
   focusCommands: restingCommands,
   pending: (): readonly never[] => [],
-  waiting: (): undefined => undefined,
-  pillLook: (): undefined => undefined,
+  fieldNow: (): FieldNow => ({ held: undefined, text: "", caret: 0, shell: false, now: 0 }),
+  agentNow: (): AgentNow => ({ held: undefined, lists: { agents: [], panes: [], terminals: [] }, at: 0 }),
   subAgentDrawn: (): undefined => undefined,
-  pinnedLook: (): undefined => undefined,
   framePictures: (): undefined => undefined,
   images: linkImages({} as ImageDeps).source,
 };

@@ -7,10 +7,10 @@ import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import type { SessionAdapter, SessionState, ShownTerminal } from "#chat-view/session.ts";
 import { composerAdapters, type ComposerStore } from "#adapters/composer.ts";
 import { conversationAdapters, linkSession, sessionSource, type SessionLink } from "#adapters/session.ts";
-import type { Command, Msg, ObserveCommand, Seen } from "#ui/conversation/model.ts";
+import type { AppSeen, Command, Msg, ObserveCommand, Seen } from "#ui/conversation/model.ts";
 import { conversationProgram, MENU_FOLLOW_MS } from "#ui/conversation/program.ts";
 import type { ScreenHandles } from "#ui/conversation/view.ts";
-import { idleField, restingAgent, restingField, restingFieldAdapters, restingMenu } from "./resting-field.ts";
+import { idleField, restingAgent, restingField, restingFieldAdapters } from "./resting-field.ts";
 
 /** The composer's source for a test that has no composer: it starts, and says nothing. */
 const idleComposer: SourceSub<Msg> = { key: "composer", kind: "source", start: () => () => undefined };
@@ -89,7 +89,6 @@ describe("the session as the root program's source", () => {
         composer: idleComposer,
         fieldSeen: restingField,
         ...restingAgent,
-        menuSeen: restingMenu,
         field: idleField,
       },
       screen.handles,
@@ -122,7 +121,6 @@ describe("the session as the root program's source", () => {
         composer: idleComposer,
         fieldSeen: restingField,
         ...restingAgent,
-        menuSeen: restingMenu,
         field: idleField,
       },
       screen.handles,
@@ -158,7 +156,6 @@ describe("the session as the root program's source", () => {
         composer: idleComposer,
         fieldSeen: restingField,
         ...restingAgent,
-        menuSeen: restingMenu,
         field: idleField,
       },
       screen.handles,
@@ -198,7 +195,6 @@ describe("telling the session what the chat sees", () => {
         composer: idleComposer,
         fieldSeen: restingField,
         ...restingAgent,
-        menuSeen: restingMenu,
         field: idleField,
       },
       screen.handles,
@@ -233,24 +229,37 @@ describe("telling the session what the chat sees", () => {
 
 describe("the completion menu's follow on the root program", () => {
   it("is a tick of its own that carries what the host reads then, and asks for each list once", async () => {
-    const link = failingLink();
     const screen = fakeScreen();
     let time = 1_000;
     const read: string[] = [];
+    /** A session that shows a conversation from the start, without which the menu follows nothing. */
+    const talking: SourceSub<Msg> = {
+      key: "talking",
+      kind: "source",
+      start: (send) => {
+        const state = { kind: "conversation", source: {}, turns: [], epoch: 0, earlier: "beginning" };
+        send({ type: "sessionChanged", state: state as unknown as SessionState });
+        return () => undefined;
+      },
+    };
     const program = conversationProgram(
       {
         seen: () => nothingShown,
-        session: sessionSource(link, () => undefined),
+        session: talking,
         composer: idleComposer,
         fieldSeen: restingField,
         ...restingAgent,
-        menuSeen: () => ({ terminal: "t1", draft: "/", caret: 1, now: time }),
+        app: (): AppSeen => ({
+          ...restingAgent.app(),
+          row: { address: "t1", status: "idle", program: undefined },
+        }),
+        fieldNow: () => ({ held: "t1", text: "/", caret: 1, shell: false, now: time }),
         field: idleField,
       },
       screen.handles,
     );
     const adapters = {
-      ...withComposer(conversationAdapters(link)),
+      ...withComposer({ observe: () => undefined }),
       "composer.readList": (command: Extract<Command, { type: "composer.readList" }>) => {
         read.push(`${command.ticket.kind} ${command.ticket.terminal} ${command.ticket.token}`);
         return {
@@ -259,7 +268,10 @@ describe("the completion menu's follow on the root program", () => {
         } satisfies Msg;
       },
     } as Adapters<Command, Msg>;
-    const host = mountOnScriptedHost(program, { adapters, commandFailed });
+    const host = mountOnScriptedHost(
+      { ...program, init: () => program.init({ terminal: "t1" }) },
+      { adapters, commandFailed },
+    );
     await settled(host);
     assert.deepEqual(read, []);
     host.advance(MENU_FOLLOW_MS);

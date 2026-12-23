@@ -17,7 +17,7 @@ import type { Command, Msg, Seen } from "#ui/conversation/model.ts";
 import { conversationProgram } from "#ui/conversation/program.ts";
 import type { LentParts, ScreenHandles } from "#ui/conversation/view.ts";
 import { recordingField } from "../composer/recording-field.ts";
-import { idleField, restingAgent, restingField, restingFieldAdapters, restingMenu } from "./resting-field.ts";
+import { idleField, restingAgent, restingField, restingFieldAdapters } from "./resting-field.ts";
 
 const answered = { code: 0, stdout: "", stderr: "" };
 
@@ -95,7 +95,6 @@ function mounted(store: SharedComposer) {
       seen: () => nothingShown,
       fieldSeen: restingField,
       ...restingAgent,
-      menuSeen: restingMenu,
       session: sessionSource(link, () => undefined),
       composer: composerSource(store, { terminal: () => "t1", shown: () => undefined }, recordingField().field),
       field: idleField,

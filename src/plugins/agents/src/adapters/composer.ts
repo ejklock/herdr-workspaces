@@ -16,7 +16,7 @@ import type {
   MenuCommand,
   MenuSeen,
 } from "#ui/composer/model.ts";
-import type { Msg } from "#ui/conversation/model.ts";
+import type { FieldNow, Msg } from "#ui/conversation/model.ts";
 
 /** The key of the source that carries the store's changes. */
 export const COMPOSER_SOURCE = "composer";
@@ -155,6 +155,26 @@ export type FieldScreen = {
   /** Enter that the completion menu left: the text the field held is sent. */
   readonly enter: (text: string) => void;
 };
+
+/**
+ * What the field is now, for a tick of the completion menu's follow and for a press the menu may take.
+ *
+ * @param {Pick<ComposerField, "holds" | "value" | "caret">} field - The composer's text field.
+ * @param {Pick<Composer, "card">} store - The store, which says whether a shell command is typed for a terminal.
+ * @param {() => number} now - The local time, in milliseconds since the epoch.
+ * @returns {() => FieldNow} Reads the field once.
+ */
+export const fieldReading =
+  (
+    field: Pick<ComposerField, "holds" | "value" | "caret">,
+    store: Pick<Composer, "card">,
+    now: () => number,
+  ): (() => FieldNow) =>
+  () => {
+    const held = field.holds();
+    const shell = held !== undefined && store.card(held, undefined).shell;
+    return { held, text: field.value(), caret: field.caret(), shell, now: now() };
+  };
 
 /**
  * The adapters of the field's commands. Each acts on the field's handle once and answers that the card is to be drawn again

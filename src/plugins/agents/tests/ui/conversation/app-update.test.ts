@@ -1,7 +1,7 @@
 // The root program's table for the app's facts: an equal reading keeps the model, a changed fact makes a new one, and the
 // branch of a terminal no pane shows is the last one read, from the reading taken as the pane opens on. The chat is laid
 // out and enters once, the agent programs it asked for are held once per set, the local machines are held as the readings
-// say them alone, the running pill takes no look before the chat is laid out, and a due recheck asks for a draw, whose
+// say them alone, and a due recheck asks for a draw, whose
 // reading then asks the session to look.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -219,23 +219,6 @@ describe("a recheck that comes due", () => {
     assert.deepEqual(asked, [{ type: "scroll.drawRecheck" }]);
     const [, told] = update(looked, { type: "seen", seen: { shown: SHOWN, open: ["t1"], recheck: 0 } });
     assert.deepEqual(told, [observe]);
-  });
-});
-
-describe("a look of the running pill", () => {
-  const look = { type: "pill", look: { status: "working", at: 1000 } } as const;
-
-  it("changes nothing before the chat is laid out", () => {
-    const [next, commands] = update(initialModel, look);
-    assert.strictEqual(next, initialModel);
-    assert.deepEqual(commands, []);
-  });
-
-  it("is taken once the chat is laid out", () => {
-    const [laidOut] = sent(initialModel, { type: "laidOut" });
-    const [next] = update(laidOut, look);
-    assert.notStrictEqual(next, laidOut);
-    assert.equal(next.pill.status, "working");
   });
 });
 
