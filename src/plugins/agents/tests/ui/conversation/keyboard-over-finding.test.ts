@@ -10,6 +10,7 @@ import {
   drawnUntil,
   holderOf,
   keyboard,
+  layOut,
   layout,
   listTerminals,
   opening,
@@ -17,7 +18,7 @@ import {
   transcript,
 } from "./bench-mounted.ts";
 import { bound } from "./bench-registry.ts";
-import { fieldOf, idOf, openChat, quiet, type Chat } from "./card-driver.ts";
+import { begin, fieldOf, freshTerminal, idOf, openChat, quiet, type Chat } from "./card-driver.ts";
 import { longTranscript } from "./long-transcript.ts";
 import { hasCard, keyboardOnView, withSubAgentOpen } from "./sub-agent-driver.ts";
 
@@ -36,12 +37,19 @@ const fieldHasKeyboard = (chat: Chat): boolean => keyboard.holder === holderOf(f
 const messageHasKeyboard = (chat: Chat): boolean =>
   message(chat)?.calls.some((call) => call.name === "track_focus" && call.args[0] === keyboard.holder) === true;
 
-/** The terminal's agent starts another conversation, which the chat finds until what is returned is called. */
-async function findingAnother(chat: Chat): Promise<() => Promise<void>> {
+/** A wait that ends once `open` is called. */
+function held(): { readonly promise: Promise<void>; readonly open: () => void } {
   let open = (): void => undefined;
-  opening.until = new Promise((resolve) => {
+  const promise = new Promise<void>((resolve) => {
     open = resolve;
   });
+  return { promise, open };
+}
+
+/** The terminal's agent starts another conversation, which the chat finds until what is returned is called. */
+async function findingAnother(chat: Chat): Promise<() => Promise<void>> {
+  const { promise, open } = held();
+  opening.until = promise;
   bound.sessionId = "bench-2";
   transcript.lines = longTranscript(2);
   listTerminals([chat.terminal], "idle", 9);
@@ -110,6 +118,25 @@ for (const events of ["on time", "a draw late"] as const) {
         assert.equal(keyboard.holder, elsewhere, "the field took the keyboard");
       });
     }
+
+    it("takes no keyboard for a chat that opens with no conversation, until it finds one", async () => {
+      takeKeyboard(elsewhere);
+      const { promise, open } = held();
+      opening.until = promise;
+      const terminal = freshTerminal();
+      listTerminals([terminal], "idle");
+      transcript.lines = longTranscript(2);
+      const chat = begin(terminal);
+      delayEvents();
+      layOut(chat.view, chat.cx);
+      await quiet(chat);
+      assert.ok(message(chat) !== undefined, "the chat draws no message");
+      assert.equal(keyboard.holder, elsewhere, "the message took the keyboard");
+      open();
+      await drawnUntil(chat.view, chat.cx, () => hasCard(chat));
+      await quiet(chat);
+      assert.ok(fieldHasKeyboard(chat), "the chat that opened does not have the keyboard");
+    });
 
     it("takes no keyboard for a view left long before, when the place of the sub-agents changed", async () => {
       const chat = await viewing();

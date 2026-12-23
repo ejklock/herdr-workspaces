@@ -67,8 +67,8 @@ export type BetweenDraws = {
   /**
    * The number of the ask for the keyboard the last draw is to send on its way: it attached what holds the keyboard while
    * the ask waited. Undefined when none waits, and while the chat is not laid out or that is not drawn, when the ask
-   * waits on. A click picked this pane, so its ask waits only for a drawn conversation: it leaves the other pane even when
-   * what holds the keyboard is not drawn.
+   * waits on; so does one not tied to the chat's pane while there is no conversation. A click picked this pane, so its ask
+   * waits only for a drawn conversation: it leaves the other pane even when what holds the keyboard is not drawn.
    */
   readonly askDrawn: () => number | undefined;
 };
@@ -85,9 +85,17 @@ function conversationOf(
 const holderIn = ({ model: { session, request, app }, subAgent }: DrawnFrame): KeyboardHolder =>
   keyboardHolder({ session, request, subAgent, app });
 
-/** What the last draw says of its ask: whether it attached what the ask waits for. */
-const attachedIn = (frame: DrawnFrame, shown: Shown | undefined): boolean =>
-  frame.model.keyboard.picked ? shown !== undefined : frame.laidOut && frame.holds(holderIn(frame));
+/**
+ * What the last draw says of its ask: whether it attached what the ask waits for. The message of a chat with no
+ * conversation takes no keys, so it is given the keyboard only by an ask that ends at the focus leaving the chat's pane,
+ * which one made while the chat had the keyboard or the focus does; the opening's waits for a conversation.
+ */
+function attachedIn(frame: DrawnFrame, shown: Shown | undefined): boolean {
+  const { keyboard, session } = frame.model;
+  if (keyboard.picked) return shown !== undefined;
+  const drawn = frame.laidOut && frame.holds(holderIn(frame));
+  return drawn && (session.kind === "conversation" || keyboard.endsAtAnotherPane);
+}
 
 /** Tells the program of a choice and has the frame go by it at once; whether it changed the sub-agent shown. */
 function chosen(frame: DrawnFrame, callId: string | undefined): boolean {

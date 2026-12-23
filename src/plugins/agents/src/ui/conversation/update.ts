@@ -169,7 +169,7 @@ function keyboardGiven(model: Model): Model {
 /**
  * The step of a change of what the chat shows, with the keyboard going along when another holder takes it: the field's is
  * asked for when it has it or has it on its way, and what stood in place of the pane is asked whether it had it, since only
- * the host says. The request card asks for its own as it comes and goes.
+ * the host says. The request card asks for its own as it comes and goes, whether it had it or not.
  */
 function withKeyboardFrom(before: Model, [next, commands]: Step): Step {
   const from = keyboardHolder(before);
