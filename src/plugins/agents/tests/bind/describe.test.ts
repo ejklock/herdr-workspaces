@@ -57,6 +57,32 @@ describe("describing a terminal through hc", () => {
     });
   });
 
+  it("gives the process hc started, its pid and its argv, apart from the foreground", async () => {
+    // A Pi hc started: Pi rewrites its title, so only the top-level argv keeps the flags it was started with.
+    const answer = {
+      pid: 1304,
+      argv: ["pi", "--offline", "--no-context-files", "--session", "01a28368"],
+      foreground: { argv: ["pi"], cwd: "/work", name: "pi", pid: 1304 },
+      status: null,
+      turn: 0,
+    };
+    assert.deepEqual(await describeTerminal(ok(answer), "t1", 0), {
+      kind: "described",
+      foreground: answer.foreground,
+      turn: 0,
+      launch: { pid: 1304, argv: answer.argv },
+    });
+  });
+
+  it("gives a launch with no pid when hc names none, and no launch without a list of arguments", async () => {
+    const launched = await describeTerminal(ok({ argv: ["pi"], foreground: CLAUDE }), "t1", 0);
+    assert.deepEqual(launched.kind === "described" ? launched.launch : undefined, { pid: null, argv: ["pi"] });
+    for (const argv of [undefined, "pi", [1], null]) {
+      const described = await describeTerminal(ok({ pid: 3, argv, foreground: CLAUDE }), "t1", 0);
+      assert.equal(described.kind === "described" && "launch" in described, false, String(argv));
+    }
+  });
+
   it("fails with the message of an hc that cannot run", async () => {
     const hc: HcRun = () => Promise.reject(new Error("hc is not installed"));
     assert.deepEqual(await describeTerminal(hc, "t1", 0), { kind: "failed", reason: "hc is not installed" });

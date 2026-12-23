@@ -2,18 +2,40 @@
 // own machine, which answers only when the process's own session file and its start time agree.
 import { isClaudeCode, type Foreground } from "@herdr-ade/agent-claude-code";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSystem } from "@herdr-ade/agent-port";
-import { isWindowsAbsolutePath } from "../helper/runner.ts";
+import { isWindowsAbsolutePath } from "#helper/runner.ts";
 
-/** A Herdr terminal to bind: where its helper runs, what runs in its foreground and how many turns it has finished. */
-export type BindableTerminal = HelperTarget & { foreground: Foreground; turn: number };
+/**
+ * The process herdr-core started in a terminal: its pid (null when Herdr names none) and its whole argv. It differs from
+ * the foreground when the program was typed into a shell herdr-core started, and its argv keeps the flags of a program
+ * that rewrites its own process title.
+ */
+export type Launch = { pid: number | null; argv: string[] };
+
+/**
+ * A Herdr terminal to bind: where its helper runs, what runs in its foreground, how many turns it has finished and,
+ * when Herdr names it, the process herdr-core started in it.
+ */
+export type BindableTerminal = HelperTarget & { foreground: Foreground; turn: number; launch?: Launch };
 
 /**
  * What the terminal's agent is in: its session and the file its conversation is written to; or why that is not known.
  * A can't-tell that carries a `sessionId` knows the session but not yet a transcript: the agent has not written it.
+ * A bound session's `askedAt` is the time, by its binder's clock, the reading it comes from was asked for, which an
+ * answer given again from memory keeps; absent for a harness whose adapter does not say. Claude Code's says it.
  */
 export type Binding =
-  | { kind: "bound"; agent: "claude-code"; sessionId: string; transcript: string }
+  | { kind: "bound"; agent: "claude-code"; sessionId: string; transcript: string; askedAt?: number }
+  | OtherHarnessBinding
   | { kind: "cant-tell"; reason: string; sessionId?: string };
+
+/** The session of a harness other than Claude Code, which its own adapter binds; Claude Code's member stays its own. */
+export type OtherHarnessBinding = {
+  kind: "bound";
+  agent: "pi";
+  sessionId: string;
+  transcript: string;
+  askedAt?: number;
+};
 
 /** How long one ask may take once the helper is installed on a slow or distant machine. */
 const ASK_TIMEOUT_MS = 5000;
@@ -165,7 +187,7 @@ export type HcRun = (args: string[]) => Promise<{ code: number; stdout: string; 
 
 /** What `hc get` says about a terminal, or why it could not. */
 export type Described =
-  | { kind: "described"; foreground: Foreground; turn: number }
+  | { kind: "described"; foreground: Foreground; turn: number; launch?: Launch }
   | { kind: "failed"; reason: string };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -186,14 +208,22 @@ function foregroundOf(value: unknown): Foreground {
   return typeof cwd === "string" || cwd === null ? { ...found, cwd } : found;
 }
 
+/** The process herdr-core started, from an `hc get --json` answer; undefined when the answer names no argv. */
+function launchOf(answer: Record<string, unknown>): Launch | undefined {
+  const { pid, argv } = answer;
+  if (!Array.isArray(argv) || !argv.every((item) => typeof item === "string")) return undefined;
+  return { pid: typeof pid === "number" ? pid : null, argv: argv.map(String) };
+}
+
 /**
- * Asks Herdr about a terminal with `hc get <terminal> --json`: the foreground process a binder needs and the turns the
- * terminal has finished.
+ * Asks Herdr about a terminal with `hc get <terminal> --json`: the foreground process a binder needs, the turns the
+ * terminal has finished and the process herdr-core started in it.
  *
  * @param {HcRun} hc - Runs `hc`.
  * @param {string} terminal - Herdr's id of the terminal.
  * @param {number} turn - The turn to give when the answer names none.
- * @returns {Promise<Described>} The foreground process (null when `hc` names none a binder can use) and the turn; or
+ * @returns {Promise<Described>} The foreground process (null when `hc` names none a binder can use), the turn and the
+ *   started process (left out when `hc` names no argv for it); or
  *   why `hc` could not say (it could not run, exited with a failure, or answered something that is not a terminal).
  *   Never rejects.
  */
@@ -214,10 +244,12 @@ export async function describeTerminal(hc: HcRun, terminal: string, turn: number
   }
   if (!isRecord(parsed)) return { kind: "failed", reason: "its answer is not a terminal" };
   const answered = parsed["turn"];
+  const launch = launchOf(parsed);
   return {
     kind: "described",
     foreground: foregroundOf(parsed["foreground"]),
     turn: typeof answered === "number" && Number.isInteger(answered) ? answered : turn,
+    ...(launch === undefined ? {} : { launch }),
   };
 }
 
@@ -229,7 +261,8 @@ export class TerminalBinder {
 
   /**
    * @param {HelperRunners} runners - The helper runner of each terminal's machine.
-   * @param {() => number} now - The clock, in milliseconds; the time a temporary failure is answered again from.
+   * @param {() => number} now - The clock, in milliseconds: it gives the time the helper is asked, which a bound answer
+   *   carries, and the time an answer is kept until.
    */
   constructor(runners: HelperRunners, now: () => number = Date.now) {
     this.runners = runners;
@@ -247,9 +280,9 @@ export class TerminalBinder {
    * so a caller that polls asks a failing machine at most once in that time.
    *
    * @param {BindableTerminal} terminal - The terminal, its machine and its foreground process and turn.
-   * @returns {Promise<Binding>} Bound with the session id and the transcript's absolute path; or can't tell, with the
-   *   reason (not Claude Code, an unusable pid, no helper on the machine, or the helper could not tell), and the session
-   *   id when the session has no transcript yet; never rejects.
+   * @returns {Promise<Binding>} Bound with the session id, the transcript's absolute path and the time the helper was
+   *   asked; or can't tell, with the reason (not Claude Code, an unusable pid, no helper on the machine, or the helper
+   *   could not tell), and the session id when the session has no transcript yet; never rejects.
    */
   async bindTerminal(terminal: BindableTerminal): Promise<Binding> {
     const { foreground } = terminal;
@@ -280,9 +313,11 @@ export class TerminalBinder {
       binding: Promise.resolve(cantTell("not asked")),
       retryAt: undefined,
     };
+    // Read before the ask: a helper that answers late says where the terminal was when it was asked, not when it answered.
+    const askedAt = this.now();
     entry.binding = this.ask(terminal, pid).then((answer) => {
       entry.retryAt = this.now() + answer.keptForMs;
-      return answer.binding;
+      return answer.binding.kind === "bound" ? { ...answer.binding, askedAt } : answer.binding;
     });
     this.remembered.set(terminal.terminal, entry);
     return entry.binding;

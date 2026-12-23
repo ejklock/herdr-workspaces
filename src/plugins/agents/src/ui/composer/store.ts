@@ -74,6 +74,8 @@ export type Card = {
   enabled: boolean;
   /** Whether the button is Stop and a stop that succeeded waits for the agent's status to leave working; the card draws it disabled meanwhile. */
   stopping: boolean;
+  /** Whether a stop that succeeded waits for the agent's status to leave working, whatever the button shows: Esc is refused meanwhile. */
+  stopWaits: boolean;
   /** The agent's state in words, for the status line. */
   state: string;
   /** What to tell the person to do about the state, or why Send is off while shell mode is on with files attached; undefined when there is nothing to say. */
@@ -148,6 +150,14 @@ export function fieldPlaceholder(card: Pick<Card, "switchable" | "mode">, agent:
   if (!card.switchable) return IDLE_PLACEHOLDER;
   return `Message ${agent} — Enter to ${card.mode}, ${modifier}Enter to ${OTHER_MODE[card.mode]}`;
 }
+
+/**
+ * How the key held with Enter is written in the field's placeholder and the card's hint.
+ *
+ * @param {boolean} macOS - Whether the window runs on macOS.
+ * @returns {string} `⌘` on macOS, `Ctrl+` elsewhere.
+ */
+export const enterModifier = (macOS: boolean): string => (macOS ? "⌘" : "Ctrl+");
 
 const STATE_WORDS: Record<Status, string> = {
   working: "Working",
@@ -332,6 +342,9 @@ function reasonOf(answer: HcAnswer): string {
   return answer.stderr.trim().split("\n")[0] || `hc exited with code ${answer.code}`;
 }
 
+/** How many times in a row a pane throws, asked to redraw, before it is taken for one that is gone. */
+const THROWS_OF_A_DEAD_VIEW = 3;
+
 /** A chat pane as the shared composer sees it: the terminal its card acts for, what its chat shows, and how to ask it to redraw. */
 export type ComposerView = { terminal(): string | undefined; shown(): Shown | undefined; changed(): void };
 
@@ -345,7 +358,8 @@ export type ComposerView = { terminal(): string | undefined; shown(): Shown | un
 export class SharedComposer {
   /** The composer itself, whose card, draft and queue every pane reads and changes. */
   readonly composer: Composer;
-  private readonly views = new Set<ComposerView>();
+  /** The open panes, each with how many times in a row it threw when it was asked to redraw. */
+  private readonly views = new Map<ComposerView, number>();
 
   /** @param {Omit<ComposerDeps, "changed">} deps - What the composer reaches outside the process through; none of it may belong to one pane. */
   constructor(deps: Omit<ComposerDeps, "changed">) {
@@ -359,14 +373,15 @@ export class SharedComposer {
    * @returns {() => void} Unregisters the pane, for when it closes.
    */
   open(view: ComposerView): () => void {
-    this.views.add(view);
+    this.views.set(view, 0);
     return () => void this.views.delete(view);
   }
 
   /**
    * Looks at the agents' statuses (see `Composer.observe`), with what an open pane for each terminal shows, when one is
-   * open, so a message sent from here is kept as pending in that pane; with a pane open for another terminal only, the
-   * message goes out without. An open pane's timer calls it (see `startLooking`).
+   * open (the one that learned its session last), so a message sent from here is kept as pending in that pane; with a
+   * pane open for another terminal only, the message goes out without. An open pane's timer calls it (see
+   * `startLooking`).
    *
    * @param {Iterable<readonly [string, Status | undefined]>} observed - Each terminal's address and its agent's status now.
    * @returns {Promise<void>} Settles when every look has ended; never rejects.
@@ -378,14 +393,39 @@ export class SharedComposer {
     await Promise.all(looks);
   }
 
+  /**
+   * What a send with no press of its own is kept against: a pane that stayed on a left session shows the older reading,
+   * so the panes of the terminal are asked which learned its session last.
+   *
+   * @param {string} terminal - The terminal's address.
+   * @returns {Shown | undefined} What that pane shows, the first opened of those that learned theirs at the same time;
+   *   undefined when no pane open for the terminal shows a conversation.
+   */
   private shownFor(terminal: string): Shown | undefined {
-    for (const view of this.views) if (view.terminal() === terminal) return view.shown();
-    return undefined;
+    let latest: Shown | undefined;
+    for (const view of this.views.keys()) {
+      const shown = view.terminal() === terminal ? view.shown() : undefined;
+      if (shown !== undefined && (latest === undefined || (shown.askedAt ?? 0) > (latest.askedAt ?? 0))) latest = shown;
+    }
+    return latest;
   }
 
+  /**
+   * Asks each open pane to redraw. One that throws each time is forgotten: a mods reload may end a copy of the chat with no closing
+   * and make the next one in the same load, and the first one's field, released by then, throws at every read. Its throw
+   * would otherwise end the send that reported the change.
+   */
   private changed(): void {
     // oxlint-disable-next-line unicorn/no-useless-spread -- a view that changes may subscribe or unsubscribe, so the loop walks a snapshot
-    for (const view of [...this.views]) view.changed();
+    for (const [view, threw] of [...this.views]) {
+      try {
+        view.changed();
+        if (threw > 0 && this.views.has(view)) this.views.set(view, 0);
+      } catch {
+        if (threw + 1 >= THROWS_OF_A_DEAD_VIEW) this.views.delete(view);
+        else if (this.views.has(view)) this.views.set(view, threw + 1);
+      }
+    }
   }
 }
 
@@ -512,11 +552,13 @@ export class Composer {
     const filled = hasText(commandOf(entry)) || entry.chips.length > 0;
     const shellFiles = entry.shell && entry.chips.length > 0;
     const stop = showsStop(status, filled);
-    const stopping = stop && this.stopped.has(terminal);
+    const stopWaits = this.stopped.has(terminal);
+    const stopping = stop && stopWaits;
     return {
       button: stop ? "stop" : "send",
       enabled: !stopping && !this.inFlight.has(terminal) && pressWorks(stop, status, filled, shellFiles),
       stopping,
+      stopWaits,
       state: STATE_WORDS[status ?? "idle"],
       hint: hintOf(status, shellFiles),
       shell: entry.shell,
@@ -690,7 +732,7 @@ export class Composer {
    * first copies each file beside a terminal of another machine, one after the other, and sends nothing if a copy fails.
    * A send that worked clears the draft (unless
    * more was typed meanwhile), the files it carried and shell mode; a press that failed keeps the draft and the files and
-   * records why. A message that is not a shell command is kept as pending from the press (see `pending`) and taken back
+   * records why. A message that is not a shell command is kept as pending from the press (see `pendingRows`) and taken back
    * if the copies or the send fail.
    *
    * Before a message that is not a shell command goes out, the terminal's screen is read once when its program has a
@@ -758,16 +800,29 @@ export class Composer {
   }
 
   /**
-   * The messages sent from the card to the terminal that the transcript does not hold yet, to draw at the end of its
-   * conversation, in the order pressed.
+   * Forgets the terminal's pending messages that the conversation drawn holds and those of a session the drawing copy saw
+   * left after they were sent, and claims the person messages they landed on (see `PendingMessages.forgetAndClaim`).
+   * Only the draw of the main conversation calls it; `pendingRows` is the read.
    *
    * @param {string} terminal - The terminal's address.
-   * @param {Shown} shown - What the chat shows now.
-   * @param {number} now - The local time to judge by; the view takes it once for a frame so every look of the frame agrees. Defaults to the clock's now.
-   * @returns {PendingMessage[]} The messages; none when nothing was sent, the transcript holds them by now, they are 30 s old or the session changed.
+   * @param {Shown} shown - What the drawing copy shows.
    */
-  pending(terminal: string, shown: Shown, now: number = this.deps.now()): PendingMessage[] {
-    return this.awaiting.current(terminal, shown, now);
+  forgetAndClaimPending(terminal: string, shown: Shown): void {
+    this.awaiting.forgetAndClaim(terminal, shown, this.deps.now());
+  }
+
+  /**
+   * The messages sent from the card to the terminal that the transcript does not hold yet, to draw at the end of its
+   * conversation, in the order pressed. It changes nothing.
+   *
+   * @param {string} terminal - The terminal's address.
+   * @param {Shown} shown - What the copy that reads shows.
+   * @param {number} now - The local time to judge a message's age by. Defaults to the clock's now.
+   * @returns {PendingMessage[]} The messages; none when nothing was sent, the transcript holds them by now, they are 30 s
+   *   old or they were sent in another session than the one shown.
+   */
+  pendingRows(terminal: string, shown: Shown, now: number = this.deps.now()): PendingMessage[] {
+    return this.awaiting.rows(terminal, shown, now);
   }
 
   /**
@@ -1019,14 +1074,6 @@ export class Composer {
   async interrupt(terminal: string, status: Status | undefined): Promise<void> {
     if (status !== "working" || this.inFlight.has(terminal) || this.stopped.has(terminal)) return;
     await this.inFlightWith(terminal, this.entry(terminal), () => this.stopTurn(terminal));
-  }
-
-  /**
-   * @param {string} terminal - The terminal's address.
-   * @returns {boolean} Whether a stop succeeded for the terminal and its agent has not been seen to leave work since; Stop and Esc are refused meanwhile.
-   */
-  stopPending(terminal: string): boolean {
-    return this.stopped.has(terminal);
   }
 
   /** Forgets the Stop of each terminal that no longer exists, so one that comes back can be stopped. */

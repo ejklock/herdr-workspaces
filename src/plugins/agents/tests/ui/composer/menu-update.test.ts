@@ -12,10 +12,13 @@ import {
   type ComposerModel,
   type ComposerMsg,
   type FieldCommand,
+  type HistoryCommand,
+  type ListCommand,
   type MenuCommand,
   type MenuSeen,
 } from "#ui/composer/model.ts";
 import { updateComposer } from "#ui/composer/update.ts";
+import { ESC_SAME_PRESS_MS } from "#ui/composer/escape-key.ts";
 import { initialModel } from "#ui/conversation/model.ts";
 import { update } from "#ui/conversation/update.ts";
 
@@ -24,7 +27,7 @@ const NOW = 1_000_000;
 const T1 = "t1";
 const T2 = "t2";
 
-type Any = ComposerCommand | FieldCommand | MenuCommand;
+type Any = ComposerCommand | FieldCommand | MenuCommand | HistoryCommand | ListCommand;
 
 /** What the composer's part of the program is told the field holds: the shown terminal, its text and caret, and the time. */
 const seen = (draft: string, over: Partial<MenuSeen> = {}): MenuSeen => ({
@@ -151,14 +154,19 @@ describe("the menu's follow", () => {
 
 describe("a field edit and a submit", () => {
   it("carry the menu's reading: the edit follows the draft in the same update", () => {
-    const { model, commands } = run(initialComposer, { type: "fieldChanged", text: "/", menu: seen("/") });
+    const { model, commands } = run(initialComposer, {
+      type: "fieldChanged",
+      terminal: T1,
+      text: "/",
+      menu: seen("/"),
+    });
     assert.deepEqual(viewOf(model), { kind: "message", text: "Reading the commands…" });
     assert.deepEqual(readsOf(commands), [{ kind: "command", terminal: T1, token: 1 }]);
   });
 
   it("are a new model for each edit, so that each one is drawn", () => {
-    const first = run(initialComposer, { type: "fieldChanged", text: "h", menu: seen("h") }).model;
-    const second = run(first, { type: "fieldChanged", text: "he", menu: seen("he") }).model;
+    const first = run(initialComposer, { type: "fieldChanged", terminal: T1, text: "h", menu: seen("h") }).model;
+    const second = run(first, { type: "fieldChanged", terminal: T1, text: "he", menu: seen("he") }).model;
     assert.notEqual(second, first);
   });
 
@@ -264,6 +272,88 @@ describe("the menu's keys", () => {
   });
 });
 
+/** The chat's own Esc on a working agent, whose last draw showed no menu. */
+const escape = (over: Partial<Extract<ComposerMsg, { type: "escape" }>> = {}): ComposerMsg => ({
+  type: "escape",
+  at: NOW,
+  terminal: T1,
+  status: "working",
+  menuOpen: false,
+  fieldDrawn: true,
+  entries: ["main"],
+  subAgentShown: false,
+  pinned: false,
+  stopping: false,
+  ...over,
+});
+
+/** The edit that leaves the text in the field, as the field tells it. */
+const typed = (draft: string): ComposerMsg => ({
+  type: "fieldChanged",
+  terminal: T1,
+  text: draft,
+  menu: seen(draft),
+});
+
+const INTERRUPT = { type: "composer.interrupt", terminal: T1, status: "working" };
+
+describe("the chat's own Esc after an edit the last draw does not show", () => {
+  for (const status of ["working", "idle"] as const) {
+    it(`closes the menu the edit opened and asks for nothing, the agent ${status}`, () => {
+      const { model, commands } = run(listed("clear"), follow(""), typed("/"), escape({ status }));
+      assert.deepEqual(viewOf(model), { kind: "closed" });
+      assert.deepEqual(commands, []);
+      assert.equal(viewOf(run(model, follow("/")).model).kind, "closed", "the next follow of the same text opened it");
+    });
+  }
+
+  it("closes a menu that still reads its list, whose answer opens nothing", () => {
+    const opened = run(initialComposer, typed("/"));
+    const [ticket] = readsOf(opened.commands);
+    assert.ok(ticket !== undefined);
+    const { model, commands } = run(opened.model, escape(), answered(ticket, commandsAnswer("clear")));
+    assert.deepEqual(viewOf(model), { kind: "closed" });
+    assert.deepEqual(commands, []);
+  });
+
+  it("changes nothing when the same press comes again, and interrupts at the next one", () => {
+    const { model } = run(listed("clear"), escape());
+    const again = run(model, escape({ at: NOW + ESC_SAME_PRESS_MS - 1 }));
+    assert.equal(again.model, model);
+    assert.deepEqual(again.commands, []);
+    assert.deepEqual(run(model, escape({ at: NOW + ESC_SAME_PRESS_MS })).commands, [INTERRUPT]);
+  });
+
+  for (const draft of ["", "hello", "and/or"]) {
+    it(`interrupts at once with "${draft}" in the field, which opens no menu`, () => {
+      const { model, commands } = run(listed("clear"), typed(draft), escape());
+      assert.deepEqual(commands, [INTERRUPT]);
+      assert.deepEqual(viewOf(model), { kind: "closed" });
+    });
+  }
+
+  it("leaves the menu to its own key when the last draw showed it open", () => {
+    const { model, commands } = run(listed("clear"), escape({ menuOpen: true }));
+    assert.deepEqual(rowNames(model), ["clear"]);
+    assert.deepEqual(commands, []);
+  });
+
+  for (const menuOpen of [true, false])
+    it(`leaves the sub-agent shown in place of the card, whose open menu is not drawn, ${menuOpen ? "seen" : "unseen"} by the last draw`, () => {
+      const { model, commands } = run(listed("clear"), escape({ menuOpen, fieldDrawn: false, subAgentShown: true }));
+      assert.deepEqual(commands, [{ type: "composer.leaveSubAgent" }]);
+      assert.deepEqual(rowNames(model), ["clear"], "the menu is there again with the card");
+    });
+});
+
+describe("the chat's own Esc while the request card is drawn in place of the input card", () => {
+  it("interrupts a working agent, whatever menu the input card left open", () => {
+    const { model, commands } = run(listed("clear"), escape({ menuOpen: true, fieldDrawn: false }));
+    assert.deepEqual(commands, [INTERRUPT]);
+    assert.deepEqual(rowNames(model), ["clear"]);
+  });
+});
+
 describe("the answer of a list read", () => {
   it("fills the rows of the open menu, whatever draws came between", () => {
     const first = run(initialComposer, follow("/c"));
@@ -366,7 +456,7 @@ describe("the terminals the app still has", () => {
 
   it("reach the composer from the root's reading of the app", () => {
     const model = { ...initialModel, composer: listed("compact") };
-    const [next] = update(model, { type: "seen", seen: { shown: undefined, open: [T2], recheck: false } });
+    const [next] = update(model, { type: "seen", seen: { shown: undefined, open: [T2], recheck: undefined } });
     assert.equal(next.composer.menu.lists.has(T1), false);
   });
 });
@@ -387,7 +477,7 @@ describe("every input of the menu's messages", () => {
     assert.ok(ticket !== undefined);
     const msgs: ComposerMsg[] = [
       follow("/co"),
-      { type: "fieldChanged", text: "/c", menu: seen("/c") },
+      { type: "fieldChanged", terminal: T1, text: "/c", menu: seen("/c") },
       { type: "fieldSubmitted", shift: false, text: "/", menu: seen("/") },
       { type: "menuKey", key: "down", text: "/", seen: seen("/") },
       { type: "menuKey", key: "enter", text: "/", seen: seen("/") },

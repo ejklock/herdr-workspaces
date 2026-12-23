@@ -2,7 +2,8 @@
 // the app's own folder and lets a mod write only text, so a picture's base64 text is read from the transcript by the
 // reader helper (on the agent's machine, when that is another one), written as text files into the app home and
 // decoded there by `base64`. The file is named by what it holds: Herdr keeps the first picture a path drew, so a name
-// must never stand for two pictures. It knows no gpui, so the view only asks it for the state of each picture.
+// must never stand for two pictures. It knows no gpui: the commands of the chat's program ask it for pictures, and the
+// adapter that runs them is told the state of each.
 import {
   projectsRootOf,
   type Exec,
@@ -10,7 +11,7 @@ import {
   type HelperTarget,
   type ImageReference,
 } from "@herdr-ade/agent-port";
-import { bytesOfBase64, imageSize, type ImageSize } from "./image-size.ts";
+import { bytesOfBase64, imageSize, type ImageSize } from "#ui/images/image-size.ts";
 
 /** Where a conversation's pictures lie: the terminal whose agent wrote the transcript, and the transcript's path. */
 export type ImageSource = { target: HelperTarget; transcript: string };
@@ -78,6 +79,8 @@ type Step<T> = { kind: "done"; value: T } | { kind: "failed"; reason: string };
 const done = <T>(value: T): Step<T> => ({ kind: "done", value });
 const failed = (reason: string): { kind: "failed"; reason: string } => ({ kind: "failed", reason });
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+/** What a step left undone by a close answers, which its store tells to no one. */
+const CLOSED = failed("the store is closed");
 const firstLine = (text: string): string => text.trim().split("\n")[0] ?? "";
 
 /**
@@ -108,15 +111,20 @@ function hashOf(text: string): string {
 const decodedSizeOf = (text: string): number =>
   (text.length / GROUP) * 3 - (text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0);
 
-/** Fetches one picture at a time into the app home; its answers are states, and it never rejects. */
+/**
+ * Fetches one picture at a time into the app home; its answers are states, and it never rejects. Once its store is
+ * closed it asks for no piece and starts no write, no decode and no removal of files it never wrote.
+ */
 class PictureFetcher {
   private readonly host: ImageHost;
   private readonly source: ImageSource;
+  private readonly isClosed: () => boolean;
   private onWindows: Promise<boolean> | undefined;
 
-  constructor(host: ImageHost, source: ImageSource) {
+  constructor(host: ImageHost, source: ImageSource, isClosed: () => boolean) {
     this.host = host;
     this.source = source;
+    this.isClosed = isClosed;
   }
 
   /**
@@ -136,17 +144,22 @@ class PictureFetcher {
     if (extension === undefined) return failed("format not shown");
     if (reference.bytes > MAX_DECODED_BYTES) return failed("too large to show");
     if (await this.isWindows()) return failed("images are not shown on Windows yet");
+    if (this.isClosed()) return CLOSED;
     const text = await this.readText(reference);
     if (text.kind === "failed") return text;
     if (!BASE64_TEXT.test(text.value) || text.value.length % GROUP !== 0)
       return failed("the text of the image is not base64");
     const size = imageSize(bytesOfBase64(text.value.slice(0, HEADER_CHARS)));
     const path = `${CACHE_FOLDER}/${hashOf(text.value)}-${decodedSizeOf(text.value)}.${extension}`;
-    const file = `${this.host.appHome()}/${path}`;
-    if ((await this.host.exec("test", ["-s", file], { timeout: EXEC_TIMEOUT_MS })).code === 0)
-      return { kind: "ready", path, size };
-    const decoded = await this.decode(text.value, file);
-    return decoded.kind === "failed" ? decoded : { kind: "ready", path, size };
+    const kept = await this.keep(text.value, `${this.host.appHome()}/${path}`);
+    return kept.kind === "failed" ? kept : { kind: "ready", path, size };
+  }
+
+  /** Decodes the text into `file`, unless the cache holds that picture already. */
+  private async keep(text: string, file: string): Promise<Step<undefined>> {
+    if ((await this.host.exec("test", ["-s", file], { timeout: EXEC_TIMEOUT_MS })).code === 0) return done(undefined);
+    if (this.isClosed()) return CLOSED;
+    return this.decode(text, file);
   }
 
   /** Whether this computer is Windows, asked once; a computer that cannot say is tried like any other. */
@@ -171,6 +184,7 @@ class PictureFetcher {
       const run = await runner.run(["image", root, transcript, String(from), String(to)], {
         timeout: HELPER_TIMEOUT_MS,
       });
+      if (this.isClosed()) return CLOSED;
       if (run.kind !== "ran") return failed(run.message);
       if (run.code !== 0) return failed(`the reader helper stopped with status ${run.code}: ${firstLine(run.stderr)}`);
       if (run.stdout.length !== to - from) return failed("the reader's answer is not the range asked for");
@@ -185,7 +199,7 @@ class PictureFetcher {
     const token = this.host.token();
     const parts: string[] = [];
     try {
-      for (let at = 0; at < text.length; at += PART_CHARS) {
+      for (let at = 0; at < text.length && !this.isClosed(); at += PART_CHARS) {
         const part = `${folder}/${token}-${parts.length}.b64`;
         parts.push(part);
         await this.host.writeTextFile(part, text.slice(at, at + PART_CHARS), null);
@@ -193,6 +207,10 @@ class PictureFetcher {
     } catch (error) {
       await this.removeParts(parts);
       return failed(`could not write the image: ${reasonOf(error)}`);
+    }
+    if (this.isClosed()) {
+      await this.removeParts(parts);
+      return CLOSED;
     }
     try {
       const run = await this.host.exec("sh", ["-c", DECODE, "sh", file, ...parts], { timeout: EXEC_TIMEOUT_MS });
@@ -210,12 +228,12 @@ class PictureFetcher {
 }
 
 /**
- * The pictures of one conversation: a view asks for each picture it draws and reads its state, and the store brings the
- * pictures one at a time, in the order they were asked for.
+ * The pictures of one conversation: each picture asked for is brought one at a time, in the order asked, and its state
+ * can be read at any moment.
  */
 export class ImageStore {
   private readonly fetcher: PictureFetcher;
-  private readonly changed: () => void;
+  private readonly changed: (key: string, state: ImageState) => void;
   private readonly states = new Map<string, ImageState>();
   private queue: Promise<void> = Promise.resolve();
   private closed = false;
@@ -223,16 +241,17 @@ export class ImageStore {
   /**
    * @param {ImageHost} host - What lies outside the process.
    * @param {ImageSource} source - The conversation's terminal and transcript.
-   * @param {() => void} changed - Called when a picture's state moves to ready or failed, or back to loading by a retry.
+   * @param {(key: string, state: ImageState) => void} changed - Called with a picture's key and state when it moves to
+   *   ready or failed, or back to loading by a retry.
    */
-  constructor(host: ImageHost, source: ImageSource, changed: () => void) {
-    this.fetcher = new PictureFetcher(host, source);
+  constructor(host: ImageHost, source: ImageSource, changed: (key: string, state: ImageState) => void) {
+    this.fetcher = new PictureFetcher(host, source, () => this.closed);
     this.changed = changed;
   }
 
   /**
-   * Starts bringing a picture unless that was started already. It does not call `changed`, so a view may call it while
-   * it draws.
+   * Starts bringing a picture unless that was started already. It does not call `changed`, which tells only of a change
+   * of a picture already asked for.
    *
    * @param {ImageReference} reference - The picture.
    */
@@ -246,13 +265,14 @@ export class ImageStore {
   /**
    * Brings a picture that failed once more.
    *
-   * @param {ImageReference} reference - The picture; nothing happens unless it is a failed one.
+   * @param {ImageReference} reference - The picture; nothing happens unless it is a failed one of an open store.
    */
   retry(reference: ImageReference): void {
     const key = imageKey(reference);
-    if (this.states.get(key)?.kind !== "failed") return;
-    this.states.set(key, { kind: "loading" });
-    this.changed();
+    if (this.closed || this.states.get(key)?.kind !== "failed") return;
+    const loading: ImageState = { kind: "loading" };
+    this.states.set(key, loading);
+    this.changed(key, loading);
     this.enqueue(reference, key);
   }
 
@@ -264,9 +284,16 @@ export class ImageStore {
     return this.states.get(imageKey(reference)) ?? { kind: "loading" };
   }
 
-  /** Ends the store: pictures that were waiting for their turn are not brought, and nothing calls `changed` again. */
-  close(): void {
+  /**
+   * Ends the store: pictures that were waiting for their turn are not brought, the one being brought gets no further
+   * piece, write or decode, and nothing calls `changed` again.
+   *
+   * @returns {Promise<void>} Resolves once the fetch that was running has ended, after which the store leaves the app
+   *   home alone.
+   */
+  close(): Promise<void> {
     this.closed = true;
+    return this.queue;
   }
 
   private enqueue(reference: ImageReference, key: string): void {
@@ -275,7 +302,7 @@ export class ImageStore {
       const state = await this.fetcher.fetch(reference);
       if (this.closed) return;
       this.states.set(key, state);
-      this.changed();
+      this.changed(key, state);
     });
   }
 }

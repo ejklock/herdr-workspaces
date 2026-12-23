@@ -4,8 +4,8 @@
 import * as EffectClock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import type { ModClock } from "../effect/clock.ts";
-import { runOnClock } from "../effect/run.ts";
+import type { ModClock } from "#effect/clock.ts";
+import { runOnClock } from "#effect/run.ts";
 import {
   projectsRootOf,
   type FollowLine,
@@ -65,8 +65,17 @@ export type OpenAnswer = { kind: "lines"; lines: FollowLine[] } | Stopped;
  */
 export type NextAnswer = { kind: "lines"; lines: FollowLine[]; reset: boolean } | { kind: "idle" } | Stopped;
 
-/** The lines just before the earliest one shown, or `beginning` when the file's first line is shown. */
-export type EarlierAnswer = { kind: "lines"; lines: FollowLine[] } | { kind: "beginning" } | Stopped;
+/**
+ * A page that cannot be read until the file's newest window is read again: the follower is not open, or the file was
+ * replaced or reset since that window. Paging on after `open` (or the `next` that answers the reset) reads it again.
+ */
+export type ReadAgainFirst = { kind: "failed"; message: string; readAgainFirst: true };
+
+/**
+ * The lines just before the earliest one shown, or `beginning` when the file's first line is shown. A plain `failed`
+ * page may be asked again, as the follower keeps where it pages from; a `ReadAgainFirst` one may not.
+ */
+export type EarlierAnswer = { kind: "lines"; lines: FollowLine[] } | { kind: "beginning" } | Stopped | ReadAgainFirst;
 
 /** One transcript's follower. */
 export type TranscriptFollower = {
@@ -110,7 +119,7 @@ const EXEC_ALLOWANCE_SECONDS = 10;
 
 const CLOSED = { kind: "closed" } as const;
 const IDLE = { kind: "idle" } as const;
-const NOT_OPEN = { kind: "failed", message: "the transcript is not open" } as const;
+const NOT_OPEN = { kind: "failed", message: "the transcript is not open", readAgainFirst: true } as const;
 
 /** Where in the file a call reads from: an offset, the last `width` bytes, or the `width` bytes before `end`. */
 type Position =
@@ -208,7 +217,11 @@ class Follower implements TranscriptFollower {
         const cursor = this.cursor;
         if (cursor === undefined) return NOT_OPEN;
         if (this.reopening)
-          return { kind: "failed", message: "the transcript was reset and has not been read again yet" } as const;
+          return {
+            kind: "failed",
+            message: "the transcript was reset and has not been read again yet",
+            readAgainFirst: true,
+          } as const;
         if (cursor.windowStart === 0) return { kind: "beginning" } as const;
         const generation = this.generation;
         const page = yield* this.lookBack(cursor.windowStart);
@@ -217,6 +230,7 @@ class Follower implements TranscriptFollower {
           return {
             kind: "failed",
             message: "the transcript was reset or opened again while earlier lines were read",
+            readAgainFirst: true,
           } as const;
         cursor.windowStart = page.first;
         return { kind: "lines", lines: page.lines } as const;
@@ -234,7 +248,9 @@ class Follower implements TranscriptFollower {
    * The lines before the line start `end`, looking further back, by doubling up to `end` itself, until a line starts
    * in the window; a window that reaches the start of the file holds every line before `end`.
    */
-  private lookBack(end: number): Effect.Effect<{ kind: "page"; lines: FollowLine[]; first: number } | Stopped> {
+  private lookBack(
+    end: number,
+  ): Effect.Effect<{ kind: "page"; lines: FollowLine[]; first: number } | Stopped | ReadAgainFirst> {
     return Effect.gen({ self: this }, function* () {
       for (let width = this.settings.earlierWindow; ; width = Math.min(width * 2, end)) {
         const got = yield* this.ask({ kind: "before", end, width }, 0, "page");
@@ -257,10 +273,14 @@ class Follower implements TranscriptFollower {
    * it holds is not older history of the file shown. The next `next` reads the latest window as a reset, as it does
    * for a file that shrank; this is no exec failure, so no backoff counts it.
    */
-  private replacedWhilePaging(): Stopped {
+  private replacedWhilePaging(): ReadAgainFirst {
     this.reopening = true;
     this.generation += 1;
-    return { kind: "failed", message: "the transcript was replaced while earlier lines were read" };
+    return {
+      kind: "failed",
+      message: "the transcript was replaced while earlier lines were read",
+      readAgainFirst: true,
+    };
   }
 
   close(): void {
@@ -480,7 +500,28 @@ export function createTranscriptFollower(
   transcript: string,
   options: FollowerOptions = {},
 ): TranscriptFollower {
-  const root = projectsRootOf(transcript);
+  return createFollowerBelow(runners, target, projectsRootOf(transcript), transcript, options);
+}
+
+/**
+ * Follows a transcript on its machine below the folder its harness keeps transcripts in, which the helper reads below.
+ *
+ * @param {HelperRunners} runners - The helper runners; the follower uses the one of `target`.
+ * @param {HelperTarget} target - The terminal the agent runs in, its machine and whether that is this computer.
+ * @param {string | undefined} root - The folder the helper reads below, as the harness's adapter tells it from the path;
+ *   undefined for a path the adapter says the helper refuses.
+ * @param {string} transcript - The transcript's absolute path, `<root>/<folder>/<id>.jsonl`.
+ * @param {FollowerOptions} [options] - Window sizes, wait and backoff; each defaults to what a chat view wants.
+ * @returns {TranscriptFollower} The follower; one whose every call answers `refused`, and runs nothing, for an
+ *   undefined root or a bad width option.
+ */
+export function createFollowerBelow(
+  runners: HelperRunners,
+  target: HelperTarget,
+  root: string | undefined,
+  transcript: string,
+  options: FollowerOptions = {},
+): TranscriptFollower {
   if (root === undefined)
     return new RefusedFollower(`the transcript path is not one the reader can follow: ${transcript}`);
   const badOption = badWidthOption(options);

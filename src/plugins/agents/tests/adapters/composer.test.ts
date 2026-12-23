@@ -4,10 +4,17 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { SourceHost } from "@herdr-ade/view-program";
-import { composerAdapters, composerSource, COMPOSER_SOURCE, type ComposerStore } from "#adapters/composer.ts";
+import {
+  composerAdapters,
+  composerSource,
+  COMPOSER_SOURCE,
+  listAdapters,
+  type ComposerStore,
+} from "#adapters/composer.ts";
 import { SharedComposer, type ComposerView } from "#ui/composer/store.ts";
+import { MAIN_ENTRY } from "#chat-view/subagent-keys.ts";
 import type { Shown } from "#chat-view/pending.ts";
-import type { ComposerCommand } from "#ui/composer/model.ts";
+import type { ComposerCommand, ListCommand } from "#ui/composer/model.ts";
 import type { Msg } from "#ui/conversation/model.ts";
 import { recordingField } from "../ui/composer/recording-field.ts";
 
@@ -390,5 +397,56 @@ describe("the store as a source of messages", () => {
       store.changed();
       assert.deepEqual([first.told, second.told], [['set ""'], ['set ""']]);
     });
+  });
+});
+
+describe("the list's adapters", () => {
+  /** The adapters over a choice that is recorded, or throws, and a log that records what was reported. */
+  function listed(broken?: string) {
+    const told: (string | undefined)[] = [];
+    const reports: string[] = [];
+    const built = listAdapters({
+      choose: (callId) => {
+        if (broken !== undefined) throw new Error(broken);
+        told.push(callId);
+      },
+      report: (message) => void reports.push(message),
+    });
+    return { built, told, reports };
+  }
+
+  const run = (built: ReturnType<typeof listed>["built"], command: ListCommand): unknown =>
+    (built[command.type] as (cmd: ListCommand) => unknown)(command);
+
+  const OPEN: ListCommand = { type: "composer.openEntry", key: "toolu_agent_1" };
+  const LEAVE: ListCommand = { type: "composer.leaveSubAgent" };
+
+  it("have an adapter for every command and no other", () => {
+    assert.deepEqual(Object.keys(listed().built).sort(), ["composer.leaveSubAgent", "composer.openEntry"]);
+  });
+
+  it("chooses the entry's sub-agent once and answers that the card is drawn again", () => {
+    const { built, told } = listed();
+    assert.deepEqual(run(built, OPEN), changed);
+    assert.deepEqual(told, ["toolu_agent_1"]);
+  });
+
+  it("chooses the main agent once, for its entry and for a view left, and answers that the card is drawn again", () => {
+    const { built, told } = listed();
+    assert.deepEqual(run(built, LEAVE), changed);
+    assert.deepEqual(run(built, { type: "composer.openEntry", key: MAIN_ENTRY }), changed);
+    assert.deepEqual(told, [undefined, undefined]);
+  });
+
+  it("answers all the same, and writes the line to the log, when opening the entry throws", () => {
+    const { built, reports } = listed("no such entry");
+    assert.deepEqual(run(built, OPEN), changed);
+    assert.deepEqual(reports, ['The command "composer.openEntry" failed: Error: no such entry']);
+  });
+
+  it("answers all the same, and writes the line to the log, when leaving the sub-agent's view throws", () => {
+    const { built, reports } = listed("no main conversation");
+    assert.deepEqual(run(built, LEAVE), changed);
+    assert.deepEqual(reports, ['The command "composer.leaveSubAgent" failed: Error: no main conversation']);
   });
 });

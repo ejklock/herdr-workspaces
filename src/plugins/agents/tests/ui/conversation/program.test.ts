@@ -7,9 +7,9 @@ import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import type { SessionAdapter, SessionState, ShownTerminal } from "#chat-view/session.ts";
 import { composerAdapters, type ComposerStore } from "#adapters/composer.ts";
 import { conversationAdapters, linkSession, sessionSource, type SessionLink } from "#adapters/session.ts";
-import type { Command, Msg, ObserveCommand, Seen } from "#ui/conversation/model.ts";
-import { conversationProgram, MENU_FOLLOW_MS } from "#ui/conversation/program.ts";
-import { idleField, restingField, restingFieldAdapters, restingMenu } from "./resting-field.ts";
+import type { AppSeen, Command, Msg, ObserveCommand, Seen, Model } from "#ui/conversation/model.ts";
+import { MENU_FOLLOW_MS } from "#ui/conversation/program.ts";
+import { idleField, programDrawnBy, restingAgent, restingField, restingFieldAdapters } from "./resting-field.ts";
 
 /** The composer's source for a test that has no composer: it starts, and says nothing. */
 const idleComposer: SourceSub<Msg> = { key: "composer", kind: "source", start: () => () => undefined };
@@ -45,20 +45,16 @@ const failingLink = (): SessionLink =>
   });
 
 const T1: ShownTerminal = { terminal: "t1", machine: null, local: true, programKey: "claude", turn: 1 };
-const nothingShown: Seen = { shown: undefined, open: [], recheck: false };
+const nothingShown: Seen = { shown: undefined, open: [], recheck: undefined };
 
 /** What a screen was asked to draw. */
 function fakeScreen() {
   const drawn: SessionState[] = [];
   return {
     drawn,
-    handles: {
-      screen: {
-        draw: (session: SessionState) => {
-          drawn.push(session);
-          return session.kind as never;
-        },
-      },
+    draw: ({ session }: Model): string => {
+      drawn.push(session);
+      return session.kind;
     },
   };
 }
@@ -79,16 +75,16 @@ describe("the session as the root program's source", () => {
   it("draws once for one change of the session, with the state it reported", async () => {
     const link = failingLink();
     const screen = fakeScreen();
-    const program = conversationProgram(
+    const program = programDrawnBy(
       {
         seen: () => nothingShown,
         session: sessionSource(link, () => undefined),
         composer: idleComposer,
         fieldSeen: restingField,
-        menuSeen: restingMenu,
+        ...restingAgent,
         field: idleField,
       },
-      screen.handles,
+      screen.draw,
     );
     const host = mountOnScriptedHost(program, { adapters: withComposer(conversationAdapters(link)), commandFailed });
     await settled(host);
@@ -111,21 +107,21 @@ describe("the session as the root program's source", () => {
     };
     let seen: Seen = nothingShown;
     const screen = fakeScreen();
-    const program = conversationProgram(
+    const program = programDrawnBy(
       {
         seen: () => seen,
         session: sessionSource(counted, () => undefined),
         composer: idleComposer,
         fieldSeen: restingField,
-        menuSeen: restingMenu,
+        ...restingAgent,
         field: idleField,
       },
-      screen.handles,
+      screen.draw,
     );
     const host = mountOnScriptedHost(program, { adapters: withComposer(conversationAdapters(link)), commandFailed });
     await settled(host);
     for (const turn of [2, 3, 4]) {
-      seen = { shown: { ...T1, turn }, open: ["t1"], recheck: false };
+      seen = { shown: { ...T1, turn }, open: ["t1"], recheck: undefined };
       host.invalidate();
       await settled(host);
     }
@@ -146,16 +142,16 @@ describe("the session as the root program's source", () => {
       },
     };
     const screen = fakeScreen();
-    const program = conversationProgram(
+    const program = programDrawnBy(
       {
         seen: () => nothingShown,
         session: sessionSource(counted, () => undefined),
         composer: idleComposer,
         fieldSeen: restingField,
-        menuSeen: restingMenu,
+        ...restingAgent,
         field: idleField,
       },
-      screen.handles,
+      screen.draw,
     );
     const host = mountOnScriptedHost(program, { adapters: withComposer(conversationAdapters(link)), commandFailed });
     await settled(host);
@@ -172,7 +168,7 @@ describe("telling the session what the chat sees", () => {
   /** A host that lets a test change what the chat sees, and keeps every observe the program asked for. */
   function start() {
     const state: { seen: Seen; observed: Command[]; rendersAtObserve: number[] } = {
-      seen: { shown: T1, open: ["t1"], recheck: false },
+      seen: { shown: T1, open: ["t1"], recheck: undefined },
       observed: [],
       rendersAtObserve: [],
     };
@@ -185,16 +181,16 @@ describe("telling the session what the chat sees", () => {
         state.rendersAtObserve.push(host?.renders ?? 0);
       },
     };
-    const program = conversationProgram(
+    const program = programDrawnBy(
       {
         seen: () => state.seen,
         session: sessionSource(link, () => undefined),
         composer: idleComposer,
         fieldSeen: restingField,
-        menuSeen: restingMenu,
+        ...restingAgent,
         field: idleField,
       },
-      screen.handles,
+      screen.draw,
     );
     host = mountOnScriptedHost(program, { adapters: withComposer(adapters), commandFailed, renderGuard: "throw" });
     return { host, state };
@@ -216,7 +212,7 @@ describe("telling the session what the chat sees", () => {
     host.invalidate();
     await settled(host);
     assert.equal(state.observed.length, 1);
-    state.seen = { shown: { ...T1, turn: 2 }, open: ["t1"], recheck: false };
+    state.seen = { shown: { ...T1, turn: 2 }, open: ["t1"], recheck: undefined };
     host.invalidate();
     await settled(host);
     assert.equal(state.observed.length, 2);
@@ -226,23 +222,37 @@ describe("telling the session what the chat sees", () => {
 
 describe("the completion menu's follow on the root program", () => {
   it("is a tick of its own that carries what the host reads then, and asks for each list once", async () => {
-    const link = failingLink();
     const screen = fakeScreen();
     let time = 1_000;
     const read: string[] = [];
-    const program = conversationProgram(
+    /** A session that shows a conversation from the start, without which the menu follows nothing. */
+    const talking: SourceSub<Msg> = {
+      key: "talking",
+      kind: "source",
+      start: (send) => {
+        const state = { kind: "conversation", source: {}, turns: [], epoch: 0, earlier: "beginning" };
+        send({ type: "sessionChanged", state: state as unknown as SessionState });
+        return () => undefined;
+      },
+    };
+    const program = programDrawnBy(
       {
         seen: () => nothingShown,
-        session: sessionSource(link, () => undefined),
+        session: talking,
         composer: idleComposer,
         fieldSeen: restingField,
-        menuSeen: () => ({ terminal: "t1", draft: "/", caret: 1, now: time }),
+        ...restingAgent,
+        app: (): AppSeen => ({
+          ...restingAgent.app(),
+          row: { address: "t1", status: "idle", program: undefined },
+        }),
+        fieldNow: () => ({ held: "t1", text: "/", caret: 1, shell: false, now: time }),
         field: idleField,
       },
-      screen.handles,
+      screen.draw,
     );
     const adapters = {
-      ...withComposer(conversationAdapters(link)),
+      ...withComposer({ observe: () => undefined }),
       "composer.readList": (command: Extract<Command, { type: "composer.readList" }>) => {
         read.push(`${command.ticket.kind} ${command.ticket.terminal} ${command.ticket.token}`);
         return {
@@ -251,7 +261,10 @@ describe("the completion menu's follow on the root program", () => {
         } satisfies Msg;
       },
     } as Adapters<Command, Msg>;
-    const host = mountOnScriptedHost(program, { adapters, commandFailed });
+    const host = mountOnScriptedHost(
+      { ...program, init: () => program.init({ terminal: "t1" }) },
+      { adapters, commandFailed },
+    );
     await settled(host);
     assert.deepEqual(read, []);
     host.advance(MENU_FOLLOW_MS);

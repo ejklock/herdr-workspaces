@@ -13,10 +13,10 @@ import { SharedComposer } from "#ui/composer/store.ts";
 import type { ImageSource } from "#chat-view/images.ts";
 import type { ChatSession, SessionState } from "#chat-view/session.ts";
 import type { ComposerModel, ComposerMsg } from "#ui/composer/model.ts";
-import type { Command, Msg, Seen } from "#ui/conversation/model.ts";
-import { conversationProgram } from "#ui/conversation/program.ts";
+import type { Command, Msg, Seen, Model } from "#ui/conversation/model.ts";
+
 import { recordingField } from "../composer/recording-field.ts";
-import { idleField, restingField, restingFieldAdapters, restingMenu } from "./resting-field.ts";
+import { programDrawnBy, idleField, restingAgent, restingField, restingFieldAdapters } from "./resting-field.ts";
 
 const answered = { code: 0, stdout: "", stderr: "" };
 
@@ -33,7 +33,7 @@ const conversation: SessionState = {
   shellPrefix: "!",
 };
 
-const nothingShown: Seen = { shown: undefined, open: [], recheck: false };
+const nothingShown: Seen = { shown: undefined, open: [], recheck: undefined };
 
 /** The session as the program reaches it: it always reports the conversation, and is told what the chat sees. */
 const link: SessionLink = {
@@ -77,26 +77,22 @@ function mounted(store: SharedComposer) {
   const draws: SessionState[] = [];
   const models: ComposerModel[] = [];
   const sender: { send: ((msg: ComposerMsg) => void) | undefined } = { send: undefined };
-  const handles = {
-    screen: {
-      draw: (session: SessionState, composer: ComposerModel, send: (msg: ComposerMsg) => void) => {
-        draws.push(session);
-        models.push(composer);
-        sender.send = send;
-        return session.kind as never;
-      },
-    },
+  const draw = ({ session, composer }: Model, dispatch: (msg: Msg) => void): string => {
+    draws.push(session);
+    models.push(composer);
+    sender.send = (msg) => dispatch({ type: "composer", msg });
+    return session.kind;
   };
-  const program = conversationProgram(
+  const program = programDrawnBy(
     {
       seen: () => nothingShown,
       fieldSeen: restingField,
-      menuSeen: restingMenu,
+      ...restingAgent,
       session: sessionSource(link, () => undefined),
       composer: composerSource(store, { terminal: () => "t1", shown: () => undefined }, recordingField().field),
       field: idleField,
     },
-    handles,
+    draw,
   );
   const log = new LogWriter(
     {

@@ -89,6 +89,8 @@ export class ViewLoop<Model, Msg, Command extends CmdBase, Handles> {
   private closed = false;
   /** The notifies sent since the last render. */
   private unanswered = 0;
+  /** The last warning of a refused notify since the last render, so one that keeps coming is warned of once. */
+  private refusal: string | undefined;
 
   /**
    * Starts the program: runs its `init`, makes its handles, starts its subscriptions and queues its first commands.
@@ -129,6 +131,7 @@ export class ViewLoop<Model, Msg, Command extends CmdBase, Handles> {
     this.rendering = true;
     this.dirty = false;
     this.unanswered = 0;
+    this.refusal = undefined;
     try {
       this.pollReadings();
       return this.program.view(this.model, this.ctx);
@@ -201,9 +204,19 @@ export class ViewLoop<Model, Msg, Command extends CmdBase, Handles> {
     this.armWatchdog();
   }
 
+  /**
+   * Asks the host for a render. A host that refuses with a throw is asked again by the watchdog, as after a notify that drew
+   * nothing: the throw would otherwise reach the sender of a message that was handled.
+   */
   private notifyHost(): void {
     this.unanswered += 1;
-    this.host.notify();
+    try {
+      this.host.notify();
+    } catch (error) {
+      const line = `the host refused a redraw: ${error instanceof Error ? error.message : String(error)}`;
+      if (line !== this.refusal) this.options.warn(line);
+      this.refusal = line;
+    }
   }
 
   /** Arms the watchdog's next notify, after the wait the unanswered notifies so far call for. */

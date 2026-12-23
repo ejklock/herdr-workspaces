@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const trunk = "main";
-const packageName = "@ejklock/herdr-workspaces";
+const packageName = "@ejklock/herdr-ade";
 const workflowPage = "https://github.com/ejklock/herdr-workspaces/actions/workflows/release.yml";
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const usage = "usage: npm run release -- X.Y.Z [--tag]";

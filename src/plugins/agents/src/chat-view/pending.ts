@@ -46,8 +46,12 @@ export type PendingMessage = PendingInput & {
   baseline: number | undefined;
 };
 
-/** What the chat shows of one session: which session it is (a value: `sessionKey`) and its loaded turns. */
-export type Shown = { session: string; turns: readonly Turn[] };
+/**
+ * What the chat shows of one session: which session it is (a value: `sessionKey`), its loaded turns and `askedAt`, the
+ * time by the local clock the helper was asked for the reading that told the chat the terminal is in that session;
+ * absent when that is not known.
+ */
+export type Shown = { session: string; turns: readonly Turn[]; askedAt?: number };
 
 /**
  * Which session a source is, as a value: the chat builds a new source object every time it follows a session again (when
@@ -60,6 +64,23 @@ export type Shown = { session: string; turns: readonly Turn[] };
 export function sessionKey(source: { target: { machine: string | null }; transcript: string }): string {
   return JSON.stringify([source.target.machine, source.transcript]);
 }
+
+/**
+ * What the messages not yet shown are judged against: the loaded turns, which session they belong to, by its value, and
+ * when the copy asked for the reading that told it that session.
+ *
+ * @param {{ source: Parameters<typeof sessionKey>[0]; turns: readonly Turn[]; askedAt?: number }} conversation - The conversation shown.
+ * @returns {Shown} What the shared composer judges them by.
+ */
+export const shownOf = ({
+  source,
+  turns,
+  askedAt,
+}: {
+  readonly source: Parameters<typeof sessionKey>[0];
+  readonly turns: readonly Turn[];
+  readonly askedAt?: number | undefined;
+}): Shown => ({ session: sessionKey(source), turns, ...(askedAt === undefined ? {} : { askedAt }) });
 
 /**
  * The newest time the transcript holds in the loaded turns.
@@ -194,23 +215,29 @@ export class PendingMessages {
   }
 
   /**
-   * The messages to draw at the end of the terminal's conversation, oldest first. A message that landed is forgotten and
-   * never comes back, and so is every message of a session that has been left (`/clear`, a new session). One that is
-   * 30 s old is no longer drawn but is kept, hidden, for `CLAIM_HORIZON_MS`, to be the message a late person message
-   * lands on. The person messages that landed a message are remembered while the terminal still has one in the list, so
-   * a later look cannot land another message on them.
+   * Forgets and claims against what the draw of the conversation shows; `rows` is the read. A message that landed is
+   * forgotten and never comes back, the person message it landed on is claimed while the terminal still has a message in
+   * the list, so a later look cannot land another on it, and one older than `CLAIM_HORIZON_MS` is forgotten.
+   *
+   * A list sent in another session than the one shown is forgotten only when the copy learned its session
+   * (`shown.askedAt`) strictly after the list's newest send: each copy of the chat learns on its own which session the
+   * terminal is in, so one that learned it earlier may still show a session that was left. A tie or an unknown time keeps
+   * the list. A kept list is not shown for that session, and stays until a copy that learned another session later draws,
+   * a message is recorded in another session or the terminal closes. A message sent from a copy that still shows a left
+   * session replaces the list, as `record` does for any other session.
    *
    * @param {string} terminal - The terminal's address.
-   * @param {Shown} shown - What the chat shows now.
-   * @param {number} now - The local time, in milliseconds; the caller takes it once and gives it to every look of a frame.
-   * @returns {PendingMessage[]} The messages; none when there is nothing to draw.
+   * @param {Shown} shown - What the drawing copy shows.
+   * @param {number} now - The local time, in milliseconds, by which a message's age is judged.
    */
-  current(terminal: string, shown: Shown, now: number): PendingMessage[] {
+  forgetAndClaim(terminal: string, shown: Shown, now: number): void {
     const waiting = this.waiting.get(terminal);
-    if (waiting === undefined) return [];
+    if (waiting === undefined) return;
     if (waiting.session !== shown.session) {
-      this.waiting.delete(terminal);
-      return [];
+      const { askedAt } = shown;
+      if (askedAt !== undefined && waiting.messages.every((message) => askedAt > message.at))
+        this.waiting.delete(terminal);
+      return;
     }
     const landed = landings(waiting.messages, shown.turns, waiting.claimed);
     for (const item of landed.values()) waiting.claimed.add(item);
@@ -218,7 +245,23 @@ export class PendingMessages {
       (message) => !landed.has(message.id) && now - message.at < CLAIM_HORIZON_MS,
     );
     if (waiting.messages.length === 0) this.waiting.delete(terminal);
-    return waiting.messages.filter((message) => now - message.at < EXPIRY_MS);
+  }
+
+  /**
+   * The messages to draw at the end of the terminal's conversation, oldest first: the ones of the session shown that have
+   * not landed and are not yet 30 s old. It forgets and claims none, so a copy of the chat that shows another
+   * conversation of the terminal takes nothing from the copy the messages were sent in.
+   *
+   * @param {string} terminal - The terminal's address.
+   * @param {Shown} shown - What the copy that reads shows.
+   * @param {number} now - The local time, in milliseconds, by which a message's age is judged.
+   * @returns {PendingMessage[]} The messages; none when they were sent in another session than the one shown.
+   */
+  rows(terminal: string, shown: Shown, now: number): PendingMessage[] {
+    const waiting = this.waiting.get(terminal);
+    if (waiting?.session !== shown.session) return [];
+    const landed = landings(waiting.messages, shown.turns, waiting.claimed);
+    return waiting.messages.filter((message) => !landed.has(message.id) && now - message.at < EXPIRY_MS);
   }
 
   /** @param {ReadonlySet<string>} open - The addresses of every terminal that exists; the others' messages are dropped. */

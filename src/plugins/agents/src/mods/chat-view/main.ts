@@ -1,1 +1,1 @@
-export { default } from "#chat-view/main.ts";
+export { default } from "#roles/conversation.ts";

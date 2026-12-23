@@ -278,6 +278,54 @@ describe("the watchdog that asks for a redraw no render answers", () => {
   });
 });
 
+describe("a redraw the host refuses with a throw", () => {
+  it("does not come out of the dispatch, whose message is handled", () => {
+    const { host, updates, dispatch } = start();
+    host.refuseNotifies("no redraw now");
+    dispatch({ type: "add", text: "a" });
+    assert.deepEqual(updates, ["add"]);
+  });
+
+  it("is asked for again until the host takes one, and the view is drawn then", () => {
+    const { host, dispatch } = start();
+    host.refuseNotifies("no redraw now");
+    dispatch({ type: "add", text: "a" });
+    host.advance(1000);
+    assert.equal(host.drawn, "");
+    host.refuseNotifies(undefined);
+    host.advance(2000);
+    assert.equal(host.drawn, "a");
+  });
+
+  it("holds the commands only as long as a redraw that draws nothing does", async () => {
+    const { host, updates, dispatch } = start();
+    host.refuseNotifies("no redraw now");
+    dispatch({ type: "add", text: "a" });
+    dispatch({ type: "ask", command: { type: "echo" } });
+    host.advance(199);
+    await host.idle();
+    assert.ok(!updates.includes("echoed"), "the command waited while a render could still come");
+    host.advance(1);
+    await host.idle();
+    assert.ok(updates.includes("echoed"), "the command never ran");
+  });
+
+  it("is warned of once for each reason, and again after a draw", () => {
+    const { host, dispatch } = start();
+    const lines = (): readonly string[] => host.warnings;
+    host.refuseNotifies("no redraw now");
+    dispatch({ type: "add", text: "a" });
+    host.advance(1000);
+    assert.deepEqual(lines(), ["the host refused a redraw: no redraw now"]);
+    host.refuseNotifies("the view is gone");
+    host.advance(2000);
+    assert.deepEqual(lines().slice(1), ["the host refused a redraw: the view is gone"]);
+    host.render();
+    dispatch({ type: "add", text: "b" });
+    assert.deepEqual(lines().slice(2), ["the host refused a redraw: the view is gone"]);
+  });
+});
+
 /** A program that logs every `add`; `starts` has the `start` body of the source each key watches, once `watching` names it. */
 function logging(starts: Readonly<Record<string, (emit: (msg: Msg) => void) => void>>) {
   let send: (msg: Msg) => void = nobody;

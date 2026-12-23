@@ -8,7 +8,7 @@ import {
   type ShownTerminal,
 } from "../../src/chat-view/session.ts";
 import type { ImageSource } from "../../src/chat-view/images.ts";
-import type { BindableTerminal, Binding } from "../../src/bind/bind.ts";
+import { TerminalBinder, type BindableTerminal, type Binding } from "../../src/bind/bind.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "../../src/follow/follow.ts";
 import type { CommandsTarget } from "@herdr-ade/agent-claude-code";
 import type { SubAgentSource } from "../../src/chat-view/subagents.ts";
@@ -392,12 +392,12 @@ describe("asking Herdr about the shown terminal", () => {
     const h = harness();
     await following(h, { turn: 1 });
     await h.clock.advance(30_000 - 1);
-    const before = h.session.recheckDue();
+    const before = h.session.recheckDue() !== undefined;
     await h.clock.advance(1);
-    const due = h.session.recheckDue();
+    const due = h.session.recheckDue() !== undefined;
     h.session.observe(observation({ turn: 1 }));
     await settle();
-    assert.deepEqual([before, due, h.session.recheckDue(), h.forgotten], [false, true, false, []]);
+    assert.deepEqual([before, due, h.session.recheckDue(), h.forgotten], [false, true, undefined, []]);
   });
 
   it("asks again once, 3 seconds after a send the conversation does not show yet, past the binding kept", async () => {
@@ -405,18 +405,18 @@ describe("asking Herdr about the shown terminal", () => {
     await following(h, { turn: 1 });
     h.session.awaitSent([h.clock.now()]);
     await h.clock.advance(3_000 - 1);
-    const early = h.session.recheckDue();
+    const early = h.session.recheckDue() !== undefined;
     h.session.observe(observation({ turn: 1 }));
     await settle();
     const before = h.hcCalls.length;
     await h.clock.advance(1);
-    const due = h.session.recheckDue();
+    const due = h.session.recheckDue() !== undefined;
     h.session.observe(observation({ turn: 1 }));
     await settle();
     await h.clock.advance(5_000);
     h.session.observe(observation({ turn: 1 }));
     await settle();
-    assert.deepEqual([early, before, due, h.hcCalls.length, h.session.recheckDue()], [false, 1, true, 2, false]);
+    assert.deepEqual([early, before, due, h.hcCalls.length, h.session.recheckDue()], [false, 1, true, 2, undefined]);
     assert.deepEqual([h.bindCalls.length, h.forgotten], [2, ["t7"]]);
   });
 
@@ -431,7 +431,7 @@ describe("asking Herdr about the shown terminal", () => {
     await h.clock.advance(7_000);
     h.session.awaitSent([first, h.clock.now()]);
     await h.clock.advance(3_000);
-    const due = h.session.recheckDue();
+    const due = h.session.recheckDue() !== undefined;
     h.session.observe(observation({ turn: 1 }));
     await settle();
     assert.deepEqual([due, h.hcCalls.length, h.forgotten], [true, 3, ["t7", "t7"]]);
@@ -445,7 +445,7 @@ describe("asking Herdr about the shown terminal", () => {
     await h.clock.advance(3_000);
     h.session.observe(observation({ turn: 1 }));
     await settle();
-    assert.deepEqual([h.session.recheckDue(), h.hcCalls.length], [false, 1]);
+    assert.deepEqual([h.session.recheckDue(), h.hcCalls.length], [undefined, 1]);
   });
 
   it("never says a recheck is due for a terminal no adapter reads, nor once no terminal is shown", async () => {
@@ -458,7 +458,110 @@ describe("asking Herdr about the shown terminal", () => {
     h.session.observe(observation(null));
     await settle();
     await h.clock.advance(30_000);
-    assert.deepEqual([unread, h.session.recheckDue()], [false, false]);
+    assert.deepEqual([unread, h.session.recheckDue()], [undefined, undefined]);
+  });
+
+  /** Tells the session what the chat sees, as the draw a due recheck asks for does. */
+  async function looked(h: Harness): Promise<void> {
+    h.session.observe(observation({ turn: 1 }));
+    await settle();
+  }
+
+  it("has no key while no recheck is due", async () => {
+    const h = harness();
+    await following(h, { turn: 1 });
+    const atOnce = h.session.recheckDue();
+    await h.clock.advance(30_000 - 1);
+    assert.deepEqual([atOnce, h.session.recheckDue()], [undefined, undefined]);
+  });
+
+  it("keeps one key for as long as one period stays due", async () => {
+    const h = harness();
+    await h.clock.advance(100);
+    await following(h, { turn: 1 });
+    await h.clock.advance(30_000);
+    const first = h.session.recheckDue();
+    await h.clock.advance(45_000);
+    assert.equal(typeof first, "number");
+    assert.equal(h.session.recheckDue(), first);
+  });
+
+  it("counts a key of 0 as due", async () => {
+    const h = harness();
+    await following(h, { turn: 1 });
+    await h.clock.advance(30_000);
+    assert.equal(h.session.recheckDue(), 0);
+  });
+
+  it("has no key once the terminal was asked about again", async () => {
+    const h = harness();
+    await following(h, { turn: 1 });
+    await h.clock.advance(30_000);
+    const due = h.session.recheckDue();
+    await looked(h);
+    assert.deepEqual([typeof due, h.session.recheckDue(), h.hcCalls.length], ["number", undefined, 2]);
+  });
+
+  it("gives each of five idle periods a key of its own", async () => {
+    const h = harness();
+    await following(h, { turn: 1 });
+    const keys: unknown[] = [];
+    for (let period = 0; period < 5; period += 1) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each period follows the one before
+      await h.clock.advance(30_000);
+      keys.push(h.session.recheckDue());
+      // oxlint-disable-next-line eslint/no-await-in-loop -- the ask ends the period before the next begins
+      await looked(h);
+    }
+    assert.deepEqual(
+      keys.map((key) => typeof key),
+      ["number", "number", "number", "number", "number"],
+    );
+    assert.deepEqual([new Set(keys).size, h.hcCalls.length], [5, 6]);
+  });
+
+  it("has a key 3 seconds after a send not shown, forgets and asks once, and never again for that send", async () => {
+    const h = harness();
+    await h.clock.advance(100);
+    await following(h, { turn: 1 });
+    h.session.awaitSent([h.clock.now()]);
+    await h.clock.advance(3_000 - 1);
+    const early = h.session.recheckDue();
+    await h.clock.advance(1);
+    const due = h.session.recheckDue();
+    await looked(h);
+    await h.clock.advance(5_000);
+    const after = h.session.recheckDue();
+    await looked(h);
+    assert.deepEqual([early, typeof due, after], [undefined, "number", undefined]);
+    assert.deepEqual([h.hcCalls.length, h.forgotten], [2, ["t7"]]);
+  });
+
+  it("gives a later send a key of its own", async () => {
+    const h = harness();
+    await following(h, { turn: 1 });
+    h.session.awaitSent([h.clock.now()]);
+    await h.clock.advance(3_000);
+    const first = h.session.recheckDue();
+    await looked(h);
+    h.session.awaitSent([h.clock.now()]);
+    await h.clock.advance(3_000);
+    const second = h.session.recheckDue();
+    assert.deepEqual([typeof first, typeof second], ["number", "number"]);
+    assert.notEqual(second, first);
+  });
+
+  it("asks once when the 30 s recheck and the one for a send come due together", async () => {
+    const h = harness();
+    await following(h, { turn: 1 });
+    await h.clock.advance(27_000);
+    h.session.awaitSent([h.clock.now()]);
+    await h.clock.advance(3_000);
+    const due = h.session.recheckDue();
+    await looked(h);
+    await looked(h);
+    assert.deepEqual([typeof due, h.session.recheckDue()], ["number", undefined]);
+    assert.deepEqual([h.hcCalls.length, h.forgotten], [2, ["t7"]]);
   });
 
   it("follows the new session's transcript when the binder names it 30 seconds later on the same turn", async () => {
@@ -1499,5 +1602,101 @@ describe("the sub-agents of the followed conversation", () => {
     await settle();
     assert.equal(fakes.followers[0]?.closed, true);
     assert.equal(h.session.subAgentLive("toolu_2"), undefined);
+  });
+});
+
+describe("the time a conversation state says the helper was asked for its session", () => {
+  type Bound = { h: Harness; helper: { id: string; asks: number } };
+
+  /** A session bound by the real binder, whose helper takes `takes` ms of the session's clock to say the session it holds. */
+  function boundByHelper(takes = 0): Bound {
+    const h = harness();
+    const helper = { id: SESSION_A, asks: 0 };
+    const binder = new TerminalBinder(
+      {
+        runnerFor: () => ({
+          run: async () => {
+            helper.asks += 1;
+            const id = helper.id;
+            if (takes > 0) await h.clock.sleep(takes);
+            return { kind: "ran", code: 0, stdout: `${id}\n${transcriptOf(id)}\n`, stderr: "" };
+          },
+        }),
+      },
+      h.clock.now,
+    );
+    h.binding.answer = () => {
+      for (const terminal of h.forgotten.splice(0)) binder.forget(terminal);
+      return binder.bindTerminal(h.bindCalls.at(-1) as BindableTerminal);
+    };
+    return { h, helper };
+  }
+
+  const askedAtOf = (session: ChatSession): number | undefined => {
+    const state = session.state();
+    return state.kind === "conversation" ? state.askedAt : undefined;
+  };
+
+  /** The terminal's conversation is on screen, asked for when the clock was at 1 s. */
+  async function followingFromOneSecond(): Promise<Bound> {
+    const made = boundByHelper();
+    await made.h.clock.advance(1_000);
+    await following(made.h);
+    return made;
+  }
+
+  it("is the one the binding carries, whichever harness bound it", async () => {
+    const h = harness();
+    h.binding.answer = {
+      kind: "bound",
+      agent: "pi",
+      sessionId: SESSION_A,
+      transcript: transcriptOf(SESSION_A),
+      askedAt: 7_000,
+    };
+    await following(h);
+    assert.equal(askedAtOf(h.session), 7_000);
+  });
+
+  it("is when the helper was asked, not when it answered", async () => {
+    const { h } = boundByHelper(4_000);
+    await h.clock.advance(1_000);
+    h.session.observe(observation());
+    await h.clock.advance(4_000);
+    assert.deepEqual([kindOf(h.session), askedAtOf(h.session)], ["conversation", 1_000]);
+  });
+
+  it("is still that of the first ask when the terminal is followed again on an answer the binder kept", async () => {
+    const { h, helper } = await followingFromOneSecond();
+    h.session.observe(observation(null));
+    await h.clock.advance(10_000);
+    await following(h);
+    assert.deepEqual([helper.asks, h.followers.length, askedAtOf(h.session)], [1, 2, 1_000]);
+  });
+
+  it("stays through a recheck after 30 s that finds the same session", async () => {
+    const { h, helper } = await followingFromOneSecond();
+    await h.clock.advance(30_000);
+    h.session.observe(observation());
+    await settle();
+    assert.deepEqual([helper.asks, askedAtOf(h.session)], [2, 1_000]);
+  });
+
+  it("stays through the recheck 3 s after a send the conversation does not show", async () => {
+    const { h, helper } = await followingFromOneSecond();
+    h.session.awaitSent([h.clock.now()]);
+    await h.clock.advance(3_000);
+    h.session.observe(observation());
+    await settle();
+    assert.deepEqual([helper.asks, askedAtOf(h.session)], [2, 1_000]);
+  });
+
+  it("is that of the new ask once a recheck reaches the helper and finds another session", async () => {
+    const { h, helper } = await followingFromOneSecond();
+    helper.id = SESSION_B;
+    await h.clock.advance(30_000);
+    h.session.observe(observation());
+    await settle();
+    assert.deepEqual([helper.asks, askedAtOf(h.session)], [2, 31_000]);
   });
 });

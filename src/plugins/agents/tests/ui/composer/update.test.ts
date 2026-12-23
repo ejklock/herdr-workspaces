@@ -43,7 +43,9 @@ const noConversation: SessionState = { kind: "no-conversation" };
 /** What a press of the card is shown as: which session and which turns the chat drew. */
 const shown = { session: sessionKey(source), turns };
 
-type Action = Extract<ComposerMsg, { terminal: string | undefined }>;
+type Action = Extract<ComposerMsg, { terminal: string | undefined }> & {
+  type: Exclude<ComposerMsg["type"], "fieldChanged" | "historyKey" | "listKey" | "historyRecalled" | "escape">;
+};
 
 /** Every action of the card with the data it carries, a terminal named. */
 const ACTIONS: readonly {
@@ -154,12 +156,6 @@ const ACTIONS: readonly {
   {
     msg: { type: "detach", terminal: "t1", path: "/work/a.txt" },
     command: { type: "composer.detach", terminal: "t1", path: "/work/a.txt" },
-    needsConversation: false,
-    sends: false,
-  },
-  {
-    msg: { type: "interrupt", terminal: "t1", status: "working" },
-    command: { type: "composer.interrupt", terminal: "t1", status: "working" },
     needsConversation: false,
     sends: false,
   },
@@ -354,7 +350,7 @@ describe("what the field tells the composer", () => {
   it("draws the card again for a change of its text, and asks for nothing", () => {
     const [model, commands] = updateComposer(
       initialComposer,
-      { type: "fieldChanged", text: "h", menu: NO_MENU },
+      { type: "fieldChanged", terminal: "t1", text: "h", menu: NO_MENU },
       conversation,
     );
     assert.notEqual(model, initialComposer);
@@ -362,8 +358,16 @@ describe("what the field tells the composer", () => {
   });
 
   it("draws again for each change of its text", () => {
-    const [first] = updateComposer(initialComposer, { type: "fieldChanged", text: "h", menu: NO_MENU }, conversation);
-    const [second] = updateComposer(first, { type: "fieldChanged", text: "he", menu: NO_MENU }, conversation);
+    const [first] = updateComposer(
+      initialComposer,
+      { type: "fieldChanged", terminal: "t1", text: "h", menu: NO_MENU },
+      conversation,
+    );
+    const [second] = updateComposer(
+      first,
+      { type: "fieldChanged", terminal: "t1", text: "he", menu: NO_MENU },
+      conversation,
+    );
     assert.notEqual(second, first);
   });
 
@@ -375,7 +379,7 @@ describe("what the field tells the composer", () => {
     );
     const [model] = updateComposer(
       pressed,
-      { type: "fieldChanged", text: "hello and more", menu: NO_MENU },
+      { type: "fieldChanged", terminal: "t1", text: "hello and more", menu: NO_MENU },
       conversation,
     );
     assert.equal(model.pressed, true);
@@ -418,18 +422,17 @@ describe("what the field tells the composer", () => {
   });
 });
 
-/** What the chat read of its field, with the field filled for the terminal shown and not asking for anything. */
+/** What the chat read of its field, with the field filled for the terminal shown and already right. */
 const seen = (over: Partial<Omit<FieldSeen, "field">> & { field?: Partial<FieldSeen["field"]> } = {}): FieldSeen => ({
   shown: "t1",
   conversation: true,
-  keyboard: false,
   placeholder: "Ask anything",
   ...over,
   field: { terminal: "t1", text: "", placeholder: "Ask anything", ...over.field },
 });
 
-const asked = (reading: FieldSeen, model: ComposerModel = initialComposer) =>
-  updateComposer(model, { type: "fieldSeen", seen: reading }, conversation);
+const asked = (reading: FieldSeen, model: ComposerModel = initialComposer, keyboardDue = false) =>
+  updateComposer(model, { type: "fieldSeen", seen: reading, keyboardDue }, conversation);
 
 describe("what the field is asked for once what the chat reads of it changed", () => {
   it("is nothing when the field is the shown terminal's and holds its draft", () => {
@@ -459,40 +462,28 @@ describe("what the field is asked for once what the chat reads of it changed", (
     assert.deepEqual(asked(seen({ shown: undefined, field: { terminal: "t1", text: "hello" } }))[1], []);
   });
 
-  it("is to give the keyboard once the conversation is drawn and the chat asks for it", () => {
-    assert.deepEqual(asked(seen({ keyboard: true }))[1], [{ type: "composer.takeKeyboard" }]);
-  });
-
-  it("is to give the keyboard after the fill, in the same round", () => {
-    assert.deepEqual(asked(seen({ keyboard: true, field: { terminal: undefined } }))[1], [
+  it("is to be filled the same while an ask for the keyboard waits", () => {
+    assert.deepEqual(asked(seen({ field: { terminal: undefined } }), initialComposer, true)[1], [
       { type: "composer.fillField", terminal: "t1" },
-      { type: "composer.takeKeyboard" },
     ]);
   });
 
-  it("is not to give the keyboard while no conversation is drawn, or no terminal is shown", () => {
-    assert.deepEqual(asked(seen({ keyboard: true, conversation: false }))[1], []);
-    assert.deepEqual(asked(seen({ keyboard: true, shown: undefined }))[1], []);
-  });
-
-  it("is not to give the keyboard when the chat does not ask for it", () => {
-    assert.deepEqual(asked(seen({ keyboard: false }))[1], []);
+  it("is nothing for an ask for the keyboard that waits, when the field is already right", () => {
+    assert.deepEqual(asked(seen(), initialComposer, true)[1], []);
   });
 });
 
 describe("what the field is asked for when its placeholder is not the one wanted", () => {
   const wanted = "Message Claude Code — Enter to steer";
 
-  it("is to be made again while it is empty, without the keyboard when it has none", () => {
-    assert.deepEqual(asked(seen({ placeholder: wanted }))[1], [
-      { type: "composer.remakeField", placeholder: wanted, focus: false },
-    ]);
+  it("is to be made again while it is empty, the command naming the placeholder alone", () => {
+    assert.deepEqual(asked(seen({ placeholder: wanted }))[1], [{ type: "composer.remakeField", placeholder: wanted }]);
   });
 
-  it("is to be made again with the keyboard when the field has it", () => {
+  it("is asked for the same while the field has the keyboard, which the command does not speak of", () => {
     const [focused] = updateComposer(initialComposer, { type: "fieldFocused", focused: true }, conversation);
     assert.deepEqual(asked(seen({ placeholder: wanted }), focused)[1], [
-      { type: "composer.remakeField", placeholder: wanted, focus: true },
+      { type: "composer.remakeField", placeholder: wanted },
     ]);
   });
 
@@ -508,11 +499,17 @@ describe("what the field is asked for when its placeholder is not the one wanted
     assert.deepEqual(asked(seen({ placeholder: undefined }))[1], []);
   });
 
-  it("waits for the fill and the keyboard, which a new reading follows", () => {
+  it("waits for the fill and for the keyboard on its way, which a new reading follows", () => {
     assert.deepEqual(asked(seen({ placeholder: wanted, field: { terminal: undefined } }))[1], [
       { type: "composer.fillField", terminal: "t1" },
     ]);
-    assert.deepEqual(asked(seen({ placeholder: wanted, keyboard: true }))[1], [{ type: "composer.takeKeyboard" }]);
+    assert.deepEqual(asked(seen({ placeholder: wanted }), initialComposer, true)[1], []);
+  });
+
+  it("does not wait for a keyboard that no drawn conversation can take", () => {
+    assert.deepEqual(asked(seen({ placeholder: wanted, conversation: false }), initialComposer, true)[1], [
+      { type: "composer.remakeField", placeholder: wanted },
+    ]);
   });
 });
 
@@ -572,7 +569,7 @@ describe("the composer inside the root program", () => {
     const model = rooted(conversation);
     const [next, commands] = update(model, {
       type: "composer",
-      msg: { type: "fieldSeen", seen: seen({ field: { terminal: undefined } }) },
+      msg: { type: "fieldSeen", seen: seen({ field: { terminal: undefined } }), keyboardDue: false },
     });
     assert.equal(next, model);
     assert.deepEqual(commands, [{ type: "composer.fillField", terminal: "t1" }]);

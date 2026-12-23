@@ -2,6 +2,7 @@
 // commands through the host interpreter. The program itself imports no Herdr; this is where its reads and commands meet it.
 
 import { appHome, machines, panes, shared, spaces, terminals, theme, window } from "herdr";
+import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import type { Adapters } from "@herdr-ade/view-program";
 import { runHost } from "#adapters/host.ts";
 import { changeStoreFile } from "#adapters/store-file.ts";
@@ -63,6 +64,7 @@ const factsOfSpace = (s: ReturnType<typeof spaces>[number]): SpaceFacts => ({
 const factsOfPane = (p: ReturnType<typeof panes>[number]): PaneFacts => ({
   pane: p.pane,
   terminal: p.terminal,
+  ...(typeof p.mod === "string" ? { mod: p.mod } : {}),
   tab: p.tab,
   cwd: p.cwd,
   status: p.status,
@@ -91,6 +93,8 @@ export const spacesReads: Reads = {
   spaces: () => spaces().map(factsOfSpace),
   panes: () => panes().map(factsOfPane),
   terminals: () => terminals().map(factsOfTerminal),
+  // A terminal whose pane turned into its chat is parked behind the chat pane, and sits in no space.
+  chatPanes: () => shared(CHAT_PANES_SHARED),
   layouts: (): MachineLayout[] => machines().map((m) => ({ name: m.name, layout: m.layout })),
   active: () => stringOrUndefined(shared("workspaces.active")),
   home: () => ({ shared: shared("workspaces.home"), app: appHome() }),

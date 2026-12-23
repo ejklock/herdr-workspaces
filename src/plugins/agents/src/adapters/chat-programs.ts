@@ -6,7 +6,13 @@
 /** The key of Claude Code in Herdr's program table. */
 export const CLAUDE_CODE_KEY = "claude";
 
-/** Every program the chat has an adapter for; the registry keys its chat support by this list's type. */
+/** The key of Pi in Herdr's program table. */
+export const PI_KEY = "pi";
+
+/**
+ * Every program the chat offers its button on; the registry keys its chat support by this list's type. Pi's chat is
+ * wired in the registry, but its key joins this list only once a Pi can be bound however it was started.
+ */
 export const CHAT_PROGRAM_KEYS = [CLAUDE_CODE_KEY] as const;
 
 /** The key of a program the chat has an adapter for. */

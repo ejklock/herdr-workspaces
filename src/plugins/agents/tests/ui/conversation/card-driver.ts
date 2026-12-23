@@ -2,10 +2,12 @@
 // Enter, clicking the card's buttons, pressing Esc. The helpers read the field the chat made last, so a field the chat
 // remakes for another placeholder is the one a test types into next.
 import assert from "node:assert/strict";
+import { mock } from "node:test";
 import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import type { RecordedField } from "./bench-base.ts";
 import {
   drawn,
+  drawnOnce,
   drawnUntil,
   drawnUntilStill,
   fields,
@@ -18,6 +20,8 @@ import {
   type View,
 } from "./bench-mounted.ts";
 import { longTranscript } from "./long-transcript.ts";
+
+const { TextareaState } = await import("./bench-base.ts");
 
 export type Chat = { readonly view: View; readonly cx: Cx; readonly terminal: string; readonly from: number };
 
@@ -93,6 +97,14 @@ export function listKey(chat: Chat, key: "up" | "down" | "enter" | "escape"): vo
   (handler as (payload: unknown, cx: Cx) => void)({}, chat.cx);
 }
 
+/** The label of the list's entry drawn highlighted, without the mark that says so; undefined while none is. */
+export function entryHighlighted(chat: Chat): string | undefined {
+  const label = findNode(drawn(chat.view, chat.cx), (node) =>
+    node.calls.some((call) => call.name === "accessibility_label" && String(call.args[0]).endsWith(" (highlighted)")),
+  )?.calls.find((call) => call.name === "accessibility_label")?.args[0];
+  return typeof label === "string" ? label.replace(/ \(highlighted\)$/, "") : undefined;
+}
+
 /** Clicks the button with the label, which must be drawn enabled. */
 export function click(chat: Chat, label: string): void {
   const tree = drawn(chat.view, chat.cx);
@@ -137,18 +149,35 @@ export function enterWithModifier(chat: Chat): void {
   handlerOf(listener, "on_action")({}, chat.cx);
 }
 
-/** Esc, as the chat's root hears it. */
-export function escape(chat: Chat): void {
-  handlerOf(
-    findNode(drawn(chat.view, chat.cx), (node) => node.calls.some((call) => call.name === "on_key_down")),
-    "on_key_down",
-  )({ keystroke: "escape" }, chat.cx);
+/** Esc as the root of the draw made now hears it, kept to be pressed later. */
+export function keptEscape(chat: Chat): () => void {
+  const root = findNode(drawn(chat.view, chat.cx), (node) => node.calls.some((call) => call.name === "on_key_down"));
+  const handler = handlerOf(root, "on_key_down");
+  return () => handler({ keystroke: "escape" }, chat.cx);
 }
+
+/** Esc, as the chat's root hears it. */
+export const escape = (chat: Chat): void => keptEscape(chat)();
+
+/** Every element of a tree the predicate accepts, in drawing order. */
+export function every(tree: ElementNode | string, accepts: (node: ElementNode) => boolean): ElementNode[] {
+  if (typeof tree === "string") return [];
+  return [...(accepts(tree) ? [tree] : []), ...tree.children.flatMap((child) => every(child, accepts))];
+}
+
+/** The first argument of the element's first call of the name; undefined while it made none. */
+export const argOf = (node: ElementNode | undefined, name: string): unknown =>
+  node?.calls.find((call) => call.name === name)?.args[0];
 
 export const sends = (): string[][] => hcCalls.filter((call) => call[0] === "send");
 export const interrupts = (): string[][] => hcCalls.filter((call) => call[0] === "interrupt");
 
 export const idOf = (node: ElementNode): unknown => node.calls.find((call) => call.name === "id")?.args[0];
+
+/** Whether the completion menu is drawn over the card, with its rows or with what it says while it has none. */
+export const menuDrawn = (chat: Chat): boolean =>
+  findNode(drawn(chat.view, chat.cx), (node) => ["chat-menu", "chat-menu-message"].includes(String(idOf(node)))) !==
+  undefined;
 
 /** Draws until the person could use the card: its terminal is shown, its conversation is drawn and its field holds the draft. */
 export async function opened(chat: Chat): Promise<Chat> {
@@ -176,5 +205,41 @@ export async function openChat(status = "idle", terminal = freshTerminal()): Pro
   return opened(begin(terminal));
 }
 
+/**
+ * Draws the chat each time it asks for a draw, and only then, for the time given; answers how many times it asked. Each
+ * draw runs as soon as the ask returns, before any timer: the program asks again for a draw that is 100 ms late, which a
+ * busy machine would make of a draw that waited on a timer of the test's own.
+ *
+ * @param {Chat} chat - The chat, which should be asking for no draw.
+ * @param {number} ms - How long the asks are counted for.
+ * @param {() => void} [act] - What happens at the start of the count.
+ * @returns {Promise<number>} How many draws the chat asked for.
+ */
+export async function asksOver(chat: Chat, ms: number, act: () => void = () => undefined): Promise<number> {
+  const before = chat.cx.notifies;
+  const { notify } = chat.cx;
+  chat.cx.notify = () => {
+    notify();
+    queueMicrotask(() => void drawnOnce(chat.view, chat.cx));
+  };
+  act();
+  await new Promise((resolve) => setTimeout(resolve, ms));
+  chat.cx.notify = notify;
+  return chat.cx.notifies - before;
+}
+
 /** Draws until the draws that follow ask for nothing more, so a later ask is the action's; fails if they never stop. */
 export const quiet = (chat: Chat): Promise<void> => drawnUntilStill(chat.view, chat.cx);
+
+/**
+ * Has every field made from now on report its caret after its text, as typing leaves it; the bench's own says the
+ * start, where no menu opens.
+ */
+export function caretAfterTyping(): void {
+  const make = TextareaState.new;
+  mock.method(TextareaState, "new", (options?: { placeholder?: string }) => {
+    const state = make(options);
+    const end = () => state.value().length;
+    return { ...state, selected_range: () => ({ start: end(), end: end() }) };
+  });
+}

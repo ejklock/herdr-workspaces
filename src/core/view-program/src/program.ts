@@ -112,7 +112,7 @@ export type MountOptions<Command extends CmdBase, Msg> = {
   readonly commandFailed: (cmd: Command, error: unknown) => Msg;
   /** `defer` (the default, for a mod) runs the command after the render with one warning; `throw` fails the call. */
   readonly renderGuard?: RenderGuard;
-  /** Where the one warning of a deferred command goes: the mod's own log. */
+  /** Where the warnings of a deferred command and of a redraw the host refused go: the mod's own log. */
   readonly warn: (message: string) => void;
   /**
    * Called once with the view's root context when the view starts, before the loop is built and so before it starts its

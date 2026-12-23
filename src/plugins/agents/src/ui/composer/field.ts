@@ -10,6 +10,12 @@ export type FieldEvents = {
   readonly pastedOther: () => void;
 };
 
+/**
+ * Settles the keyboard one field was given and said nothing of: with the focus still `here`, with the chat, the field is
+ * given it again; else it counts as without it. Does nothing once another field took its place or it said something.
+ */
+export type SettleField = (here: boolean) => void;
+
 /** The retained text field: filled, remade and focused by commands, heard through its events. */
 export type ComposerField = {
   /** The terminal whose draft the field holds; undefined until the field was filled once. */
@@ -24,14 +30,23 @@ export type ComposerField = {
   readonly caret: () => number;
   /** Replaces the field's text, and puts the caret at `caret` when one is given. */
   readonly set: (text: string, caret?: number) => void;
+  /** Puts the caret at `caret` with the text as it is, which drops a selection. */
+  readonly placeCaret: (caret: number) => void;
   /** Gives the field the keyboard. */
   readonly focus: () => void;
   /**
-   * Makes the field again with another placeholder. The new field gets the keyboard only if `focused` says the program last
-   * heard that the field had it and the field still holds it, since the keyboard may have gone elsewhere since. Events of the
-   * field it replaced, whenever they arrive, are not heard.
+   * Makes the field again with another placeholder. The new field gets the keyboard exactly when the field in use has it as
+   * this runs: as it last said, or as given to it by an earlier remake that it has not answered yet. A `focus` it has not
+   * answered does not count, since the keyboard may have gone elsewhere. Events of the field it replaced, whenever they
+   * arrive, are not heard.
    */
-  readonly remake: (placeholder: string, focused: boolean) => void;
+  readonly remake: (placeholder: string) => void;
+  /**
+   * What settles the keyboard a remake gave the field in use, for once a draw attached that field; undefined when none
+   * did or the field said something of it since. Herdr takes the keyboard, with no word, from a field it was given to
+   * when the window paints a frame before the chat draws that field (seen in 0.1.21 with the next draw 250 ms late).
+   */
+  readonly unanswered: () => SettleField | undefined;
   /**
    * Starts sending the field's events to `events`, through every field the handle makes.
    *

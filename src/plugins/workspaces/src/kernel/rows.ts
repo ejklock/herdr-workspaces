@@ -79,6 +79,30 @@ export function visibleAgents<A extends { space: string }>(
   return agents.filter((a) => shown.has(a.space));
 }
 
+/** The listed pane `paneId` names when it is a chat pane; undefined when it is gone or is another kind of pane. */
+function chatPaneOf<P extends { pane: string; mod?: string }>(paneId: string, panes: readonly P[]): P | undefined {
+  return panes.find((p) => p.pane === paneId && p.mod === CHAT_MOD);
+}
+
+/**
+ * The addresses of the terminals parked behind a chat pane that is listed: the second of each shared pair whose first
+ * is a listed chat pane. A pair whose chat pane is gone or is no chat pane stands in for nothing.
+ *
+ * @param {unknown} shared - What the chat toggle shared under `CHAT_PANES_SHARED`; anything but a list of pairs gives none.
+ * @param {{ pane: string; mod?: string }[]} panes - What panes() lists.
+ * @returns {ReadonlySet<string>} The parked terminals' addresses.
+ */
+export function chatParkedAddresses(
+  shared: unknown,
+  panes: readonly { pane: string; mod?: string }[],
+): ReadonlySet<string> {
+  return new Set(
+    parseChatPanePairs(shared)
+      .filter(([paneId]) => chatPaneOf(paneId, panes) !== undefined)
+      .map(([, address]) => address),
+  );
+}
+
 /**
  * The agent a chat pane stands in for, as agents() would list it, with the chat pane as its pane and `chat` set;
  * undefined when the chat pane is gone, its terminal has ended or reports no agent status, or no listed space holds
@@ -90,7 +114,7 @@ function chatAgent(
   panes: readonly PaneRef[],
   spaces: readonly SpaceWithTabs[],
 ): Agent | undefined {
-  const pane = panes.find((p) => p.pane === paneId && p.mod === CHAT_MOD);
+  const pane = chatPaneOf(paneId, panes);
   const terminal = terminals.find((t) => t.address === address);
   if (
     pane === undefined ||
@@ -204,13 +228,16 @@ function isUnheld(terminal: TerminalRef, spaces: readonly SpaceRef[], machines: 
 
 /**
  * The live terminals no space holds, in `terminals` order: Default covers every core, a workspace its own core only
- * (none when it names no core). A label naming no listed space counts only once its machine's layout is ready.
+ * (none when it names no core). A label naming no listed space counts only once its machine's layout is ready. A
+ * terminal parked behind a listed chat pane is left out: its chat pane stands in for it.
  *
  * @param {Store} store - The store that names the cores.
  * @param {string | null | undefined} activeId - The active workspace's id; none or null for Default.
  * @param {T[]} terminals - What terminals() lists.
  * @param {SpaceRef[]} spaces - Every space Herdr lists.
  * @param {MachineRow[]} machines - What machines() lists.
+ * @param {unknown} shared - What the chat toggle shared under `CHAT_PANES_SHARED`; anything but a list of pairs parks nothing.
+ * @param {{ pane: string; mod?: string }[]} panes - What panes() lists.
  * @returns {T[]} The terminals no space holds.
  */
 export function unplacedTerminals<T extends TerminalRef>(
@@ -219,10 +246,13 @@ export function unplacedTerminals<T extends TerminalRef>(
   terminals: readonly T[],
   spaces: readonly SpaceRef[],
   machines: readonly MachineRow[],
+  shared: unknown,
+  panes: readonly { pane: string; mod?: string }[],
 ): T[] {
   const active = activeWorkspace(store, activeId);
+  const parked = chatParkedAddresses(shared, panes);
   return terminals.filter((t) => {
-    if (t.state !== "live") return false;
+    if (t.state !== "live" || parked.has(t.address)) return false;
     if (active && (!active.machine || machineOf(t.address) !== active.machine)) return false;
     return isUnheld(t, spaces, machines);
   });

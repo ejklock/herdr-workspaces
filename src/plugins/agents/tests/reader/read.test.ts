@@ -22,6 +22,7 @@ const snapshot = (terminal: string, used = 10): UsageSnapshot => ({
   context: { used, size: 200_000 },
   tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 },
   costUsd: null,
+  limitsNote: null,
   windows: [],
 });
 
@@ -272,13 +273,44 @@ describe("the watches the registry starts", () => {
       readTextFile: () => Promise.resolve(null),
       writeTextFile: () => Promise.resolve(null),
     };
-    return { asked, start: usageWatcherOf({ runners, clock, hc, host }) };
+    const exec = () => Promise.resolve({ code: 1, stdout: "", stderr: "not asked in this test" });
+    return { asked, start: usageWatcherOf({ runners, clock, hc, exec, host }) };
   };
 
-  it("has a usage part for Claude Code and none for Pi", () => {
+  it("asks the agent's own claude for the limits, on the terminal's machine, once a Claude Code terminal is bound", async () => {
+    const session = "0b1c2d3e-0000-4000-8000-000000000000";
+    const transcript = `/home/me/.claude/projects/-work/${session}.jsonl`;
+    const boundRunners: HelperRunners = {
+      runnerFor: () => ({ run: async (args) => ran(args[0] === "bind" ? `${session}\n${transcript}\n` : "") }),
+    };
+    const foreground = { pid: 42, name: "claude", argv: ["claude"], cwd: "/work" };
+    const hc = () => Promise.resolve({ code: 0, stdout: JSON.stringify({ foreground, turn: 1 }), stderr: "" });
+    const calls: { command: string; args: string[]; on: string | null | undefined }[] = [];
+    const exec = (command: string, args: string[] = [], options?: { on?: string | null }) => {
+      calls.push({ command, args, on: options?.on });
+      return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+    };
+    const clock = { now: () => 0, sleep: () => new Promise<void>(() => undefined) };
+    const host = {
+      appHome: () => "/app",
+      readTextFile: () => Promise.resolve(null),
+      writeTextFile: () => Promise.resolve(null),
+    };
+    const start = usageWatcherOf({ runners: boundRunners, clock, hc, exec, host });
+    const watch = start(target("box/t1", "box"), () => undefined);
+    for (let turn = 0; turn < 50 && calls.length === 0; turn += 1)
+      await new Promise((resolve) => setImmediate(resolve));
+    watch?.close();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.command, "sh");
+    assert.equal(calls[0]?.on, "box");
+    assert.deepEqual(calls[0]?.args.slice(2), ["claude-limits", "/work", "/home/me/.claude", "claude"]);
+    assert.equal(calls[0]?.args[1]?.includes("--strict-mcp-config"), true);
+  });
+
+  it("has a usage part for Claude Code and for Pi", () => {
     assert.notEqual(harnessFor(CLAUDE)?.usage, undefined);
-    assert.notEqual(harnessFor(PI), undefined);
-    assert.equal(harnessFor(PI)?.usage, undefined);
+    assert.notEqual(harnessFor(PI)?.usage, undefined);
   });
 
   it("starts a watch of a Claude Code terminal, which asks Herdr about the terminal", async () => {
@@ -289,17 +321,111 @@ describe("the watches the registry starts", () => {
     assert.deepEqual(asked, [["get", "t1", "--json"]]);
   });
 
-  it("starts nothing, and asks Herdr about nothing, for Pi or a program no harness is known for", async () => {
+  it("starts nothing, and asks Herdr about nothing, for a program no harness is known for", async () => {
     const { asked, start } = wire();
-    assert.equal(
-      start(target("t1", null, PI), () => undefined),
-      undefined,
-    );
     assert.equal(
       start(target("t2", null, "shell"), () => undefined),
       undefined,
     );
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(asked, []);
+  });
+
+  it("starts a watch of a Pi terminal that publishes the usage its session file recorded, read through the helper of its machine", async () => {
+    const session = "01a28c06-bb9a-77ca-a9f1-abfbdb4cb532";
+    const file = `/home/me/.pi/agent/sessions/--work--/${session}.jsonl`;
+    const reply = JSON.stringify({
+      type: "message",
+      message: {
+        role: "assistant",
+        model: "claude-sonnet-4-5",
+        usage: { input: 10, output: 2, cacheRead: 100, cacheWrite: 5, cost: { total: 0.25 } },
+      },
+    });
+    const runs: { target: unknown; args: string[] }[] = [];
+    const piRunners: HelperRunners = {
+      runnerFor: (target) => ({
+        run: async (args) => {
+          runs.push({ target, args });
+          const first = runs.length === 1;
+          return ran(
+            (first ? `L\t0\t0\t${reply.length + 1}\t${reply}\n` : "") +
+              `F\t0\t${reply.length + 1}\t${reply.length + 1}\t0\t${first ? 0 : ""}\t801:1a2b3c\n`,
+          );
+        },
+      }),
+    };
+    // `hc get --json` of a Pi herdr-core started: Pi rewrites its title, so only the top-level argv keeps its flags.
+    const described = {
+      pid: 1304,
+      argv: ["pi", "--offline", "--no-context-files", "--session", file],
+      foreground: { argv: ["pi"], cwd: "/work", name: "pi", pid: 1304 },
+      status: null,
+      turn: 0,
+    };
+    const hc = () => Promise.resolve({ code: 0, stdout: JSON.stringify(described), stderr: "" });
+    const host = {
+      appHome: () => "/app",
+      readTextFile: () => Promise.resolve(null),
+      writeTextFile: () => Promise.resolve(null),
+    };
+    const clock = { now: () => 0, sleep: () => new Promise<void>(() => undefined) };
+    const published: UsageSnapshot[] = [];
+    const exec = () => Promise.resolve({ code: 1, stdout: "", stderr: "Pi's usage runs no program" });
+    const watch = usageWatcherOf({ runners: piRunners, clock, hc, exec, host })(
+      target("box/t4", "box", PI),
+      (snapshot) => published.push(snapshot),
+    );
+    for (let tick = 0; tick < 20; tick += 1) await new Promise((resolve) => setImmediate(resolve));
+    watch?.close();
+    assert.deepEqual(runs[0]?.target, { terminal: "box/t4", machine: "box", local: false });
+    assert.deepEqual([runs[0]?.args[0], runs[0]?.args[1]], ["follow", "/home/me/.pi/agent/sessions"]);
+    const last = published.at(-1);
+    assert.deepEqual(
+      { agent: last?.agent, model: last?.model, tokens: last?.tokens, costUsd: last?.costUsd, context: last?.context },
+      {
+        agent: "pi",
+        model: "claude-sonnet-4-5",
+        tokens: { input: 10, output: 2, cacheRead: 100, cacheWrite: 5 },
+        costUsd: 0.25,
+        context: null,
+      },
+    );
+  });
+
+  it("starts a watch of a Pi typed into a shell that runs no helper and publishes nothing, as hc never saw its flags", async () => {
+    const runs: string[][] = [];
+    const piRunners: HelperRunners = {
+      runnerFor: () => ({
+        run: async (args) => {
+          runs.push(args);
+          return ran("");
+        },
+      }),
+    };
+    // `hc get --json` of a Pi typed into an hc shell: the started process is the shell, the foreground's argv only `pi`.
+    const described = {
+      pid: 1069,
+      argv: ["bash"],
+      foreground: { argv: ["pi"], cwd: "/work", name: "pi", pid: 1097 },
+      status: null,
+      turn: 0,
+    };
+    const hc = () => Promise.resolve({ code: 0, stdout: JSON.stringify(described), stderr: "" });
+    const host = {
+      appHome: () => "/app",
+      readTextFile: () => Promise.resolve(null),
+      writeTextFile: () => Promise.resolve(null),
+    };
+    const clock = { now: () => 0, sleep: () => new Promise<void>(() => undefined) };
+    const published: UsageSnapshot[] = [];
+    const exec = () => Promise.resolve({ code: 1, stdout: "", stderr: "Pi's usage runs no program" });
+    const watch = usageWatcherOf({ runners: piRunners, clock, hc, exec, host })(
+      target("box/t4", "box", PI),
+      (snapshot) => published.push(snapshot),
+    );
+    for (let tick = 0; tick < 20; tick += 1) await new Promise((resolve) => setImmediate(resolve));
+    watch?.close();
+    assert.deepEqual([runs, published], [[], []]);
   });
 });

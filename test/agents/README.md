@@ -21,11 +21,12 @@ sh test/agents/run.sh midcall    # no Herdr: how the parent's transcript holds t
 sh test/agents/run.sh paste      # the chat's field for Claude Code on a second core reached as another machine: ctrl+v with a PNG and then two files on the X clipboard draws the chips, sends no key, and the send delivers the picture to the machine's transcript and copies the files beside the terminal; paste/
 sh test/agents/run.sh bg         # no app: Claude Code in a herdr-core terminal sent to the background with /bg; which session files name which session, the process tree, HC_TERMINAL_ID and the transcript the next turn grows; bg/
 sh test/agents/run.sh editor     # no agent: the editor mods installed with bin/install into a scratch app home; a typed change saved with cmd-s and with the Save button, a file on another machine read-only until Edit, the changes list and a commit from its box, the file tree with a new file, the search; editor/
+sh test/agents/run.sh chat-remote  # Claude Code's pane turned into its chat and back, idle and while a turn runs, on this computer and on a second core in a workspace of that core, and the mods reinstalled while a toggle runs: its Unplaced row, its agent card (by the sidebar's rule and drawn), the chat toggle's log and how long each toggle took; chat-remote/
 ```
 
 Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
 `pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `effect/` for the `effect` mode, `host-probe/` for the `host-probe` mode, `loops/` for the `loops` mode,
-`engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `handback/` for the `handback` mode, `bg/` for the `bg` mode, `editor/` for the `editor` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
+`engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `handback/` for the `handback` mode, `bg/` for the `bg` mode, `editor/` for the `editor` mode, `chat-remote/` for the `chat-remote` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
 give each its own `AGENTS_OUT` so their output does not mix.
 
 ## The report
@@ -387,6 +388,17 @@ What Herdr 0.1.21 answers:
 - Parking a tab's only terminal removes the tab; `terminals()` still lists the terminal and its process is alive (the
   sidebar shows it under Unplaced), and its old pane id is gone, so nothing can be split in its place.
 
+## The idle readings
+
+`run.sh idle` runs `idle-proof.sh`: four Claude Codes on the fake server, each with one finished turn, in four tabs behind a
+fifth one. It reads the CPU time each process name uses over a minute (`IDLE_SECONDS`) with the four terminals hidden, turns
+each pane into its chat, hides them and reads again; each reading is an `idle-cpu:` line, in milliseconds of CPU per second.
+With `IDLE_TIMERS=1` it counts instead how many repeating timers of each period the four hidden chats run (`idle-timers:`
+lines). It judges no reading. To compare two commits, run both checkouts at the same time, so both meet the same load:
+
+    AGENTS_OUT=<dir a> sem --id se-heavy -j 2 --fg sh <checkout a>/test/agents/run.sh idle
+    AGENTS_OUT=<dir b> sem --id se-heavy -j 2 --fg sh <checkout b>/test/agents/run.sh idle
+
 ## The composer proof
 
 `run.sh composer` runs `composer-proof.sh` in the same container as the `herdr` mode: Claude Code on its fake server in
@@ -409,8 +421,13 @@ hold is a failed line of the report, and the checks that wait on it are skipped:
   fake model server was sent the command's text. The pick's shot shows the field as `/hello-there `.
 - Typing `@pla` opens the files with a row named `notes/plan.md`, again above Send; Tab picks it, `please` is typed and
   Return sends: a user line of the transcript reads exactly `@notes/plan.md please`.
+- Another tab is shown and the chat's again: a text typed next, with no click, goes out. The mods are then installed again
+  four times over the open chat, and a text typed after each, and one typed after another tab and back, go out too.
 
-The shots, `00-prompt-line.png` to `08-after-send.png`, go to `$AGENTS_OUT/composer/shots` and the log to
+Last, `/clear` starts another conversation in the terminal three times, and what is typed after each, with no click, must go
+out.
+
+The shots, `00-prompt-line.png` to `14-typed-after-clear-3.png`, go to `$AGENTS_OUT/composer/shots` and the log to
 `$AGENTS_OUT/composer/composer-proof.log`. The accessibility tree names only buttons, so what no check reads is read
 from the shots: the placeholder (`Ask anything. @ files, / commands`), which row is highlighted and the look of the rows.
 Run it with `sem --id se-heavy --fg sh test/agents/run.sh composer`.
@@ -879,6 +896,69 @@ The image carries ripgrep (a layer of its own in the `Dockerfile`), which the Se
 outside the repository (`/tmp/editor-local`, `/tmp/editor-remote`) keep the repository's one change the cmd-s file. Shots
 go to `$AGENTS_OUT/editor/shots`, the log to `editor-proof.log`. Run it with `sem --id se-heavy -j 1 --fg sh
 test/agents/run.sh editor`; a run takes about two minutes.
+
+## The chat-remote proof
+
+`run.sh chat-remote` runs `chat-remote-proof.sh`: Claude Code on the fake server, idle (no prompt sent), in a tab with a
+second pane (a `sleep` terminal on its right), first on this computer (the Default workspace) and then on a second
+herdr-core reached as another machine (`hc machine add --via`, as `paste` does), with this checkout's Workspaces layout, the
+agents plugin and the probe mod (`probe-lib.sh`, the probe `herdr.sh` also reads) installed in a scratch app home. The second
+core's part runs with a workspace whose core is that machine active. No harness mode makes one active, so the run writes
+the store the sidebar follows (`<app home>/workspaces/workspaces.json`) and chooses the workspace in the workspace popup with
+the pointer. It observes: it changes no file of the checkout, and a check that fails is a finding, kept failed.
+
+For each place the pane is turned into its chat and back with `chat.toggle` five times while Claude Code is idle, twice
+after one finished turn and once while a turn runs (the fake server's held prompt, a `sleep 600` tool call, stopped with
+Escape afterwards). On the second core the toggle that turns the pane back is then pressed while `bin/install` installs the
+mods over the running app: a `cp` first on the install's `PATH` presses it as the install is about to write the chat toggle's
+mod. Up to three reinstalls move the press against that write until it falls between the toggle's start and end lines. The
+pane is then turned into its chat and back five more times.
+
+Last, a reload cuts the toggle while it turns the second core's pane into its chat, between `terminal.park` and
+`pane.split`. The app reloads a mod some hundreds of milliseconds after its files are written, longer than a whole
+toggle, so the run first measures that delay (it writes the chat mod's manifest over itself three times and reads the
+app's warning of stranded script tasks) and then has the `cp` shim write the manifest, the last of the mod's files, wait
+the delay less 70 ms, press the toggle and hold the install for 2 s, so no later write moves the reload. Up to three
+installs move the press by 60 ms until the next instance of the chat mod repairs the terminal and no chat pane stands.
+The one that does, or the third, is recorded with the first state of the window from the reload on that shows the terminal
+in no pane and no chat pane, and the state after the repair. The pane is then turned into its chat and back five more
+times. The probe mod looks every 100 ms in this mode.
+
+After each toggle, once it has ended in its log (or 20 s passed) and the probe has logged the window, the run writes one
+record to `$AGENTS_OUT/chat-remote/states.jsonl` and prints it: the active workspace, the shared `chat.panes` pairs, the
+terminal's `terminals()` row (address as written, `status`, `state`, labels) and any other row with the same terminal id,
+`agents()` for it, its agent card, whether an Unplaced row names it, the `chat-toggle:` lines of every `<app home>/logs/*.log`
+not printed before, and the milliseconds from `chat.toggle` until the probe shows the chat pane in the terminal's place or
+the terminal back in its tab (the probe looks every 300 ms, so a time is good to about half a second). The record of the
+toggle pressed during the reinstall also holds the time the mod was written and the app log's lines around the press.
+
+The card and the Unplaced row are each read two ways. By the rule: `visibleAgents` over `withChatAgents` for the card and
+`unplacedTerminals` for the row, the checkout's own functions over the window's data, with the app's store and active
+workspace. Drawn: a shot of the sidebar (`shots/*.png`), since the accessibility tree names only buttons. The pixels are cut
+from control shots taken before any toggle, and checked there:
+
+- the "Unplaced" header from a shot taken while a terminal no space holds exists (`hc run --bg`), found in it and not in the
+  shot without it;
+- each place's card (its last line, the space's badge and name) from what differs between the shot with the card's pane
+  focused and the shot with the other pane focused, found in both and nowhere once the card is painted over.
+
+An oracle that fails is removed, so every check that reads it fails as unreadable.
+
+Each line of the report names its place and phase. A fact that could not be read (a shot, a record, a log line, the judge
+itself) fails its check.
+
+| Check, for each place and phase | Held when |
+|---|---|
+| no Unplaced row names the terminal | the rule and the shots name none of the states where the pane is turned into its chat, nor the one the toggle pressed during the reinstall leaves |
+| the terminal keeps its agent card | in those same states the sidebar's rule lists it once (on its chat pane while parked) and the shot holds the card's pixels |
+| each toggle shows within 5 s | the panes show it in time, and its log lines start it, hold one `landed` line for each step the start line names and end it, with no override |
+| while a turn runs | the terminal reports `working` in both states |
+| in the five idle round trips and the five after the reinstall | no `chat-toggle:` line says an earlier toggle was overridden, and every toggle that started has its end line before the next press |
+| the toggle pressed during the reinstall | the install wrote the chat toggle's mod between the toggle's start and end lines |
+| the cut toggle | the next instance logs a `repair:` line, no split landed and the tab holds no chat pane; from the reload on the window showed the terminal in no pane and no chat pane; after the repair it is back in its tab, the repair lands every step and ends, no Unplaced row names it and it keeps its card |
+
+Shots, the log (`chat-remote-proof.log`), the records, the app's logs (`app-logs/`), the probe's log and the installs' output go
+to `$AGENTS_OUT/chat-remote`. Run it with `sem --id se-heavy -j 1 --fg sh test/agents/run.sh chat-remote`.
 
 ## Fake model server: the candidates
 

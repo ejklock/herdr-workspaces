@@ -2,7 +2,7 @@
 type: Issue
 title: Image preview in the editor for a file on another computer
 description: The editor shows an image that lives on another computer by reading its bytes there and caching them in the app home.
-status: open
+status: closed
 timestamp: 2026-12-17T02:29:06Z
 ---
 

@@ -4,7 +4,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { SourceHost } from "@herdr-ade/view-program";
-import { composerFieldSource, fieldAdapters, FIELD_SOURCE, type FieldScreen } from "#adapters/composer.ts";
+import { composerFieldSource, fieldAdapters, FIELD_SOURCE, type EnterTarget } from "#adapters/composer.ts";
 import type { FieldEvents } from "#ui/composer/field.ts";
 import type { FieldCommand, MenuSeen } from "#ui/composer/model.ts";
 import type { Msg } from "#ui/conversation/model.ts";
@@ -12,17 +12,8 @@ import { recordingField } from "./recording-field.ts";
 
 const host: SourceHost = { spawn: () => ({ cancel: () => undefined, is_done: () => true }) };
 
-/** What the screen was asked, in order. */
-function recordingScreen(): { screen: FieldScreen; asked: string[] } {
-  const asked: string[] = [];
-  return {
-    screen: {
-      enter: (text) => void asked.push(`enter ${JSON.stringify(text)}`),
-      takeKeyboard: () => void asked.push("takeKeyboard"),
-    },
-    asked,
-  };
-}
+/** What an Enter acts on: the working agent of t1, whose card shows Stop. */
+const entered: EnterTarget = { target: () => ({ terminal: "t1", status: "working" }), button: () => "stop" };
 
 const changed: Msg = { type: "composer", msg: { type: "changed" } };
 
@@ -33,27 +24,26 @@ function run(adapters: ReturnType<typeof fieldAdapters>, command: FieldCommand):
 
 const COMMANDS: readonly FieldCommand[] = [
   { type: "composer.fillField", terminal: "t1" },
-  { type: "composer.remakeField", placeholder: "Message", focus: true },
-  { type: "composer.takeKeyboard" },
+  { type: "composer.remakeField", placeholder: "Message" },
   { type: "composer.enterKey", text: "hello" },
 ];
 
 describe("the adapters of the field's commands", () => {
   it("has an adapter for every command and no other", () => {
-    const adapters = fieldAdapters(recordingField().field, { draft: () => "" }, recordingScreen().screen);
+    const adapters = fieldAdapters(recordingField().field, { draft: () => "" }, entered);
     assert.deepEqual(new Set(Object.keys(adapters)), new Set(COMMANDS.map(({ type }) => type)));
   });
 
   it("fills the field with the draft the store keeps for the terminal now, and has the card drawn again", () => {
     const { field, told } = recordingField();
-    const adapters = fieldAdapters(field, { draft: (terminal) => `draft of ${terminal}` }, recordingScreen().screen);
+    const adapters = fieldAdapters(field, { draft: (terminal) => `draft of ${terminal}` }, entered);
     assert.deepEqual(run(adapters, { type: "composer.fillField", terminal: "t1" }), changed);
     assert.deepEqual(told, ['fill t1 "draft of t1"']);
   });
 
   it("fills even with the text the field already holds, since the terminal is what changed", () => {
     const { field, told } = recordingField({ holds: "t0", text: "" });
-    run(fieldAdapters(field, { draft: () => "" }, recordingScreen().screen), {
+    run(fieldAdapters(field, { draft: () => "" }, entered), {
       type: "composer.fillField",
       terminal: "t1",
     });
@@ -61,52 +51,34 @@ describe("the adapters of the field's commands", () => {
     assert.equal(field.holds(), "t1");
   });
 
-  it("makes an empty field again for the placeholder, with the keyboard the command names", () => {
+  it("makes an empty field again for the placeholder, and has the card drawn again", () => {
     const { field, told } = recordingField({ holds: "t1", text: "", placeholder: "Ask anything" });
-    const adapters = fieldAdapters(field, { draft: () => "" }, recordingScreen().screen);
-    assert.deepEqual(run(adapters, { type: "composer.remakeField", placeholder: "Message", focus: true }), changed);
-    assert.deepEqual(told, ["remake Message true"]);
+    const adapters = fieldAdapters(field, { draft: () => "" }, entered);
+    assert.deepEqual(run(adapters, { type: "composer.remakeField", placeholder: "Message" }), changed);
+    assert.deepEqual(told, ["remake Message"]);
     assert.equal(field.placeholder(), "Message");
-  });
-
-  it("makes the field again without the keyboard when the command names none", () => {
-    const { field, told } = recordingField();
-    run(fieldAdapters(field, { draft: () => "" }, recordingScreen().screen), {
-      type: "composer.remakeField",
-      placeholder: "Message",
-      focus: false,
-    });
-    assert.deepEqual(told, ["remake Message false"]);
   });
 
   it("leaves a field that got text since the placeholder was read, and answers nothing", () => {
     const { field, told, typed } = recordingField();
     typed("half a thought");
-    const adapters = fieldAdapters(field, { draft: () => "" }, recordingScreen().screen);
-    assert.equal(run(adapters, { type: "composer.remakeField", placeholder: "Message", focus: true }), undefined);
+    const adapters = fieldAdapters(field, { draft: () => "" }, entered);
+    assert.equal(run(adapters, { type: "composer.remakeField", placeholder: "Message" }), undefined);
     assert.deepEqual(told, []);
     assert.equal(field.value(), "half a thought");
   });
 
   it("leaves a field that already says the placeholder, and answers nothing", () => {
     const { field, told } = recordingField({ placeholder: "Message" });
-    const adapters = fieldAdapters(field, { draft: () => "" }, recordingScreen().screen);
-    assert.equal(run(adapters, { type: "composer.remakeField", placeholder: "Message", focus: true }), undefined);
+    const adapters = fieldAdapters(field, { draft: () => "" }, entered);
+    assert.equal(run(adapters, { type: "composer.remakeField", placeholder: "Message" }), undefined);
     assert.deepEqual(told, []);
   });
 
-  it("asks the screen to give the keyboard, and has the card drawn again", () => {
-    const { screen, asked } = recordingScreen();
-    const adapters = fieldAdapters(recordingField().field, { draft: () => "" }, screen);
-    assert.deepEqual(run(adapters, { type: "composer.takeKeyboard" }), changed);
-    assert.deepEqual(asked, ["takeKeyboard"]);
-  });
-
-  it("asks the screen to send the text the field held for Enter the menu left, and answers nothing", () => {
-    const { screen, asked } = recordingScreen();
-    const adapters = fieldAdapters(recordingField().field, { draft: () => "" }, screen);
-    assert.equal(run(adapters, { type: "composer.enterKey", text: "hello" }), undefined);
-    assert.deepEqual(asked, ['enter "hello"']);
+  it("answers Enter the menu left with the text the field held at the press and what is read as the command runs", () => {
+    const adapters = fieldAdapters(recordingField().field, { draft: () => "" }, entered);
+    const msg = { type: "submit", text: "hello", button: "stop", terminal: "t1", status: "working" };
+    assert.deepEqual(run(adapters, { type: "composer.enterKey", text: "hello" }), { type: "composer", msg });
   });
 });
 
@@ -152,8 +124,20 @@ describe("the field as a source of messages", () => {
   it("sends the text of each change with what the menu follows, after the hook that keeps the draft", () => {
     const log: string[] = [];
     const heard = heardFrom((listener) => listener.changed("he"), log);
-    assert.deepEqual(heard, [{ type: "composer", msg: { type: "fieldChanged", text: "he", menu: FOLLOWED } }]);
+    assert.deepEqual(heard, [
+      { type: "composer", msg: { type: "fieldChanged", terminal: undefined, text: "he", menu: FOLLOWED } },
+    ]);
     assert.deepEqual(log, ['edited "he"', "followed", "message"]);
+  });
+
+  it("sends each change with the terminal whose draft the field holds, which the seat's terminal may not be", () => {
+    const recording = recordingField({ holds: "t2" });
+    const heard: Msg[] = [];
+    composerFieldSource(recording.field, seat()).start((msg) => void heard.push(msg), host);
+    recording.heard()?.changed("he");
+    assert.deepEqual(heard, [
+      { type: "composer", msg: { type: "fieldChanged", terminal: "t2", text: "he", menu: FOLLOWED } },
+    ]);
   });
 
   it("sends Enter with the text the field held and what the menu follows, with Shift or without", () => {

@@ -21,6 +21,7 @@ import {
   remembered,
   repairKeep,
   resolve,
+  terminalsOf,
   type PaneRow,
   type PendingSwap,
   type Step,
@@ -680,5 +681,19 @@ describe("the chat panes kept across a restart", () => {
         ["pOther", "tB"],
       ],
     );
+  });
+});
+
+describe("the terminals the steps of a toggle name", () => {
+  it("are each named once, in order, and none for a close or a focus", () => {
+    const steps: readonly (Step | PendingSwap)[] = [
+      { command: "pane.focus", args: { pane: "p1" } },
+      { command: "terminal.park", args: { terminal: "tA" } },
+      { command: "pane.split", args: { pane: "p2", direction: "right", mod: "chat-view", props: { terminal: "tA" } } },
+      { swapLeft: "chat", terminal: "tA" },
+      { command: "terminal.keep", args: { terminal: "dev/t5", place: "right" } },
+      { command: "pane.close", args: { pane: "p9" } },
+    ];
+    assert.deepEqual(terminalsOf(steps), ["tA", "dev/t5"]);
   });
 });

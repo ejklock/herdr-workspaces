@@ -1,7 +1,7 @@
 // The root program's `update` as a table of messages: it imports no kit and no Herdr, so it runs on its own.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import type { Turn } from "@herdr-ade/agent-port";
+import type { AgentRequest, Turn } from "@herdr-ade/agent-port";
 import type { ImageSource } from "#chat-view/images.ts";
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
 import { initialModel, type Command, type Model, type Msg, type Seen } from "#ui/conversation/model.ts";
@@ -34,7 +34,7 @@ const shown = (over: Partial<ShownTerminal> = {}): ShownTerminal => ({
   ...over,
 });
 
-const seen = (over: Partial<Seen> = {}): Seen => ({ shown: shown(), open: ["t1"], recheck: false, ...over });
+const seen = (over: Partial<Seen> = {}): Seen => ({ shown: shown(), open: ["t1"], recheck: undefined, ...over });
 
 /** Runs messages through `update` one by one; every command asked for is kept, in the order asked. */
 function run(msgs: readonly Msg[], from: Model = initialModel) {
@@ -63,7 +63,8 @@ describe("what the session reports to the root program", () => {
     const { model, commands } = run([{ type: "sessionChanged", state: a }]);
     assert.notEqual(model, initialModel);
     assert.equal(model.session, a);
-    assert.deepEqual(commands, [[]]);
+    // The message drawn before it held the keyboard, if the chat had it.
+    assert.deepEqual(commands, [[{ type: "keyboard.viewLeft" }]]);
   });
 
   it("gives a new model for a change equal to the one shown, so the change is drawn once", () => {
@@ -176,9 +177,9 @@ describe("what the terminal's reading asks the session to look at", () => {
 
   it("asks again when the session is due to be looked at, and not when it stops being due", () => {
     const first = run([{ type: "seen", seen: seen() }]).model;
-    const due = run([{ type: "seen", seen: seen({ recheck: true }) }], first);
+    const due = run([{ type: "seen", seen: seen({ recheck: 1000 }) }], first);
     assert.deepEqual(due.commands, [[observe()]]);
-    const settled = run([{ type: "seen", seen: seen({ recheck: false }) }], due.model);
+    const settled = run([{ type: "seen", seen: seen({ recheck: undefined }) }], due.model);
     assert.notEqual(settled.model, due.model);
     assert.deepEqual(settled.commands, [[]]);
   });
@@ -186,11 +187,121 @@ describe("what the terminal's reading asks the session to look at", () => {
   it("asks nothing for a reading that stays due", () => {
     const due = run([
       { type: "seen", seen: seen() },
-      { type: "seen", seen: seen({ recheck: true }) },
+      { type: "seen", seen: seen({ recheck: 1000 }) },
     ]);
-    const again = run([{ type: "seen", seen: seen({ recheck: true }) }], due.model);
+    const again = run([{ type: "seen", seen: seen({ recheck: 1000 }) }], due.model);
     assert.equal(again.model, due.model);
     assert.deepEqual(again.commands, [[]]);
+  });
+
+  it("asks again for another due period, with no reading in between that found none", () => {
+    const due = run([
+      { type: "seen", seen: seen() },
+      { type: "seen", seen: seen({ recheck: 1000 }) },
+    ]);
+    const next = run([{ type: "seen", seen: seen({ recheck: 31_000 }) }], due.model);
+    assert.deepEqual(next.commands, [[observe()]]);
+  });
+
+  it("asks for a due period whose key is 0", () => {
+    const first = run([{ type: "seen", seen: seen() }]).model;
+    const { commands } = run([{ type: "seen", seen: seen({ recheck: 0 }) }], first);
+    assert.deepEqual(commands, [[observe()]]);
+  });
+});
+
+const request: AgentRequest = {
+  kind: "question",
+  tabs: [{ label: "Parser", answered: false }],
+  tab: 0,
+  text: "Which parser?",
+  multiple: false,
+  options: [{ label: "Alpha", description: undefined, ticked: undefined, chosen: false }],
+  ownAnswer: false,
+  ownOpen: false,
+  cursor: undefined,
+  same: "parser",
+};
+
+const read: Msg = { type: "request", msg: { type: "looked", terminal: "t1", request, current: "t1" } };
+
+describe("a message of the request card", () => {
+  it("is taken by the card's part of the program, which asks its commands", () => {
+    const { model, commands } = run([read]);
+    assert.deepEqual(model.request.shown?.request, request);
+    assert.strictEqual(model.composer, initialModel.composer);
+    assert.deepEqual(commands, [[{ type: "request.clearOwn" }]]);
+    assert.deepEqual(model.keyboard, { asks: 2, due: 2, picked: false, endsAtAnotherPane: false });
+  });
+
+  it("asks for a read of the screen at each tick of a waiting agent, and keeps the model", () => {
+    const watch: Msg = { type: "request", msg: { type: "watch", waiting: { terminal: "t1", turns } } };
+    const asked = [{ type: "request.look", terminal: "t1", turns }];
+    const ticks = run([watch, watch]);
+    assert.strictEqual(ticks.model, initialModel);
+    assert.deepEqual(ticks.commands, [asked, asked]);
+  });
+
+  it("takes the card's Esc for the whole chat in the same step, so the chat's own Esc does nothing for that press", () => {
+    const card = run([{ type: "sessionChanged", state: conversation() }, read]).model;
+    const escaped = run([{ type: "request", msg: { type: "key", key: "escape", turns, at: 5000 } }], card);
+    assert.deepEqual(
+      escaped.commands[0]?.map((command) => command.type),
+      ["request.answer"],
+    );
+    const interrupting: Msg = {
+      type: "composer",
+      msg: {
+        type: "escape",
+        at: 5100,
+        terminal: "t1",
+        status: "working",
+        menuOpen: false,
+        fieldDrawn: true,
+        entries: [],
+        subAgentShown: false,
+        pinned: false,
+        stopping: false,
+      },
+    };
+    assert.deepEqual(run([interrupting], escaped.model).commands, [[]]);
+    assert.deepEqual(
+      run([interrupting], card).commands[0]?.map((command) => command.type),
+      ["composer.interrupt"],
+    );
+  });
+});
+
+describe("a message of the sub-agent's part", () => {
+  const choose: Msg = { type: "subAgent", msg: { type: "choose", callId: "a" } };
+
+  it("is taken by that part of the program, which asks its commands", () => {
+    const { model, commands } = run([choose]);
+    assert.equal(model.subAgent.shown, "a");
+    assert.strictEqual(model.composer, initialModel.composer);
+    assert.deepEqual(commands, [[{ type: "subAgent.open", callId: "a" }]]);
+  });
+
+  it("keeps the model when it changes nothing: the same choice, an answer, and a watch that read nothing", () => {
+    const chosen = run([choose]).model;
+    const after = run(
+      [
+        choose,
+        { type: "subAgent", msg: { type: "answered", command: "subAgent.open", outcome: "done" } },
+        { type: "subAgent", msg: undefined },
+      ],
+      chosen,
+    );
+    assert.strictEqual(after.model, chosen);
+    assert.deepEqual(after.commands, [[], [], []]);
+  });
+
+  it("asks for an earlier page at a tick of a pinned pane that has not found its sub-agent, and keeps the model", () => {
+    const pinned = run([{ type: "subAgent", msg: { type: "pin", callId: "a" } }]).model;
+    const tick: Msg = { type: "subAgent", msg: { type: "watch", found: false, earlier: "available" } };
+    const ticks = run([tick], pinned);
+    assert.strictEqual(ticks.model, pinned);
+    assert.deepEqual(ticks.commands, [[{ type: "subAgent.loadEarlier" }]]);
   });
 });
 

@@ -18,6 +18,7 @@ export function initModel(seed: Seed): Step {
     spaces: seed.spaces,
     panes: seed.panes,
     terminals: seed.terminals,
+    chatPanes: seed.chatPanes,
     layouts: seed.layouts,
     active: seed.active,
     home: seed.home,

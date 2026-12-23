@@ -29,6 +29,8 @@ import {
   type Chat,
 } from "./card-driver.ts";
 
+const { listedAgents, terminals } = await import("./bench-herdr.ts");
+
 afterEach(resetBench);
 
 const IDLE_PLACEHOLDER = "Ask anything. @ files, / commands";
@@ -72,6 +74,30 @@ describe("what the field says while empty", () => {
     const chat = await openChat("idle");
     assert.equal(fieldOf(chat).placeholder, IDLE_PLACEHOLDER);
     await becomes(chat, "working", WORKING_PLACEHOLDER);
+  });
+
+  it("names the program the terminal runs now from the one draw that finds it changed", async () => {
+    const chat = await openChat("working");
+    await becomes(chat, "working", WORKING_PLACEHOLDER);
+    const [row] = terminals();
+    assert.ok(row !== undefined);
+    row.program = { ...row.program, name: "Codex" };
+    await drawnOnce(chat.view, chat.cx);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(fieldOf(chat).placeholder, "Message Codex — Enter to steer, Ctrl+Enter to queue");
+  });
+
+  it("stays, in the same field, while the terminal is out of the app's list and its agent still reports a status", async () => {
+    const chat = await openChat("working");
+    listedAgents.push({ address: chat.terminal, status: "working", program: { name: "Claude Code" } } as never);
+    await quiet(chat);
+    const kept = fieldOf(chat);
+    listTerminals([]);
+    await quiet(chat);
+    assert.equal(fieldOf(chat), kept);
+    listTerminals([chat.terminal], "working");
+    await quiet(chat);
+    assert.equal(fieldOf(chat), kept);
   });
 
   it("is made again for a new line, and lets go of the field it replaces", async () => {

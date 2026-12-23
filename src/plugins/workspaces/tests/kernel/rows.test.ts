@@ -388,8 +388,8 @@ test("first listed space: a local space comes before the spaces under another ma
 
 const ready = (...names) => names.map((name) => ({ name, layout: "ready" }));
 
-const unplacedAddresses = (store, activeId, terminals, spaces, machines) =>
-  unplacedTerminals(store, activeId, terminals, spaces, machines).map((t) => t.address);
+const unplacedAddresses = (store, activeId, terminals, spaces, machines, shared = undefined, panes = []) =>
+  unplacedTerminals(store, activeId, terminals, spaces, machines, shared, panes).map((t) => t.address);
 
 test("unplaced terminals: a live terminal with no space label is listed in Default", () => {
   assert.deepEqual(unplacedAddresses(cores, undefined, [term("t4m", {})], [hostSpace("sp1")], ready(null)), ["t4m"]);
@@ -477,6 +477,60 @@ test("unplaced terminals: a stale label counts only once its machine layout is r
 test("unplaced terminals: labels absent or not an object count as no label", () => {
   const odd = [term("t4m", undefined), term("t5m", "x"), term("t6m", null)];
   assert.deepEqual(unplacedAddresses(cores, undefined, odd, [], []), ["t4m", "t5m", "t6m"]);
+});
+
+const parkedPane = { pane: "p9", mod: "chat-view" };
+
+test("unplaced terminals: a terminal parked behind a listed chat pane is not listed", () => {
+  assert.deepEqual(
+    unplacedAddresses(cores, undefined, [term("t4m", {})], [], ready(null), [["p9", "t4m"]], [parkedPane]),
+    [],
+  );
+});
+
+test("unplaced terminals: a terminal whose chat pane is gone is listed again", () => {
+  assert.deepEqual(unplacedAddresses(cores, undefined, [term("t4m", {})], [], ready(null), [["p9", "t4m"]], []), [
+    "t4m",
+  ]);
+});
+
+test("unplaced terminals: a pair whose pane is listed but is not a chat pane leaves the terminal listed", () => {
+  const panes = [{ pane: "p9", mod: "editor" }, { pane: "p9" }];
+  assert.deepEqual(unplacedAddresses(cores, undefined, [term("t4m", {})], [], ready(null), [["p9", "t4m"]], panes), [
+    "t4m",
+  ]);
+});
+
+test("unplaced terminals: another machine's terminal behind a listed chat pane is not listed in its workspace", () => {
+  const all = [term("dev/t5", {}), term("dev/t6", {})];
+  const store = { ...cores, workspaces: [{ id: "dev", name: "Dev", machine: "dev" }] };
+  assert.deepEqual(unplacedAddresses(store, "dev", all, [], ready("dev"), [["p9", "dev/t5"]], [parkedPane]), [
+    "dev/t6",
+  ]);
+  assert.deepEqual(unplacedAddresses(cores, undefined, all, [], ready("dev"), [["p9", "dev/t5"]], [parkedPane]), [
+    "dev/t6",
+  ]);
+});
+
+test("unplaced terminals: a shared value that is no list of pairs changes nothing", () => {
+  const rows = [term("t4m", {})];
+  for (const shared of [undefined, null, "p9", { p9: "t4m" }, [["p9"]], [["p9", "t4m", "x"]], [[9, "t4m"]], [null]])
+    assert.deepEqual(unplacedAddresses(cores, undefined, rows, [], ready(null), shared, [parkedPane]), ["t4m"]);
+});
+
+test("unplaced terminals: only the terminal a pair names is left out, the others stay listed", () => {
+  assert.deepEqual(
+    unplacedAddresses(
+      cores,
+      undefined,
+      [term("t4m", {}), term("t5m", {})],
+      [],
+      ready(null),
+      [["p9", "t5m"]],
+      [parkedPane],
+    ),
+    ["t4m"],
+  );
 });
 
 test("place label: the hc arguments label the terminal with the space's own-machine id", () => {

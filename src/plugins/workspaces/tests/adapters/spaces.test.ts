@@ -8,9 +8,12 @@
 // | place a terminal        | hc exits 0; exits non-zero with and without stderr; throws | the space is selected; the toast says why            |
 // | saved folds             | a list; text that is no JSON; a list with a non-text id    | the ids; none for the unreadable                     |
 // | terminal facts          | a terminal with labels, a name, a cwd and a program        | the labels are kept                                  |
+// | pane mod                | a pane with a mod, none, a null one and a non-text one     | the mod when text; no mod otherwise                  |
+// | chat toggle's pairs     | nothing shared; a pair shared under the chat toggle's key  | undefined; the shared pairs                          |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
+import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 
 register("../ui/switcher/herdr-state-hooks.mjs", import.meta.url);
 const stub = await import("../ui/switcher/herdr-state-stub.ts");
@@ -270,6 +273,29 @@ describe("what the list reads from the copy's storage and from Herdr", () => {
       },
       { address: "t2", state: "gone", labels: undefined },
     ]);
+  });
+
+  it("carries the mod of a pane that has one, and none for a pane with no mod, a null one or one that is no text", () => {
+    stub.state.panes = [
+      { pane: "p1", terminal: null, tab: "tab1", cwd: null, status: null, mod: "chat-view" },
+      { pane: "p2", terminal: "t2", tab: "tab1", cwd: null, status: null },
+      { pane: "p3", terminal: "t3", tab: "tab1", cwd: null, status: null, mod: null },
+      { pane: "p4", terminal: "t4", tab: "tab1", cwd: null, status: null, mod: 7 },
+    ];
+    const mods = spacesReads.panes().map((p) => [p.pane, p.mod]);
+    assert.deepEqual(mods, [
+      ["p1", "chat-view"],
+      ["p2", undefined],
+      ["p3", undefined],
+      ["p4", undefined],
+    ]);
+    assert.equal("mod" in (spacesReads.panes()[1] ?? {}), false);
+  });
+
+  it("reads the pairs the chat toggle shares, and nothing when nothing is shared", () => {
+    assert.equal(spacesReads.chatPanes(), undefined);
+    stub.state.shared[CHAT_PANES_SHARED] = [["p9", "t1"]];
+    assert.deepEqual(spacesReads.chatPanes(), [["p9", "t1"]]);
   });
 });
 

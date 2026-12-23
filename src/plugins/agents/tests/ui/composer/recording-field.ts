@@ -31,11 +31,16 @@ export function recordingField(initial: { holds?: string; text?: string; placeho
       if (at !== undefined) caret = at;
       told.push(at === undefined ? `set ${JSON.stringify(next)}` : `set ${JSON.stringify(next)} ${at}`);
     },
-    focus: () => void told.push("focus"),
-    remake: (placeholder, focused) => {
-      says = placeholder;
-      told.push(`remake ${placeholder} ${focused}`);
+    placeCaret: (at) => {
+      caret = at;
+      told.push(`caret ${at}`);
     },
+    focus: () => void told.push("focus"),
+    remake: (placeholder) => {
+      says = placeholder;
+      told.push(`remake ${placeholder}`);
+    },
+    unanswered: () => undefined,
     listen: (events) => {
       listener = events;
       listeners += 1;

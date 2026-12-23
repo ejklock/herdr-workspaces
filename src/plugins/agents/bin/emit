@@ -1,7 +1,7 @@
 #!/bin/sh
 # Bundles the chat, chat-view, usage and pane-header mods' sources into one JavaScript file each, without type checking,
 # for a machine with no Herdr app home, such as the release runner. Each mod's entry is src/mods/<mod>/main.ts, which
-# re-exports the mod class from src/<mod>/main.ts; its bundle is
+# re-exports the mod class from src/<mod>/main.ts, or from src/roles/conversation.ts for chat-view; its bundle is
 # build/agents/mods/<mod>/main.js, the mod's own entry file, which holds every module the entry imports. gpui-kit,
 # gpui-base and herdr stay imports of the bundle, as Herdr's mod runtime provides them; the shared bundler,
 # bin/plugin/bundle.mjs at the repository root, bundles everything else, Effect included. The sources use only erasable

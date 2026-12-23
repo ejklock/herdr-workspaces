@@ -82,6 +82,7 @@ export const seed = (extra: Partial<Seed> = {}): Seed => ({
   spaces: [],
   panes: [],
   terminals: [],
+  chatPanes: undefined,
   layouts: [layout(null, "ready")],
   active: undefined,
   home: { shared: undefined, app: "/home/app" },

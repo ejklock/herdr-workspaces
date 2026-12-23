@@ -1,4 +1,4 @@
-# herdr-workspaces
+# Herdr ADE
 
 Herdr desktop app mods and layouts: one window, several workspaces. Read `docs/constitution.md` first.
 

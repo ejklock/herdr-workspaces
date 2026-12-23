@@ -1,5 +1,5 @@
 {
-  "name": "@ejklock/herdr-workspaces",
+  "name": "@ejklock/herdr-ade",
   "version": "0.1.27",
   "description": "A Herdr app layout and mod: a workspace switcher that groups spaces into workspaces across several herdr-core machines.",
   "keywords": [
@@ -24,12 +24,12 @@
     "url": "https://github.com/ejklock/herdr-workspaces/issues"
   },
   "bin": {
-    "herdr-workspaces": "bin/herdr-workspaces.js"
+    "herdr-ade": "bin/herdr-ade.js"
   },
   "files": [
     "NOTICE",
     "bin/install",
-    "bin/herdr-workspaces.js",
+    "bin/herdr-ade.js",
     "bin/plugin/install-files",
     "layouts/Workspaces.json",
     "build/workspaces/mods/workspaces/",

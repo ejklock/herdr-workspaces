@@ -76,3 +76,9 @@
   server asks the questions with `AskUserQuestion`, the permission and the denial with a `Bash` call under
   `--permission-mode default`, and the plan with `ExitPlanMode` under `--permission-mode plan`. Each holds only the
   container's working folder and the harness's own prompts (checked with `grep`).
+- `get-usage-2.1.354-team.json` is the answer Claude Code 2.1.354 printed, on one line, to a `get_usage` control request
+  with `skip_behaviors: true`, sent after `initialize` by the limits reader's own arguments and `--strict-mcp-config` on a
+  machine signed in to a team subscription (one run the owner authorized, captured 2026-12-21). It is pretty-printed
+  here; the test puts it back on one line. `rate_limits` is null although `rate_limits_available` is true, the same with
+  the request sent at once or 3 s or 8 s after `initialize`. It holds a session of zeros and the subscription type, no
+  account data.

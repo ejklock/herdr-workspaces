@@ -2,10 +2,17 @@
 // conversation's transcript while the chat shows the terminal, and reports what the chat should draw. It names no agent:
 // the adapter for the terminal's program supplies the binder, the follower and the conversation. It imports nothing
 // from Herdr, so everything outside the process (`hc`, the helper, the clock) is a fake in its tests.
-import { describeTerminal, type BindableTerminal, type Binding, type Described, type HcRun } from "../bind/bind.ts";
-import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "../follow/follow.ts";
+import {
+  describeTerminal,
+  type BindableTerminal,
+  type Binding,
+  type Described,
+  type HcRun,
+  type Launch,
+} from "#bind/bind.ts";
+import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "#follow/follow.ts";
 import type { CommandsTarget, Foreground } from "@herdr-ade/agent-claude-code";
-import { UNSUPPORTED_MESSAGE } from "../helper/runner.ts";
+import { UNSUPPORTED_MESSAGE } from "#helper/runner.ts";
 import {
   subAgentsOf,
   type CommandsAnswer,
@@ -86,6 +93,11 @@ export type SessionState =
       permissionLabel: string | undefined;
       /** What the agent expects in front of a message to run it as a shell command. */
       shellPrefix: string;
+      /**
+       * The time the binder asked for the reading that started the following of this session; a later reading of the same
+       * session leaves it as it is. Absent when the binder tells none.
+       */
+      askedAt?: number;
     };
 
 /** The first wait after a failed call, doubled with each failure in a row, as the follower's own backoff does. */
@@ -175,13 +187,15 @@ export class ChatSession {
   private refreshedAt = 0;
   /** When the newest message the conversation does not show yet was sent; undefined while it shows every one. */
   private unseenSince: number | undefined;
-  private described: { foreground: Foreground; turn: number } | undefined;
+  private described: { foreground: Foreground; turn: number; launch?: Launch } | undefined;
   private sessionId: string | undefined;
   /** The transcript the terminal's binding names, which tells the agent's config root. */
   private transcript: string | undefined;
   private follower: TranscriptFollower | undefined;
   private conversation: ConversationSource | undefined;
   private source: ImageSource | undefined;
+  /** The time the binder asked for the reading that started the following of the session. */
+  private askedAt: number | undefined;
   private loaded = false;
   private problem: Extract<SessionState, { text: string }> | undefined;
   private notice: string | undefined;
@@ -234,13 +248,19 @@ export class ChatSession {
   }
 
   /**
-   * Whether the shown terminal is due to be asked about again: 30 s have passed on one turn since it last was, or 3 s since a send the conversation does not show yet. The chat
-   * draws once when this turns true and tells the session again after that draw, so its `observe` asks even while nothing else redraws it.
+   * The key of the period in which the shown terminal is due to be asked about again: 30 s have passed on one turn since it
+   * last was, or 3 s since a send the conversation does not show yet. The key is the time of that last ask, so it stays the
+   * same while one period lasts and each ask gives the next period a greater one. A due period withdrawn without an ask, by
+   * `awaitSent` with no send or with a newer one, keeps its key when it comes due again, since the time of the last ask did
+   * not move. The chat tells the session again after a draw that reads a new key, so its `observe` asks even while nothing
+   * else redraws it.
    *
-   * @returns {boolean} True when the next `observe` would ask Herdr about the terminal again.
+   * @returns {number | undefined} The key, which may be 0; undefined while the next `observe` would not ask Herdr about the
+   *   terminal again.
    */
-  recheckDue(): boolean {
-    return this.adapter !== undefined && this.shown !== undefined && this.due(this.deps.clock.now());
+  recheckDue(): number | undefined {
+    const due = this.adapter !== undefined && this.shown !== undefined && this.due(this.deps.clock.now());
+    return due ? this.refreshedAt : undefined;
   }
 
   /**
@@ -401,6 +421,7 @@ export class ChatSession {
         notice: this.notice,
         permissionLabel: conversation.permissionLabel(),
         shellPrefix: conversation.shellPrefix,
+        ...(this.askedAt === undefined ? {} : { askedAt: this.askedAt }),
       };
     }
     if (this.problem !== undefined) return this.problem;
@@ -429,6 +450,7 @@ export class ChatSession {
     this.follower = undefined;
     this.conversation = undefined;
     this.source = undefined;
+    this.askedAt = undefined;
     this.loaded = false;
     this.problem = undefined;
     this.notice = undefined;
@@ -452,7 +474,11 @@ export class ChatSession {
       void this.askAgainLater(generation, refresh, () => this.refresh());
       return;
     }
-    this.described = { foreground: answer.foreground, turn: answer.turn };
+    this.described = {
+      foreground: answer.foreground,
+      turn: answer.turn,
+      ...(answer.launch === undefined ? {} : { launch: answer.launch }),
+    };
     await this.bind(generation, refresh);
   }
 
@@ -467,6 +493,7 @@ export class ChatSession {
       local: shown.local,
       foreground: described.foreground,
       turn: described.turn,
+      ...(described.launch === undefined ? {} : { launch: described.launch }),
     });
     if (generation !== this.generation || refresh !== this.refreshes) return;
     if (binding.kind === "bound") {
@@ -528,6 +555,7 @@ export class ChatSession {
     this.source = { target, transcript: binding.transcript };
     this.sessionId = binding.sessionId;
     this.transcript = binding.transcript;
+    this.askedAt = binding.askedAt;
     this.conversation = adapter.newConversation();
     this.loaded = false;
     this.problem = undefined;

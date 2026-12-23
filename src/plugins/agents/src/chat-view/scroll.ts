@@ -1,76 +1,133 @@
-// What the chat does as its scroll area moves, decided from the area's own numbers so it can be tested as data: stay
-// pinned to the newest row while it arrives, show the jump-to-latest button once the person scrolled up, and ask for
-// earlier turns when the top is reached.
+// What the chat keeps beside a scroll area's handle, outside the root program's model. For the main area: where the look
+// before found it, so that a look during a scroll or a stream changes the model only when the model has to know, which of
+// the scrolls the model asks a draw has made, and the key of the due period of the session's recheck that the look before
+// found. A sub-agent's view keeps only which of its scrolls a draw has made. For the focus: the pane the look before found
+// focused, and when the chat was clicked or first laid out since that look. For the keyboard: which of the asks the model
+// numbers a draw has sent on their way, and which are over.
+import type { PaneLook } from "#ui/own-pane/model.ts";
+import type { AreaLook, AreaStanding, ScrollIntent } from "#ui/scroll/model.ts";
 
-/** Where the scroll area is, in the pixels a script writes: how far it scrolled, the part on screen and the whole content. */
-export type Sample = { offset: number; viewport: number; content: number };
-
-/** What to do after a sample. */
-export type Decision = {
-  /** Whether the jump-to-latest button shows. */
-  jump: boolean;
-  /** The content grew under a pinned area: scroll to the bottom again. */
-  scrollToBottom: boolean;
-  /** The top was reached: ask for earlier turns. */
-  askEarlier: boolean;
+/** The part of a scroll handle a look reads. */
+export type WatchedArea = {
+  offset(): { y: number };
+  viewport_size(): { height: number };
+  content_size(): { height: number };
 };
 
-/** A view within this many pixels of the end is at the end, as the handle's own rule says. */
-const END_TOLERANCE = 1;
-
-/** A move up of less than this is the layout settling, not the person scrolling. */
-const MOVE_TOLERANCE = 0.5;
-
-/** The top is reached within this many pixels of it. */
-const TOP_REACH = 8;
-
-const NOTHING: Decision = { jump: false, scrollToBottom: false, askEarlier: false };
-
-/** Follows one conversation's scroll area, sample by sample. */
-export class ScrollFollow {
-  /** Whether the area follows the newest row. */
-  pinned = true;
-  private lastOffset: number | undefined;
-  private lastViewport: number | undefined;
-  private sampled = false;
+/**
+ * Remembers the pane the last look found focused, so that the focus moving between other panes changes no model, and the
+ * time of a click or a first layout until a look takes it.
+ */
+export class FocusWatch {
+  private focused: string | undefined;
+  private likelyAt: number | undefined;
 
   /**
-   * @param {Sample} sample - The area's position now.
-   * @param {boolean} earlierAvailable - Whether earlier turns can be asked for now.
-   * @returns {Decision} The button, a scroll to the bottom and an ask for earlier turns. An area with no size yet
-   *   decides nothing. A move up unpins; reaching the end, or pressing the button, pins again; an area that grew
-   *   while pinned is scrolled to the bottom; the first sample of a conversation never asks for earlier turns, for the
-   *   area has not been scrolled to the end yet.
+   * @param {number} at - When the chat was clicked or first laid out, which makes the focused pane likely this copy's.
    */
-  sample(sample: Sample, earlierAvailable: boolean): Decision {
-    const { offset, viewport, content } = sample;
-    if (viewport <= 0) return { ...NOTHING, jump: !this.pinned };
-    const atEnd = offset + viewport >= content - END_TOLERANCE;
-    if (atEnd) this.pinned = true;
-    else if (this.lastOffset !== undefined && offset < this.lastOffset - MOVE_TOLERANCE && !this.grewTaller(viewport))
-      this.pinned = false;
-    const askEarlier = earlierAvailable && this.sampled && offset <= TOP_REACH;
-    this.lastOffset = offset;
-    this.lastViewport = viewport;
-    this.sampled = true;
-    return { jump: !this.pinned, scrollToBottom: this.pinned && !atEnd, askEarlier };
+  noteLikely(at: number): void {
+    this.likelyAt = at;
   }
 
-  /** An area that grew taller (the input card shrank) is moved up by the layout, not by the person. */
-  private grewTaller(viewport: number): boolean {
-    return this.lastViewport !== undefined && viewport > this.lastViewport + MOVE_TOLERANCE;
+  /**
+   * @param {string | undefined} focused - The pane focused now; undefined while none is.
+   * @returns {Pick<PaneLook, "focused" | "before" | "likelyAt">} That pane, the one the look before found, and the time
+   *   noted since that look, which no later look is given again.
+   */
+  look(focused: string | undefined): Pick<PaneLook, "focused" | "before" | "likelyAt"> {
+    const taken = { focused, before: this.focused, likelyAt: this.likelyAt };
+    this.focused = focused;
+    this.likelyAt = undefined;
+    return taken;
+  }
+}
+
+/**
+ * Which asks for the keyboard a draw has sent on their way and which are over, so that each gives it once. The asks are
+ * numbered in the order they are made, so one that is over takes every earlier one with it.
+ */
+export class KeyboardWatch {
+  private sent = 0;
+  private over = 0;
+
+  /**
+   * @param {number | undefined} seq - The number of the ask the drawn model waits on; undefined when none waits, and
+   *   then no ask already sent gives the keyboard any more.
+   * @param {boolean} attached - Whether the draw attached what is to take the keyboard.
+   * @returns {number | undefined} The number this draw is to send; undefined when none waits, when what is to take it is
+   *   not drawn, which leaves it waiting, or when that ask is over.
+   */
+  due(seq: number | undefined, attached: boolean): number | undefined {
+    if (seq === undefined) this.over = this.sent;
+    if (seq === undefined || !attached || !this.stands(seq)) return undefined;
+    this.sent = seq;
+    return seq;
   }
 
-  /** The person pressed the jump-to-latest button: the area follows the newest row again. */
-  jumped(): void {
-    this.pinned = true;
+  /** Whether the ask of the number is still to be given. */
+  stands(seq: number): boolean {
+    return seq > this.over;
   }
 
-  /** Another conversation takes the area: it starts at its newest row. */
-  reset(): void {
-    this.pinned = true;
-    this.lastOffset = undefined;
-    this.lastViewport = undefined;
-    this.sampled = false;
+  /** The keyboard was given for the ask of the number. */
+  made(seq: number): void {
+    this.over = seq;
+  }
+
+  /** A press moved the keyboard to the own-words field: no ask already sent gives it after that. */
+  pressed(): void {
+    this.over = this.sent;
+  }
+}
+
+/** Remembers the last sample of an area, for one state of the session, and the last scroll asked of it that was made. */
+export class AreaWatch {
+  private session: string | undefined;
+  private before: AreaStanding | undefined;
+  private made: number | undefined;
+  private dueKey: number | undefined;
+
+  /**
+   * @param {ScrollIntent | undefined} intent - The last scroll the model asks of a draw.
+   * @returns {ScrollIntent["target"] | undefined} Where this draw is to take the area; undefined when the model asks none
+   *   or the one it asks was made.
+   */
+  due(intent: ScrollIntent | undefined): ScrollIntent["target"] | undefined {
+    if (intent === undefined || intent.seq === this.made) return undefined;
+    this.made = intent.seq;
+    return intent.target;
+  }
+
+  /**
+   * @param {number | undefined} key - The key of the due period at this look; undefined while no recheck is due.
+   * @returns {boolean} Whether the look before found this same period due: a period that follows another with no look
+   *   between them was not found before.
+   */
+  dueBefore(key: number | undefined): boolean {
+    const before = this.dueKey;
+    this.dueKey = key;
+    return key !== undefined && key === before;
+  }
+
+  /**
+   * @param {string} session - The session's kind and epoch; another one starts with no sample before.
+   * @param {WatchedArea | undefined} area - The main area's handle; undefined while the area is not the one drawn.
+   * @returns {AreaLook} The area now and where the look before found it. An area that is not drawn, or has no size yet,
+   *   leaves the sample remembered as it was.
+   */
+  look(session: string, area: WatchedArea | undefined): AreaLook {
+    if (session !== this.session) {
+      this.session = session;
+      this.before = undefined;
+    }
+    const { before } = this;
+    if (area === undefined) return { offset: 0, viewport: 0, content: 0, before, tracked: false };
+    const stands = {
+      offset: area.offset().y,
+      viewport: area.viewport_size().height,
+      content: area.content_size().height,
+    };
+    if (stands.viewport > 0) this.before = stands;
+    return { ...stands, before, tracked: true };
   }
 }

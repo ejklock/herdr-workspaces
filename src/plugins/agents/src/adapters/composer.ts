@@ -1,14 +1,24 @@
 // The shared composer and the composer's text field as the root program reaches them: the input card's commands, each run by
 // one method of the store, the field's commands, each run on the field's handle, the completion menu's list reads and picks,
-// and the sources of the store's changes and of the field's events. It imports nothing from Herdr or the kit, so a node test
-// runs it against a store whose host calls are fakes and a field that records what it was told.
+// the sent messages' recalls and carets, the list's openings of a sub-agent's conversation, and the sources of the store's
+// changes and of the field's events. It imports nothing from Herdr or the kit, so a node test runs it against a store whose
+// host calls are fakes and a field that records what it was told.
 import type { CommandsAnswer, FilesAnswer } from "@herdr-ade/agent-port";
 import type { Adapters, SourceSub } from "@herdr-ade/view-program";
-import type { Composer, ComposerView, SharedComposer } from "#ui/composer/store.ts";
+import type { Button, Composer, ComposerView, SharedComposer } from "#ui/composer/store.ts";
+import { MAIN_ENTRY } from "#chat-view/subagent-keys.ts";
 import type { ComposerField } from "#ui/composer/field.ts";
 import type { ReadTicket } from "#ui/composer/menu.ts";
-import type { ComposerCommand, FieldCommand, MenuCommand, MenuSeen } from "#ui/composer/model.ts";
-import type { Msg } from "#ui/conversation/model.ts";
+import type {
+  ComposerCommand,
+  ComposerMsg,
+  FieldCommand,
+  HistoryCommand,
+  ListCommand,
+  MenuCommand,
+  MenuSeen,
+} from "#ui/composer/model.ts";
+import type { FieldNow, Msg } from "#ui/conversation/model.ts";
 
 /** The key of the source that carries the store's changes. */
 export const COMPOSER_SOURCE = "composer";
@@ -142,13 +152,31 @@ export function composerSource(shared: ComposerHost, seat: ComposerSeat, field: 
   };
 }
 
-/** What the screen does for the field's commands, which are calls into the part of the chat that is not yet a program. */
-export type FieldScreen = {
-  /** Enter that the completion menu left: the text the field held is sent. */
-  readonly enter: (text: string) => void;
-  /** Gives the keyboard to what holds it now. */
-  readonly takeKeyboard: () => void;
+/** What an Enter the completion menu left acts on, read as its command runs: the terminal, the agent's status, the card's button. */
+export type EnterTarget = {
+  readonly target: () => Pick<Extract<ComposerMsg, { type: "submit" }>, "terminal" | "status">;
+  readonly button: () => Button;
 };
+
+/**
+ * What the field is now, for a tick of the completion menu's follow and for a press the menu may take.
+ *
+ * @param {Pick<ComposerField, "holds" | "value" | "caret">} field - The composer's text field.
+ * @param {Pick<Composer, "card">} store - The store, which says whether a shell command is typed for a terminal.
+ * @param {() => number} now - The local time, in milliseconds since the epoch.
+ * @returns {() => FieldNow} Reads the field once.
+ */
+export const fieldReading =
+  (
+    field: Pick<ComposerField, "holds" | "value" | "caret">,
+    store: Pick<Composer, "card">,
+    now: () => number,
+  ): (() => FieldNow) =>
+  () => {
+    const held = field.holds();
+    const shell = held !== undefined && store.card(held, undefined).shell;
+    return { held, text: field.value(), caret: field.caret(), shell, now: now() };
+  };
 
 /**
  * The adapters of the field's commands. Each acts on the field's handle once and answers that the card is to be drawn again
@@ -156,13 +184,13 @@ export type FieldScreen = {
  *
  * @param {ComposerField} field - The composer's text field.
  * @param {Pick<Composer, "draft">} store - The store, which keeps the draft each terminal's field is filled with.
- * @param {FieldScreen} screen - What the field's commands that are not about the field itself call.
+ * @param {EnterTarget} entered - What an Enter acts on.
  * @returns {Adapters<FieldCommand, Msg>} One adapter for each command of the field.
  */
 export function fieldAdapters(
   field: ComposerField,
   store: Pick<Composer, "draft">,
-  screen: FieldScreen,
+  entered: EnterTarget,
 ): Adapters<FieldCommand, Msg> {
   return {
     "composer.fillField": (c) => {
@@ -172,17 +200,13 @@ export function fieldAdapters(
     "composer.remakeField": (c) => {
       // Text typed since the placeholder was read stays in the field it was typed in.
       if (field.value() !== "" || field.placeholder() === c.placeholder) return undefined;
-      field.remake(c.placeholder, c.focus);
+      field.remake(c.placeholder);
       return CHANGED;
     },
-    "composer.takeKeyboard": () => {
-      screen.takeKeyboard();
-      return CHANGED;
-    },
-    "composer.enterKey": (c) => {
-      screen.enter(c.text);
-      return undefined;
-    },
+    "composer.enterKey": ({ text }) => ({
+      type: "composer",
+      msg: { type: "submit", text, button: entered.button(), ...entered.target() },
+    }),
   };
 }
 
@@ -245,6 +269,98 @@ export function menuAdapters(deps: MenuDeps): Adapters<MenuCommand, Msg> {
   };
 }
 
+/** What the history's commands need of the host. */
+export type HistoryDeps = {
+  /** The composer's text field, which a recall and a caret are written into. */
+  readonly field: ComposerField;
+  /** The store, which keeps the draft a recall writes. */
+  readonly store: Pick<Composer, "edit">;
+  /** What the menu follows now, which an answer carries so that the menu follows the field it wrote. */
+  readonly seen: () => MenuSeen;
+  /** Where the line about a command that threw is written. */
+  readonly report: (message: string) => void;
+};
+
+/**
+ * The adapters of the commands of the sent messages' arrows. Each acts at once and answers a message whatever it comes
+ * to: one that throws is written to the log and answered all the same.
+ *
+ * A recall was made from the text the field held at the press: a field that holds another terminal's draft, or text that
+ * moved on since, is left, and the answer says it did not land. The field takes the message first, and the answer says it
+ * landed from then on, since the field shows it.
+ *
+ * @param {HistoryDeps} deps - What the commands read and write.
+ * @returns {Adapters<HistoryCommand, Msg>} One adapter for each command; each answers a message.
+ */
+export function historyAdapters(deps: HistoryDeps): Adapters<HistoryCommand, Msg> {
+  const { field, store, report } = deps;
+  const failed = (command: string, error: unknown): void => report(`The command "${command}" failed: ${String(error)}`);
+  return {
+    "composer.recall": (c) => {
+      let landed = false;
+      if ((field.holds() ?? c.terminal) === c.terminal && field.value() === c.from) {
+        try {
+          field.set(c.text, c.caret);
+          landed = true;
+          store.edit(c.terminal, c.text);
+        } catch (error) {
+          failed(c.type, error);
+        }
+      }
+      return {
+        type: "composer",
+        msg: {
+          type: "historyRecalled",
+          terminal: c.terminal,
+          landed,
+          before: c.before,
+          text: c.text,
+          seen: deps.seen(),
+        },
+      };
+    },
+    "composer.placeCaret": (c) => {
+      try {
+        field.placeCaret(c.caret);
+      } catch (error) {
+        failed(c.type, error);
+      }
+      return { type: "composer", msg: { type: "historyPlaced", seen: deps.seen() } };
+    },
+  };
+}
+
+/** What the list's commands need of the host. */
+export type ListDeps = {
+  /** Shows a sub-agent's conversation by its call id, or the main agent's for undefined, and moves the keyboard at once. */
+  readonly choose: (callId: string | undefined) => void;
+  /** Where the line about a command that threw is written. */
+  readonly report: (message: string) => void;
+};
+
+/**
+ * The adapters of the list's commands. Each makes its choice at once and answers that the card is drawn again whatever
+ * it comes to: one that throws is written to the log and answered all the same.
+ *
+ * @param {ListDeps} deps - What the commands call and where a failure is written.
+ * @returns {Adapters<ListCommand, Msg>} One adapter for each command; each answers a message.
+ */
+export function listAdapters(deps: ListDeps): Adapters<ListCommand, Msg> {
+  const { choose, report } = deps;
+  const run = (command: string, act: () => void): Msg => {
+    try {
+      act();
+    } catch (error) {
+      report(`The command "${command}" failed: ${String(error)}`);
+    }
+    return CHANGED;
+  };
+  return {
+    "composer.openEntry": (c) => run(c.type, () => choose(c.key === MAIN_ENTRY ? undefined : c.key)),
+    "composer.leaveSubAgent": (c) => run(c.type, () => choose(undefined)),
+  };
+}
+
 /** What the field's source asks of the pane: the terminal whose draft the field holds, and where an edit of its text goes. */
 export type FieldSeat = {
   readonly terminal: () => string | undefined;
@@ -272,7 +388,7 @@ export function composerFieldSource(field: ComposerField, seat: FieldSeat): Sour
       field.listen({
         changed: (text) => {
           seat.edited(text);
-          send({ type: "composer", msg: { type: "fieldChanged", text, menu: seat.menu() } });
+          send({ type: "composer", msg: { type: "fieldChanged", terminal: field.holds(), text, menu: seat.menu() } });
         },
         submitted: (shift, text) =>
           send({ type: "composer", msg: { type: "fieldSubmitted", shift, text, menu: seat.menu() } }),

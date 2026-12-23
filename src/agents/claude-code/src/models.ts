@@ -2,7 +2,7 @@
 //
 // Source: the model list of Anthropic's API documentation, https://platform.claude.com/docs/en/about-claude/models/overview
 // (the "All models" table, context window column). Copied 2026-11-03 and checked against the published page on
-// 2026-12-21. That page lists Claude Sonnet 4 and Sonnet 4.5 at 200K tokens, retired, with no larger window, so none
+// 2026-12-22. That page lists Claude Sonnet 4 and Sonnet 4.5 at 200K tokens, retired, with no larger window, so none
 // of the models below has an extended one.
 
 /** A model's context window: its standard size, and the larger one it is extended to once the context passes the standard. */
@@ -19,11 +19,13 @@ const CONTEXT_WINDOWS: Readonly<Record<string, ContextWindow>> = {
   "claude-mythos-5-1": { window: ONE_MILLION },
   "claude-fable-5": { window: ONE_MILLION },
   "claude-mythos-5": { window: ONE_MILLION },
+  "claude-opus-5-6": { window: ONE_MILLION },
   "claude-opus-5-5": { window: ONE_MILLION },
   "claude-opus-5": { window: ONE_MILLION },
   "claude-opus-4-8": { window: ONE_MILLION },
   "claude-opus-4-7": { window: ONE_MILLION },
   "claude-opus-4-6": { window: ONE_MILLION },
+  "claude-sonnet-5-6": { window: ONE_MILLION },
   "claude-sonnet-5-5": { window: ONE_MILLION },
   "claude-sonnet-5": { window: ONE_MILLION },
   "claude-sonnet-4-6": { window: ONE_MILLION },

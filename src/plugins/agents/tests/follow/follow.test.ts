@@ -467,10 +467,12 @@ describe("paging back to earlier lines", () => {
     assert.deepEqual(await h.follower.earlier(), {
       kind: "failed",
       message: "the transcript was replaced while earlier lines were read",
+      readAgainFirst: true,
     });
     assert.deepEqual(await h.follower.earlier(), {
       kind: "failed",
       message: "the transcript was reset and has not been read again yet",
+      readAgainFirst: true,
     });
     assert.deepEqual(await h.follower.next(), { kind: "lines", lines: [seen([0, 40, "new"])], reset: true });
     assert.deepEqual(
@@ -587,6 +589,7 @@ describe("paging back to earlier lines", () => {
     assert.deepEqual(await paging, {
       kind: "failed",
       message: "the transcript was reset or opened again while earlier lines were read",
+      readAgainFirst: true,
     });
     assert.deepEqual(await h.follower.next(), { kind: "lines", lines: [seen([40, 60, "more"])], reset: false });
     assert.deepEqual(h.sleeps, []);
@@ -711,6 +714,7 @@ describe("paging back to earlier lines", () => {
     assert.deepEqual(await h.follower.earlier(), {
       kind: "failed",
       message: "the transcript was reset and has not been read again yet",
+      readAgainFirst: true,
     });
     gate.release();
     assert.deepEqual(await following, { kind: "lines", lines: [seen([0, 40, "new"])], reset: true });
@@ -730,13 +734,18 @@ describe("paging back to earlier lines", () => {
     assert.deepEqual(await h.follower.earlier(), {
       kind: "failed",
       message: "the transcript was reset and has not been read again yet",
+      readAgainFirst: true,
     });
     assert.equal(h.calls.length, 3);
   });
 
   it("asks nothing and answers failed when called before the transcript is open", async () => {
     const h = harness([]);
-    assert.deepEqual(await h.follower.earlier(), { kind: "failed", message: "the transcript is not open" });
+    assert.deepEqual(await h.follower.earlier(), {
+      kind: "failed",
+      message: "the transcript is not open",
+      readAgainFirst: true,
+    });
     assert.equal(h.calls.length, 0);
   });
 });

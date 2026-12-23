@@ -1,4 +1,4 @@
-import { describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { TerminalBinder, type BindableTerminal, type Binding } from "../../src/bind/bind.ts";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSystem } from "@herdr-ade/agent-port";
@@ -6,6 +6,11 @@ import type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSyste
 const SESSION = "11111111-2222-4333-8444-555555555555";
 const NEXT_SESSION = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const transcriptOf = (id: string) => `/home/me/.claude/projects/-work/${id}.jsonl`;
+/** The local time a binder given no clock of its own reads, so what it says it asked at is known. */
+const NOW = 1_000_000;
+
+beforeEach(() => mock.method(Date, "now", () => NOW));
+afterEach(() => mock.restoreAll());
 const windowsTranscriptOf = (id: string) => `C:\\Users\\me\\.claude\\projects\\-work\\${id}.jsonl`;
 
 type Asked = { target: HelperTarget; args: string[] };
@@ -40,11 +45,12 @@ const claude = (pid = 4242, turn = 1): BindableTerminal => ({
   foreground: { pid, name: "claude", argv: ["claude"], cwd: "/work" },
 });
 
-const bound = (id = SESSION): Binding => ({
+const bound = (id = SESSION, askedAt = NOW): Binding => ({
   kind: "bound",
   agent: "claude-code",
   sessionId: id,
   transcript: transcriptOf(id),
+  askedAt,
 });
 
 const cantTellBecause = (binding: Binding): string => {
@@ -111,7 +117,7 @@ describe("binding a terminal to its Claude Code session", () => {
     const after = await binder.bindTerminal(claude(4242, 3));
     assert.deepEqual(
       [first, justBefore, after, asked.length],
-      [bound(SESSION), bound(SESSION), bound(NEXT_SESSION), 2],
+      [bound(SESSION, 1_000), bound(SESSION, 1_000), bound(NEXT_SESSION, 21_000), 2],
     );
   });
 
@@ -130,7 +136,7 @@ describe("binding a terminal to its Claude Code session", () => {
     id = NEXT_SESSION;
     clock = 30_050;
     const recheck = await binder.bindTerminal(claude(4242, 3));
-    assert.deepEqual([first, recheck, asked.length], [bound(SESSION), bound(NEXT_SESSION), 2]);
+    assert.deepEqual([first, recheck, asked.length], [bound(SESSION, 50), bound(NEXT_SESSION, 30_050), 2]);
   });
 
   it("asks again when the foreground pid changed", async () => {
@@ -179,7 +185,7 @@ describe("binding a terminal to its Claude Code session", () => {
       answer = bindAnswer();
       clock += 5_000;
       const after = await binder.bindTerminal(claude(4242, 1));
-      assert.deepEqual([first.kind, after, asked.length], ["cant-tell", bound(), 2]);
+      assert.deepEqual([first.kind, after, asked.length], ["cant-tell", bound(SESSION, 6_000), 2]);
     });
 
     it("asks again at once when the turn is higher, before the 5 seconds have passed", async () => {
@@ -189,7 +195,7 @@ describe("binding a terminal to its Claude Code session", () => {
       const early = await binder.bindTerminal(claude(4242, 1));
       answer = bindAnswer();
       const nextTurn = await binder.bindTerminal(claude(4242, 2));
-      assert.deepEqual([early.kind, nextTurn, asked.length], ["cant-tell", bound(), 2]);
+      assert.deepEqual([early.kind, nextTurn, asked.length], ["cant-tell", bound(SESSION, 1_000), 2]);
     });
   });
 
@@ -345,7 +351,7 @@ describe("binding a terminal to its Claude Code session", () => {
     const early = await binder.bindTerminal(claude(4242, 3));
     answer = bindAnswer();
     const later = await binder.bindTerminal(claude(4242, 3));
-    assert.deepEqual([early.kind, later, asked.length], ["cant-tell", bound(), 2]);
+    assert.deepEqual([early.kind, later, asked.length], ["cant-tell", bound(SESSION, 1_000), 2]);
   });
 
   const noTranscriptMalformed: [string, string][] = [
@@ -371,7 +377,10 @@ describe("binding a terminal to its Claude Code session", () => {
       await binder.bindTerminal(claude(4242, 3));
       const beforeRetry = asked.length;
       clock += 10_000;
-      assert.deepEqual([beforeRetry, await binder.bindTerminal(claude(4242, 3)), asked.length], [1, bound(), 2]);
+      assert.deepEqual(
+        [beforeRetry, await binder.bindTerminal(claude(4242, 3)), asked.length],
+        [1, bound(SESSION, 10_000), 2],
+      );
     });
   }
 
@@ -459,7 +468,7 @@ describe("asking again after a temporary failure", () => {
       const justAfter = await binder.bindTerminal(claude(4242, 3));
       assert.deepEqual(
         [first.kind, justBefore, askedBefore, justAfter, asked.length],
-        ["cant-tell", first, 1, bound(), 2],
+        ["cant-tell", first, 1, bound(SESSION, 11_000), 2],
       );
     });
   }
@@ -471,6 +480,27 @@ describe("asking again after a temporary failure", () => {
     await binder.bindTerminal(claude(4242, 3));
     await binder.bindTerminal(claude(4242, 4));
     assert.equal(asked.length, 2);
+  });
+});
+
+describe("the time a binding says the helper was asked for its reading", () => {
+  it("is when the ask was made, not when the helper answered", async () => {
+    let clock = 1_000;
+    const { runners } = fakeRunners(() => {
+      clock = 5_000;
+      return bindAnswer();
+    });
+    const binding = await new TerminalBinder(runners, () => clock).bindTerminal(claude(4242, 3));
+    assert.deepEqual(binding, bound(SESSION, 1_000));
+  });
+
+  it("stays that of the first ask for an answer given again from memory", async () => {
+    let clock = 1_000;
+    const { runners, asked } = fakeRunners(bindAnswer());
+    const binder = new TerminalBinder(runners, () => clock);
+    await binder.bindTerminal(claude(4242, 3));
+    clock = 11_000;
+    assert.deepEqual([await binder.bindTerminal(claude(4242, 3)), asked.length], [bound(SESSION, 1_000), 1]);
   });
 });
 

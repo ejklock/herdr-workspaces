@@ -60,6 +60,8 @@ set -euo pipefail
 . /agents/agent-env.sh
 # shellcheck source=report.sh disable=SC1091
 . /agents/report.sh
+# shellcheck source=probe-lib.sh disable=SC1091
+. /agents/probe-lib.sh
 V=0.1.21
 H=herdr-app-$V
 
@@ -237,52 +239,7 @@ ln -s "$NODE_MODULES" "$COPY/node_modules"
 # its own (opened below) and keeps its timer whichever tab is shown. Its log is kept beside the shots.
 PROBE_LOG=/tmp/pane-probe.log
 : > "$PROBE_LOG"
-mkdir -p "$HERDR_APP_HOME/mods/pane-probe"
-printf '{ "place": "none" }\n' > "$HERDR_APP_HOME/mods/pane-probe/mod.json"
-cat > "$HERDR_APP_HOME/mods/pane-probe/main.js" <<'PROBE'
-import { View, div } from "gpui-kit";
-import { agents, exec, focused, panes, shared, spaces, terminals } from "herdr";
-
-const LOG = "/tmp/pane-probe.log";
-
-function log(what, data) {
-  const line = JSON.stringify({ at: Date.now(), what, ...data });
-  return exec("sh", ["-c", 'printf "%s\\n" "$1" >> "$2"', "sh", line, LOG]);
-}
-
-export default class PaneProbe extends View {
-  last = "";
-  loggedAt = 0;
-
-  init(_props, cx) {
-    void log("init", {});
-    cx.timer.every(300, () => this.watch());
-  }
-
-  watch() {
-    const focus = focused();
-    const state = {
-      focused: focus ? { tab: focus.tab, pane: focus.pane, terminal: focus.terminal } : null,
-      panes: panes().map(p => ({ pane: p.pane, tab: p.tab, terminal: p.terminal, mod: p.mod ?? null, focused: p.focused, status: p.status ?? null })),
-      agents: agents().map(a => ({ address: a.address, pane: a.pane ?? null, tab: a.tab ?? null, status: a.status })),
-      terminals: terminals().map(t => ({ address: String(t.address), status: t.status ?? null, state: t.state ?? null, title: t.title ?? null, program: t.program ?? null, report: t.report ?? null })),
-      spaces: spaces().map(s => ({ id: s.id, name: s.name, tabs: s.tabs.map(t => ({ id: t.id, index: t.index, name: t.name })) })),
-      chatPanes: shared("chat.panes") ?? null,
-      paneButtons: shared("chat.pane-buttons") ?? null,
-    };
-    const text = JSON.stringify(state);
-    // The same state is logged again every five seconds, so a quiet log still shows the probe was looking.
-    if (text === this.last && Date.now() - this.loggedAt < 5000) return;
-    this.last = text;
-    this.loggedAt = Date.now();
-    void log("state", state);
-  }
-
-  render() {
-    return div().id("pane-probe").size_full().child("probe");
-  }
-}
-PROBE
+install_pane_probe "$HERDR_APP_HOME"
 sh "$COPY/bin/install" --without editor "$HERDR_APP_HOME" | sed 's/^/  /'
 app_do layout.switch '{"name":"Workspaces"}' > /dev/null
 wait_for "the Workspaces layout with the chat" 30 status_is 's.layout === "Workspaces" && s.errors.length === 0'
@@ -488,57 +445,6 @@ settled_shot() {
 at_chat() {
   eval "$(xdotool getwindowgeometry --shell "$WINDOW")"
   xdotool mousemove $((X + $1)) $((Y + $2))
-}
-
-# probe_now <js>: a JavaScript expression over the probe's newest record of the window (`d`), printed.
-probe_now() {
-  grep '"what":"state"' "$PROBE_LOG" | tail -1 | node -e 'const d = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(eval(process.argv[1]))' "$1"
-}
-
-# probe_holds <js>: true when the expression holds for the probe's newest record.
-probe_holds() {
-  [ "$(probe_now "Boolean($1)")" = true ]
-}
-
-# probe_settled <js>: probe_now once the probe has had time to log the window as it is now (it looks every 300 ms).
-probe_settled() {
-  sleep 1.2
-  probe_now "$1"
-}
-
-# pane_of <terminal>: the pane that shows the terminal; empty when none does.
-pane_of() {
-  probe_now "(d.panes.find(p => p.terminal === \"$1\") || {}).pane || \"\""
-}
-
-# chat_panes_in <tab>: the chat panes of the tab, separated by spaces.
-chat_panes_in() {
-  probe_now "d.panes.filter(p => p.tab === \"$1\" && p.mod === \"chat-view\").map(p => p.pane).join(\" \")"
-}
-
-# chat_in_place_of <terminal> <tab>: true once the tab holds a chat pane and no pane shows the terminal.
-chat_in_place_of() {
-  probe_holds "d.panes.some(p => p.tab === \"$2\" && p.mod === \"chat-view\") && !d.panes.some(p => p.terminal === \"$1\")"
-}
-
-# terminal_back_in <terminal> <tab>: true once a pane of the tab shows the terminal and the tab holds no chat pane.
-terminal_back_in() {
-  probe_holds "d.panes.some(p => p.tab === \"$2\" && p.terminal === \"$1\") && !d.panes.some(p => p.tab === \"$2\" && p.mod === \"chat-view\")"
-}
-
-# focus_now: the pane focused() names with what it shows, and the pane the app's status names.
-focus_now() {
-  local described status_pane
-  described=$(probe_now '!d.focused ? "nothing" : d.focused.pane + " (" + (d.focused.terminal !== null ? "terminal " + d.focused.terminal : ((d.panes.find(p => p.pane === d.focused.pane) || {}).mod || "no terminal") + " pane") + ")"')
-  status_pane=$($H status | node -e 'console.log(JSON.parse(require("fs").readFileSync(0, "utf8")).focused_pane)')
-  echo "focused() names $described; the app's status names pane $status_pane"
-}
-
-# panes_log <label> <tab>: the panes() rows of the tab and the focus, as the probe sees them now.
-panes_log() {
-  echo "panes() of tab $2 $1:"
-  probe_settled "d.panes.filter(p => p.tab === \"$2\").map(p => \"    \" + p.pane + \" terminal=\" + p.terminal + \" mod=\" + p.mod + \" focused=\" + p.focused).join(\"\\n\")"
-  echo "  $(focus_now)"
 }
 
 # rows_since <tab> <ms>: each different list of the tab's panes the probe logged since that time, left to right as
@@ -3382,11 +3288,43 @@ if [ "${DARK_BACK:-0}" -lt "$PLACE_PIXELS" ]; then
 fi
 echo "sub-agents: ‹ main in place of the pane brought the main conversation and its card back in the dark theme ($DARK_BACK pixels changed)"
 choose_appearance Light settings-appearance-subagents-place-light
+  return 0
+}
+unit "a sub-agent opens in place of the pane and Esc brings the main conversation back" --needs "Claude Code takes the prompt and shows its final text in a Herdr terminal" --needs "the chat lists the sub-agents of a turn and opens them" --needs "the dark appearance draws the chat, the sub-agents and the tool views" --needs "the tool views of an edit turn open, with diffs" --needs "the chat's width and look chosen in Settings move the column" check_sub_agents_in_place
+
+# a_transcript_has <text>: true once a user line of a transcript holds the text.
+a_transcript_has() {
+  grep -rhF --include='*.jsonl' '"type":"user"' "$HOME/.claude/projects" 2> /dev/null | grep -qF -- "$1"
+}
+
+check_conversation_over_sub_agent() {
+# --- Another conversation started in the terminal while a sub-agent shows in place of the pane: the sub-agent is of the
+# conversation that ended, so the chat shows the new one with its input card, and what is typed next, with no click, goes out.
+echo "=== chat: another conversation starts over a sub-agent in place of the pane"
+open_last_sub_agent
+card_shot "$SHOTS/subagents-place-before-clear.png"
+hc send "$SUB_T" "/clear" > /dev/null
+sleep 3
+hc send "$SUB_T" "first words of another conversation" > /dev/null
+wait_for "Claude Code to write the other conversation" 60 a_transcript_has "first words of another conversation" || sub_agents_fail "Claude Code wrote no other conversation"
+# The tree named no Send button here for 60 s though the card was drawn, so the typed text alone says whether it is there.
+sleep 6
+xdotool type --delay 80 -- "typed with no click"
+sleep 1
+card_shot "$SHOTS/subagents-place-other-conversation.png"
+xdotool key Return
+wait_for "the transcript to hold the typed text" 60 a_transcript_has "typed with no click" || sub_agents_fail "the text typed after another conversation started over a sub-agent did not go out"
+echo "sub-agents: another conversation started over a sub-agent in place of the pane took what was typed next"
+  return 0
+}
+unit "another conversation started over a sub-agent in place of the pane takes the keyboard" --needs "a sub-agent opens in place of the pane and Esc brings the main conversation back" check_conversation_over_sub_agent
+
+restore_sub_agents_view() {
 choose_subagents_view chat settings-subagents-chat
 app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
   return 0
 }
-unit "a sub-agent opens in place of the pane and Esc brings the main conversation back" --needs "Claude Code takes the prompt and shows its final text in a Herdr terminal" --needs "the chat lists the sub-agents of a turn and opens them" --needs "the dark appearance draws the chat, the sub-agents and the tool views" --needs "the tool views of an edit turn open, with diffs" --needs "the chat's width and look chosen in Settings move the column" check_sub_agents_in_place
+unit "the sub-agents show in the chat again" --needs "a sub-agent opens in place of the pane and Esc brings the main conversation back" restore_sub_agents_view
 
 # picture_pixels <png>: how many magenta pixels the chat holds in a shot (8% tolerance).
 picture_pixels() {

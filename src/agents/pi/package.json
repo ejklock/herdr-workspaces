@@ -2,7 +2,7 @@
   "name": "@herdr-ade/agent-pi",
   "version": "0.0.0",
   "private": true,
-  "description": "Pi's adapter: its session file's transcript and tool views behind the agent port",
+  "description": "Pi's adapter: its session file's binding, transcript and tool views behind the agent port",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

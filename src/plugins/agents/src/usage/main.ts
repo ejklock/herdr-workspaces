@@ -18,7 +18,7 @@ export default class UsageReader extends View {
     const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
     const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
     const host = { appHome, readTextFile, writeTextFile };
-    const startWatch = usageWatcherOf({ runners, clock, hc, host });
+    const startWatch = usageWatcherOf({ runners, clock, hc, exec, host });
     const publisher = new UsagePublisher({ shared, setShared, startWatch });
     this.publisher = publisher;
     cx.timer.every(WANT_EVERY_MS, () => publisher.refresh());
