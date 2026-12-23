@@ -155,8 +155,8 @@ describe("Claude Code's prompt read off a captured screen", () => {
   });
 
   describe("the hint Claude Code draws in an empty prompt while messages wait in its queue", () => {
-    // The first hint is the line `hc read` printed for a Claude Code 2.1.357 with a queued message; the second is the
-    // other wording in that build. Both are put in the captured empty prompt of a working agent.
+    // `queue-hint.txt` and `queue-hint-cut.txt` are the screens `hc read` gave of a Claude Code 2.1.357 with a queued
+    // message, 40 and 28 columns wide. The longer hint is the other wording in that build, put in a captured empty prompt.
     const hinted = (text: string): string => screen("working-empty.txt").replace(/❯\s*\n/, `❯\u00a0${text}\n`);
 
     it("is an empty prompt, whose box still tells it from one with no hint", () => {
@@ -169,8 +169,12 @@ describe("Claude Code's prompt read off a captured screen", () => {
       }
     });
 
-    it("is an empty prompt when a narrow terminal wraps it", () => {
-      assert.deepEqual(readAs(hinted("Press up to edit queued\n  messages")), EMPTY);
+    it("is an empty prompt on the captured screens, whole and cut by a narrow terminal", () => {
+      assert.match(screen("queue-hint.txt"), /❯\sPress up to edit queued messages\n/);
+      assert.deepEqual(readAs(screen("queue-hint.txt")), EMPTY);
+      assert.match(screen("queue-hint-cut.txt"), /❯\sPress up to edit queued m…\n/);
+      assert.deepEqual(readAs(screen("queue-hint-cut.txt")), EMPTY);
+      assert.deepEqual(readAs(hinted("Press up to edit queued messages, Enter to…")), EMPTY);
     });
 
     it("is a draft once a person's text is around it or part of it is gone", () => {
@@ -178,6 +182,8 @@ describe("Claude Code's prompt read off a captured screen", () => {
         "Press up to edit queued messages please",
         "why does it say Press up to edit queued messages",
         "Press up to edit",
+        "Press up to edit your notes…",
+        "…",
       ]) {
         assert.deepEqual(readAs(hinted(text)), draft(text));
       }

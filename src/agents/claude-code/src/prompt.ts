@@ -15,10 +15,13 @@ const INDENT = "  ";
  * What Claude Code 2.1.357 draws in its empty prompt while messages wait in its queue. The screen's text has no color,
  * so only the exact words tell a hint from a draft.
  */
-const QUEUE_HINTS: ReadonlySet<string> = new Set([
+const QUEUE_HINTS: readonly string[] = [
   "Press up to edit queued messages",
   "Press up to edit queued messages, Enter to send them now",
-]);
+];
+/** How Claude Code ends a hint that a narrow terminal has no room for, and the fewest characters of one that still tell it. */
+const CUT_MARK = "…";
+const CUT_HINT_MIN = 8;
 const UNKNOWN: PromptReading = { kind: "unknown" };
 
 /**
@@ -31,13 +34,13 @@ function draftOf(box: readonly string[], mark: string, firstLine: string): strin
   return [first, ...rest].join("\n").trimEnd();
 }
 
-/**
- * Whether the box holds nothing a person typed: only spaces, or a hint of Claude Code's own, which a narrow terminal
- * wraps.
- */
+/** Whether the box holds nothing a person typed: only spaces, or a hint of Claude Code's own, whole or cut at its end. */
 function holdsNothing(text: string): boolean {
-  const words = text.trim().replace(/\s+/g, " ");
-  return words === "" || QUEUE_HINTS.has(words);
+  const words = text.trim();
+  if (words === "" || QUEUE_HINTS.includes(words)) return true;
+  if (!words.endsWith(CUT_MARK)) return false;
+  const start = words.slice(0, -CUT_MARK.length);
+  return start.length >= CUT_HINT_MIN && QUEUE_HINTS.some((hint) => hint.startsWith(start));
 }
 
 /**
