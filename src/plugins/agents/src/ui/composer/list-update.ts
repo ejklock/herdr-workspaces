@@ -1,10 +1,11 @@
 // The list of sub-agents under the card, and Esc, in the composer's program: which entry the keys highlighted, which keys
 // open an entry, and what an Esc does. A key's highlight is the model's, so a second key pressed before the chat draws finds
 // what the first one left; Esc is decided from the model and from what the chat saw at the press: the menu the last draw
-// showed and the list's entries. It calls the pure functions of `#chat-view/subagent-keys.ts` and `escape-key.ts` and
-// decides nothing of its own about which key does what; the time an Esc is judged by comes in each message, never from a
-// clock. Pure: it imports no Herdr and no kit.
+// showed, or one an edit opened since, and the list's entries. It calls the pure functions of
+// `#chat-view/subagent-keys.ts`, `escape-key.ts` and `menu.ts` and decides nothing of its own about which key does what;
+// the time an Esc is judged by comes in each message, never from a clock. Pure: it imports no Herdr and no kit.
 import { escapeAction, sameEscPress } from "#ui/composer/escape-key.ts";
+import { menuView, pressMenu } from "#ui/composer/menu.ts";
 import type { ComposerModel, ComposerMsg, ComposerStep } from "#ui/composer/model.ts";
 import { pressKeyedList, type KeyedPress } from "#chat-view/subagent-keys.ts";
 
@@ -54,12 +55,15 @@ export function listStep(model: ComposerModel, press: Exclude<KeyedPress, { kind
   return [withoutHighlight(model), [{ type: "composer.openEntry", key: press.key }]];
 }
 
-/** What Esc does for what the chat saw at the press, in the order `escapeAction` says. */
+/**
+ * What Esc does for what the chat saw at the press, in the order `escapeAction` says. A menu that opened after the last
+ * draw has no key of its own on the screen yet, so this Esc closes it; one the last draw showed is closed by its own key.
+ */
 function escaped(model: ComposerModel, msg: Extract<ListMsg, { type: "escape" }>): ComposerStep {
   if (sameEscPress(model.lastEscAt, msg.at)) return [model, []];
   const stamped: ComposerModel = { ...model, lastEscAt: msg.at };
   const action = escapeAction({
-    menuOpen: msg.menuOpen,
+    menuOpen: msg.menuOpen || menuView(model.menu).kind !== "closed",
     highlighted: highlightedIn(model, msg.entries) !== undefined,
     subAgentShown: msg.subAgentShown,
     pinned: msg.pinned,
@@ -77,6 +81,7 @@ function escaped(model: ComposerModel, msg: Extract<ListMsg, { type: "escape" }>
         msg.terminal === undefined ? [] : [{ type: "composer.interrupt", terminal: msg.terminal, status: msg.status }],
       ];
     case "close-menu":
+      return [msg.menuOpen ? stamped : { ...stamped, menu: pressMenu(model.menu, "escape").model }, []];
     case "none":
       return [stamped, []];
   }

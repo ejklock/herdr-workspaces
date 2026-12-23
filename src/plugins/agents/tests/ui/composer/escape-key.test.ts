@@ -206,9 +206,12 @@ describe("Esc decided in the composer's update, the first thing that applies", (
     assert.equal(model.highlighted, "toolu_agent_1");
   });
 
-  it("goes on to the next rule when the last draw showed no menu, though the model's menu is open", () => {
-    const { commands } = run(withMenuOpen(), esc(AT, { menuOpen: false }));
-    assert.deepEqual(commands, [{ type: "composer.interrupt", terminal: T1, status: "working" }]);
+  it("closes a menu that opened after the last draw and goes to no other rule", () => {
+    const open = run(withMenuOpen(), listed("up")).model;
+    const { model, commands } = run(open, esc(AT, { menuOpen: false, subAgentShown: true }));
+    assert.deepEqual(commands, []);
+    assert.equal(menuView(model.menu).kind, "closed");
+    assert.equal(model.highlighted, "toolu_agent_1");
   });
 
   it("counts a highlighted entry the list no longer holds as none, so the working agent is interrupted", () => {

@@ -3,6 +3,7 @@
 import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { findNode } from "@herdr-ade/view-program/testing";
+import { ESC_SAME_PRESS_MS } from "#ui/composer/escape-key.ts";
 import { drawn, drawnUntil, resetBench } from "./bench-mounted.ts";
 import {
   argOf,
@@ -124,20 +125,36 @@ async function withMenuDrawn(): Promise<Chat> {
   return chat;
 }
 
+/** Makes a press on a clock that stands still at a time. */
+function timedAt(time: number, press: () => void): void {
+  const clock = mock.method(Date, "now", () => time);
+  try {
+    press();
+  } finally {
+    clock.mock.restore();
+  }
+}
+
 describe("Esc by the completion menu", () => {
-  it("interrupts the agent, the menu left open, when it opened after the last draw: the menu as drawn decides", async () => {
+  it("closes the menu and interrupts nothing when it opened after the last draw, and the next Esc interrupts", async () => {
     const chat = await workingWithMenu();
     await quiet(chat);
     const press = keptEscape(chat);
     assert.equal(menuDrawn(chat), false);
     type(chat, "/");
 
-    press();
-    await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
+    const pressedAt = Date.now();
+    // Esc reaches the chat twice in one press: as the list's key and as a key down.
+    timedAt(pressedAt, press);
+    timedAt(pressedAt + ESC_SAME_PRESS_MS - 1, press);
     await quiet(chat);
+    assert.deepEqual(interrupts(), []);
+    assert.equal(menuDrawn(chat), false);
 
+    timedAt(pressedAt + ESC_SAME_PRESS_MS, () => escape(chat));
+    await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
     assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);
-    assert.equal(menuDrawn(chat), true);
+    assert.equal(menuDrawn(chat), false);
   });
 
   it("interrupts nothing and closes no menu from the root's key while the last draw showed it open", async () => {

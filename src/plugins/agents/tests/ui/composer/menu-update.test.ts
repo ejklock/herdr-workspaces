@@ -18,6 +18,7 @@ import {
   type MenuSeen,
 } from "#ui/composer/model.ts";
 import { updateComposer } from "#ui/composer/update.ts";
+import { ESC_SAME_PRESS_MS } from "#ui/composer/escape-key.ts";
 import { initialModel } from "#ui/conversation/model.ts";
 import { update } from "#ui/conversation/update.ts";
 
@@ -268,6 +269,72 @@ describe("the menu's keys", () => {
   it("keeps the same model for a click where no row is drawn", () => {
     const open = listed("compact");
     assert.deepEqual(run(open, { type: "menuRow", index: 5 }), { model: open, commands: [] });
+  });
+});
+
+/** The chat's own Esc on a working agent, whose last draw showed no menu. */
+const escape = (over: Partial<Extract<ComposerMsg, { type: "escape" }>> = {}): ComposerMsg => ({
+  type: "escape",
+  at: NOW,
+  terminal: T1,
+  status: "working",
+  menuOpen: false,
+  entries: ["main"],
+  subAgentShown: false,
+  pinned: false,
+  stopping: false,
+  ...over,
+});
+
+/** The edit that leaves the text in the field, as the field tells it. */
+const typed = (draft: string): ComposerMsg => ({
+  type: "fieldChanged",
+  terminal: T1,
+  text: draft,
+  menu: seen(draft),
+});
+
+const INTERRUPT = { type: "composer.interrupt", terminal: T1, status: "working" };
+
+describe("the chat's own Esc after an edit the last draw does not show", () => {
+  for (const status of ["working", "idle"] as const) {
+    it(`closes the menu the edit opened and asks for nothing, the agent ${status}`, () => {
+      const { model, commands } = run(listed("clear"), follow(""), typed("/"), escape({ status }));
+      assert.deepEqual(viewOf(model), { kind: "closed" });
+      assert.deepEqual(commands, []);
+      assert.equal(viewOf(run(model, follow("/")).model).kind, "closed", "the next follow of the same text opened it");
+    });
+  }
+
+  it("closes a menu that still reads its list, whose answer opens nothing", () => {
+    const opened = run(initialComposer, typed("/"));
+    const [ticket] = readsOf(opened.commands);
+    assert.ok(ticket !== undefined);
+    const { model, commands } = run(opened.model, escape(), answered(ticket, commandsAnswer("clear")));
+    assert.deepEqual(viewOf(model), { kind: "closed" });
+    assert.deepEqual(commands, []);
+  });
+
+  it("changes nothing when the same press comes again, and interrupts at the next one", () => {
+    const { model } = run(listed("clear"), escape());
+    const again = run(model, escape({ at: NOW + ESC_SAME_PRESS_MS - 1 }));
+    assert.equal(again.model, model);
+    assert.deepEqual(again.commands, []);
+    assert.deepEqual(run(model, escape({ at: NOW + ESC_SAME_PRESS_MS })).commands, [INTERRUPT]);
+  });
+
+  for (const draft of ["", "hello", "and/or"]) {
+    it(`interrupts at once with "${draft}" in the field, which opens no menu`, () => {
+      const { model, commands } = run(listed("clear"), typed(draft), escape());
+      assert.deepEqual(commands, [INTERRUPT]);
+      assert.deepEqual(viewOf(model), { kind: "closed" });
+    });
+  }
+
+  it("leaves the menu to its own key when the last draw showed it open", () => {
+    const { model, commands } = run(listed("clear"), escape({ menuOpen: true }));
+    assert.deepEqual(rowNames(model), ["clear"]);
+    assert.deepEqual(commands, []);
   });
 });
 
