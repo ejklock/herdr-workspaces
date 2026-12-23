@@ -1,10 +1,10 @@
-// The composer's field handle on the bench's recording field: which of the field's events reach whoever listens. The kit
-// cannot remove a handler, so a field that was replaced can still be told it gained or lost the keyboard; the handle must
-// pass on only the events of the field in use.
+// The composer's field handle on the bench's recording field: which of the field's events reach whoever listens, and which
+// field made again is given the keyboard. The kit cannot remove a handler, so a field that was replaced can still be told it
+// gained or lost the keyboard; the handle must pass on only the events of the field in use.
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { FieldEvents } from "#ui/composer/field.ts";
-import { fields, resetBench } from "../conversation/bench-mounted.ts";
+import { fields, holderOf, keyboard, resetBench } from "../conversation/bench-mounted.ts";
 // The bench's field keeps no caret of its own: this wraps it with one, as the kit's field has.
 import "./completion-menu-driver.ts";
 
@@ -32,6 +32,13 @@ function tell(field: (typeof fields)[number], event: "focus" | "blur"): void {
   const handler = field.handlers.get(event);
   assert.ok(handler !== undefined, `the field listens to no ${event}`);
   handler({}, undefined);
+}
+
+/** The field the handle made last, which is the one in use. */
+function newest(): (typeof fields)[number] {
+  const field = fields.at(-1);
+  assert.ok(field !== undefined, "the handle made no field");
+  return field;
 }
 
 describe("the field handle's caret", () => {
@@ -62,7 +69,7 @@ describe("the field handle's focus events", () => {
     handle.listen(events);
     const replaced = fields.at(-1);
     assert.ok(replaced !== undefined, "the handle made no field");
-    handle.remake("Message", false);
+    handle.remake("Message");
     tell(replaced, "focus");
     tell(replaced, "blur");
     assert.deepEqual(heard, []);
@@ -74,7 +81,7 @@ describe("the field handle's focus events", () => {
     handle.listen(events);
     const replaced = fields.at(-1);
     assert.ok(replaced !== undefined, "the handle made no field");
-    handle.remake("Message", false);
+    handle.remake("Message");
     const inUse = fields.at(-1);
     assert.notEqual(inUse, replaced);
     assert.ok(inUse !== undefined, "the handle made no field again");
@@ -91,7 +98,74 @@ describe("the field handle's focus events", () => {
     handle.listen(events);
     handle.focus();
     assert.deepEqual(heard, ["focused true"]);
-    handle.remake("Message", true);
+    handle.remake("Message");
     assert.deepEqual(heard, ["focused true", "focused true"], "the replaced field's blur reached the program");
+  });
+});
+
+/** The field in use was given the keyboard once, and has it. */
+function wasGivenTheKeyboard(): void {
+  assert.equal(newest().focuses, 1);
+  assert.equal(keyboard.holder, holderOf(newest()));
+}
+
+describe("the keyboard of a field made again", () => {
+  it("is given to the new field when the one in use said it has it", () => {
+    const handle = makeComposerField("Ask", 4);
+    tell(newest(), "focus");
+    handle.remake("Message");
+    wasGivenTheKeyboard();
+  });
+
+  it("is not given when the field in use said it had it and then lost it", () => {
+    const handle = makeComposerField("Ask", 4);
+    tell(newest(), "focus");
+    tell(newest(), "blur");
+    handle.remake("Message");
+    assert.equal(newest().focuses, 0);
+  });
+
+  it("is not given when the field in use never said it has it", () => {
+    const handle = makeComposerField("Ask", 4);
+    handle.remake("Message");
+    assert.equal(newest().focuses, 0);
+  });
+
+  it("is not given while the field was given it and has not said so yet", () => {
+    const handle = makeComposerField("Ask", 4);
+    keyboard.focusIsLate = true;
+    handle.focus();
+    handle.remake("Message");
+    assert.equal(newest().focuses, 0);
+  });
+
+  it("is given to the last of two fields made before the first of them said it has it", () => {
+    const handle = makeComposerField("Ask", 4);
+    handle.focus();
+    keyboard.focusIsLate = true;
+    handle.remake("Message");
+    handle.remake("Reply");
+    assert.equal(newest().placeholder, "Reply");
+    wasGivenTheKeyboard();
+  });
+
+  it("is still passed on after the replaced field says late that it lost it", () => {
+    const handle = makeComposerField("Ask", 4);
+    const replaced = newest();
+    tell(replaced, "focus");
+    keyboard.focusIsLate = true;
+    handle.remake("Message");
+    tell(replaced, "blur");
+    handle.remake("Reply");
+    wasGivenTheKeyboard();
+  });
+
+  it("is still not given after the replaced field says late that it gained it", () => {
+    const handle = makeComposerField("Ask", 4);
+    const replaced = newest();
+    handle.remake("Message");
+    tell(replaced, "focus");
+    handle.remake("Reply");
+    assert.equal(newest().focuses, 0);
   });
 });

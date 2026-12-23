@@ -36,9 +36,9 @@ export function recordingField(initial: { holds?: string; text?: string; placeho
       told.push(`caret ${at}`);
     },
     focus: () => void told.push("focus"),
-    remake: (placeholder, focused) => {
+    remake: (placeholder) => {
       says = placeholder;
-      told.push(`remake ${placeholder} ${focused}`);
+      told.push(`remake ${placeholder}`);
     },
     listen: (events) => {
       listener = events;

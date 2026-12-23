@@ -101,16 +101,12 @@ function commandFor(msg: Action, parent: SessionState): ComposerCommand | undefi
  * its terminal's draft is left: it takes the draft when the store reports a change.
  *
  * @param {Extract<FieldMsg, { type: "fieldSeen" }>} msg - What the chat read, and whether the keyboard holds the remake.
- * @param {boolean} focused - Whether the field has the keyboard now, which a field made again takes back.
  * @returns {readonly FieldCommand[]} The commands, in the order to run.
  */
-function fieldCommands(
-  { seen, keyboardDue }: Extract<FieldMsg, { type: "fieldSeen" }>,
-  focused: boolean,
-): readonly FieldCommand[] {
+function fieldCommands({ seen, keyboardDue }: Extract<FieldMsg, { type: "fieldSeen" }>): readonly FieldCommand[] {
   const fill = textCommands(seen);
   const keyboardOnItsWay = keyboardDue && seen.shown !== undefined && seen.conversation;
-  return fill.length > 0 || keyboardOnItsWay ? fill : remakeCommands(seen, focused);
+  return fill.length > 0 || keyboardOnItsWay ? fill : remakeCommands(seen);
 }
 
 /** The command that fills the field with the draft of the terminal shown, when the field holds another's or none. */
@@ -120,9 +116,9 @@ function textCommands({ shown, field }: FieldSeen): readonly FieldCommand[] {
 }
 
 /** The command that makes an empty field again for the placeholder wanted; none while it says it, holds text or none is wanted. */
-function remakeCommands({ placeholder, field }: FieldSeen, focused: boolean): readonly FieldCommand[] {
+function remakeCommands({ placeholder, field }: FieldSeen): readonly FieldCommand[] {
   if (placeholder === undefined || placeholder === field.placeholder || field.text !== "") return [];
-  return [{ type: "composer.remakeField", placeholder, focus: focused }];
+  return [{ type: "composer.remakeField", placeholder }];
 }
 
 /**
@@ -173,6 +169,6 @@ function updateField(model: ComposerModel, msg: FieldMsg): Step {
       return [after, [...next.reads, ...commands]];
     }
     case "fieldSeen":
-      return [model, fieldCommands(msg, model.focused)];
+      return [model, fieldCommands(msg)];
   }
 }

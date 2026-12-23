@@ -32,7 +32,7 @@ function run(adapters: ReturnType<typeof fieldAdapters>, command: FieldCommand):
 
 const COMMANDS: readonly FieldCommand[] = [
   { type: "composer.fillField", terminal: "t1" },
-  { type: "composer.remakeField", placeholder: "Message", focus: true },
+  { type: "composer.remakeField", placeholder: "Message" },
   { type: "composer.enterKey", text: "hello" },
 ];
 
@@ -59,29 +59,19 @@ describe("the adapters of the field's commands", () => {
     assert.equal(field.holds(), "t1");
   });
 
-  it("makes an empty field again for the placeholder, with the keyboard the command names", () => {
+  it("makes an empty field again for the placeholder, and has the card drawn again", () => {
     const { field, told } = recordingField({ holds: "t1", text: "", placeholder: "Ask anything" });
     const adapters = fieldAdapters(field, { draft: () => "" }, recordingScreen().screen);
-    assert.deepEqual(run(adapters, { type: "composer.remakeField", placeholder: "Message", focus: true }), changed);
-    assert.deepEqual(told, ["remake Message true"]);
+    assert.deepEqual(run(adapters, { type: "composer.remakeField", placeholder: "Message" }), changed);
+    assert.deepEqual(told, ["remake Message"]);
     assert.equal(field.placeholder(), "Message");
-  });
-
-  it("makes the field again without the keyboard when the command names none", () => {
-    const { field, told } = recordingField();
-    run(fieldAdapters(field, { draft: () => "" }, recordingScreen().screen), {
-      type: "composer.remakeField",
-      placeholder: "Message",
-      focus: false,
-    });
-    assert.deepEqual(told, ["remake Message false"]);
   });
 
   it("leaves a field that got text since the placeholder was read, and answers nothing", () => {
     const { field, told, typed } = recordingField();
     typed("half a thought");
     const adapters = fieldAdapters(field, { draft: () => "" }, recordingScreen().screen);
-    assert.equal(run(adapters, { type: "composer.remakeField", placeholder: "Message", focus: true }), undefined);
+    assert.equal(run(adapters, { type: "composer.remakeField", placeholder: "Message" }), undefined);
     assert.deepEqual(told, []);
     assert.equal(field.value(), "half a thought");
   });
@@ -89,7 +79,7 @@ describe("the adapters of the field's commands", () => {
   it("leaves a field that already says the placeholder, and answers nothing", () => {
     const { field, told } = recordingField({ placeholder: "Message" });
     const adapters = fieldAdapters(field, { draft: () => "" }, recordingScreen().screen);
-    assert.equal(run(adapters, { type: "composer.remakeField", placeholder: "Message", focus: true }), undefined);
+    assert.equal(run(adapters, { type: "composer.remakeField", placeholder: "Message" }), undefined);
     assert.deepEqual(told, []);
   });
 

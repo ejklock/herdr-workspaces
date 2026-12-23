@@ -178,7 +178,7 @@ export function fieldAdapters(
     "composer.remakeField": (c) => {
       // Text typed since the placeholder was read stays in the field it was typed in.
       if (field.value() !== "" || field.placeholder() === c.placeholder) return undefined;
-      field.remake(c.placeholder, c.focus);
+      field.remake(c.placeholder);
       return CHANGED;
     },
     "composer.enterKey": (c) => {

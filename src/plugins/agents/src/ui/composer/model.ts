@@ -34,7 +34,7 @@ export type ComposerModel = {
   readonly changes: number;
   /** True from a press of a send until the store reports its next change: the card's Send is off meanwhile, and another send is dropped. */
   readonly pressed: boolean;
-  /** Whether the field has the keyboard, so a field made anew for another placeholder takes it back. */
+  /** Whether the field last said it has the keyboard, so one given to it is waited for only while it has not. */
   readonly focused: boolean;
   /** What the slash and the at sign complete: the rows, the highlight and the lists read for each terminal. */
   readonly menu: MenuModel;
@@ -288,7 +288,7 @@ export type FieldCommand =
   /** Makes the field the terminal's, holding the draft the store keeps for it. */
   | { readonly type: "composer.fillField"; readonly terminal: string }
   /** Makes the empty field again, for the placeholder it was not made with. */
-  | { readonly type: "composer.remakeField"; readonly placeholder: string; readonly focus: boolean }
+  | { readonly type: "composer.remakeField"; readonly placeholder: string }
   /** Enter that the completion menu left to the card: it sends the text the field held. */
   | { readonly type: "composer.enterKey"; readonly text: string };
 

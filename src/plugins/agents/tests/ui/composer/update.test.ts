@@ -476,16 +476,14 @@ describe("what the field is asked for once what the chat reads of it changed", (
 describe("what the field is asked for when its placeholder is not the one wanted", () => {
   const wanted = "Message Claude Code — Enter to steer";
 
-  it("is to be made again while it is empty, without the keyboard when it has none", () => {
-    assert.deepEqual(asked(seen({ placeholder: wanted }))[1], [
-      { type: "composer.remakeField", placeholder: wanted, focus: false },
-    ]);
+  it("is to be made again while it is empty, the command naming the placeholder alone", () => {
+    assert.deepEqual(asked(seen({ placeholder: wanted }))[1], [{ type: "composer.remakeField", placeholder: wanted }]);
   });
 
-  it("is to be made again with the keyboard when the field has it", () => {
+  it("is asked for the same while the field has the keyboard, which the command does not speak of", () => {
     const [focused] = updateComposer(initialComposer, { type: "fieldFocused", focused: true }, conversation);
     assert.deepEqual(asked(seen({ placeholder: wanted }), focused)[1], [
-      { type: "composer.remakeField", placeholder: wanted, focus: true },
+      { type: "composer.remakeField", placeholder: wanted },
     ]);
   });
 
@@ -510,7 +508,7 @@ describe("what the field is asked for when its placeholder is not the one wanted
 
   it("does not wait for a keyboard that no drawn conversation can take", () => {
     assert.deepEqual(asked(seen({ placeholder: wanted, conversation: false }), initialComposer, true)[1], [
-      { type: "composer.remakeField", placeholder: wanted, focus: false },
+      { type: "composer.remakeField", placeholder: wanted },
     ]);
   });
 });

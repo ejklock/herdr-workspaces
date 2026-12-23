@@ -25,7 +25,8 @@ export function makeComposerField(placeholder: string, maxRows: number): Compose
   let holds: string | undefined;
   let says = placeholder;
   // Whether the field in use has the keyboard now: as its own focus and blur events last said, or as a remake that gave it
-  // the keyboard did, until its focus event, which Herdr may send a frame later. What the program was told may be a frame behind.
+  // the keyboard did, until its focus event, which Herdr may send a frame later. It is read as a remake runs, since the
+  // loop may hold that command for some frames after the draw that asked for it.
   let holdsKeyboard = false;
 
   const make = (text: string): TextareaState => {
@@ -69,10 +70,8 @@ export function makeComposerField(placeholder: string, maxRows: number): Compose
     },
     placeCaret: (caret) => state.set_selected_range({ start: caret, end: caret }),
     focus: () => state.focus(),
-    remake: (next, focused) => {
-      // The keyboard is passed on only if the field still has it: `focused` is what the program last heard, and the keyboard
-      // may have gone to another element since.
-      const keyboard = focused && holdsKeyboard;
+    remake: (next) => {
+      const keyboard = holdsKeyboard;
       says = next;
       state.release();
       state = make(next);
