@@ -88,6 +88,13 @@ describe("a claim", () => {
     assert.deepEqual(taken.store.writes, [{ p1: "me" }]);
   });
 
+  it("takes a pane claimed in another load of the mod, and leaves that load's other claims", () => {
+    const { adapters, store } = mounted({ p1: "l1.gone", p2: "l1.gone" });
+    const token = "l2.me";
+    assert.deepEqual(adapters["pane.claim"]({ ...claim("p1"), token }), answered(true));
+    assert.deepEqual(store.writes, [{ p2: "l1.gone", p1: token }]);
+  });
+
   it("still drops this copy's earlier claim when another copy claimed the pane it moves to", () => {
     const { adapters, store } = mounted({ p1: "other", p2: "me" });
     adapters["pane.claim"](claim("p1"));

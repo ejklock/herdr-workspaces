@@ -91,6 +91,9 @@ import { chatPresses } from "#ui/conversation/view/presses.ts";
  */
 const uniqueName = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 
+/** This load of the mod, in the token of each copy's claims: the copies open at once share the module, so they share it. */
+const LOAD = uniqueName();
+
 const OWN_PLACEHOLDER = "Type your own answer, then Enter";
 
 /** The lists of a copy that acts for no terminal, which has no status to read: its watch reads none of the app's. */
@@ -235,7 +238,7 @@ export default class ChatView extends View {
     const field = makeComposerField(fieldPlaceholder({ switchable: false, mode: "steer" }, "", ""), FIELD_MAX_ROWS);
     const macOS = window()?.platform === "macos";
     const focusWatch = new FocusWatch();
-    const paneToken = uniqueName();
+    const paneToken = `${LOAD}.${uniqueName()}`;
     const store = sharedComposer();
     const fieldNow = fieldReading(field, store.composer, clock.now);
     const askDraw = (): void => cx.notify();

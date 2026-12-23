@@ -8,7 +8,7 @@ import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import type { FocusWatch } from "#chat-view/scroll.ts";
 import type { Msg } from "#ui/conversation/model.ts";
 import type { HostFocus, OwnPaneCommand, OwnPaneMsg, PaneLook } from "#ui/own-pane/model.ts";
-import { claimsOf, claimsWith, namedPanes, sameClaims } from "#ui/own-pane/update.ts";
+import { claimsOf, claimsWith, isAnothers, namedPanes, sameClaims } from "#ui/own-pane/update.ts";
 
 /** The shared value in which each copy of the chat view claims its pane. */
 const PANE_CLAIMS = "chat-view-panes";
@@ -104,7 +104,7 @@ export function paneAdapters(deps: PaneDeps): Adapters<OwnPaneCommand, Msg> {
       const ok = attempt(type, () => {
         const claims = claimsOf(shared(PANE_CLAIMS));
         const holder = own === undefined ? undefined : claims[own];
-        const kept = takes || holder === undefined || holder === token ? own : undefined;
+        const kept = takes || !isAnothers(holder, token) ? own : undefined;
         const listed = Object.keys(claims).filter((pane) => !closed.includes(pane));
         const next = claimsWith(claims, token, kept, listed);
         if (!sameClaims(claims, next)) setShared(PANE_CLAIMS, next);

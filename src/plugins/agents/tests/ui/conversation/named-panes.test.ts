@@ -118,6 +118,26 @@ async function openBoth(apart: number, focused: Pane, shared: "from the start" |
   return { p1: first, p2: second } as const;
 }
 
+describe("a copy made again by a mods reload, whose earlier copy left its claim", () => {
+  it("claims its pane and takes the keyboard when the focus comes back to it", async () => {
+    const { terminals, pairs } = twoPanes();
+    share(pairs);
+    sharedValues.set(CLAIMS, { p1: "mx0load.mx0copy", p2: "mx0withoutaload" });
+    focus.pane = "p1";
+    const chat = openDrawn(begin(terminals[0]));
+    await waitUntil(() => fields.some((field) => field.owner === chat.view), 5000);
+    await looks(8);
+    assert.notEqual(claims()["p1"], "mx0load.mx0copy");
+    assert.equal(claims()["p2"], "mx0withoutaload");
+    focus.pane = "p2";
+    keyboard.holder = undefined;
+    await looks(4);
+    focus.pane = "p1";
+    await looks(8);
+    assert.equal(keyboard.holder, holderOf(fieldOf(chat)));
+  });
+});
+
 describe("two copies whose panes are shared with their terminals", () => {
   for (const shared of ["from the start", "after both looked"] as const) {
     for (const apart of [0, 8]) {
