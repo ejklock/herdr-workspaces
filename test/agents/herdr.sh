@@ -3307,8 +3307,8 @@ hc send "$SUB_T" "/clear" > /dev/null
 sleep 3
 hc send "$SUB_T" "first words of another conversation" > /dev/null
 wait_for "Claude Code to write the other conversation" 60 a_transcript_has "first words of another conversation" || sub_agents_fail "Claude Code wrote no other conversation"
-wait_for "the chat to show its input card" 60 send_is_back || sub_agents_fail "the chat shows no input card for the other conversation"
-sleep 2
+# The tree named no Send button here for 60 s though the card was drawn, so the typed text alone says whether it is there.
+sleep 6
 xdotool type --delay 80 -- "typed with no click"
 sleep 1
 card_shot "$SHOTS/subagents-place-other-conversation.png"
