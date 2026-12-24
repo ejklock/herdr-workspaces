@@ -74,4 +74,5 @@
 * [0067 — Remove from space takes a terminal out of its tab, and an agent card's time stays on one line](0067-remove-from-space-takes-a-terminal-out-of-its-tab-and-an-agent-card-s-time-stays-on-one-line.md) - closed
 * [0068 — The sidebar can show one project at a time](0068-the-sidebar-can-show-one-project-at-a-time.md) - closed
 * [0069 — The new-space key does nothing while the Spaces view is hidden](0069-the-new-space-key-does-nothing-while-the-spaces-view-is-hidden.md) - closed
+* [0070 — Claude Code's own hints in its prompt do not hold a message](0070-claude-code-s-own-hints-in-its-prompt-do-not-hold-a-message.md) - closed
 * [0071 — The request card's own-answer field takes text at a click](0071-the-request-card-s-own-answer-field-takes-text-at-a-click.md) - closed

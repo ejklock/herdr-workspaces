@@ -20,6 +20,7 @@ const screen = (name: string): string => readFileSync(join(FIXTURES, name), "utf
 type Boxless =
   | { kind: "empty" }
   | { kind: "draft"; text: string; appendable: boolean; mayBeSuggestion: boolean }
+  | { kind: "sub-agent"; name: string }
   | { kind: "unknown" };
 const withoutBox = (reading: PromptReading): Boxless => {
   if (reading.kind === "unknown") return reading;
@@ -192,6 +193,29 @@ describe("Claude Code's prompt read off a captured screen", () => {
     it("is a draft in shell mode, where Claude Code draws no hint", () => {
       const shell = hinted("Press up to edit queued messages").replace("❯\u00a0Press", "!\u00a0Press");
       assert.deepEqual(readAs(shell), draft("! Press up to edit queued messages", false));
+    });
+  });
+
+  describe("the text Claude Code draws in an empty prompt that its words do not tell from a draft", () => {
+    it("is a draft that may be a suggestion, on the captured screens", () => {
+      assert.deepEqual(read("hint-suggestion.txt"), draft("run the tests"));
+      assert.deepEqual(read("hint-example.txt"), draft('Try "write a test for beta.ts"'));
+    });
+  });
+
+  describe("the prompt of a terminal open on a sub-agent", () => {
+    const opened = (text: string): string => screen("working-empty.txt").replace(/❯\s*\n/, `❯\u00a0${text}\n`);
+
+    it("names the sub-agent, on the captured screen and with a name that holds spaces or is cut", () => {
+      assert.deepEqual(read("open-on-sub-agent.txt"), { kind: "sub-agent", name: "general-purpose" });
+      assert.deepEqual(readAs(opened("Message @code reviewer…")), { kind: "sub-agent", name: "code reviewer" });
+      assert.deepEqual(readAs(opened("Message @general-p…")), { kind: "sub-agent", name: "general-p" });
+    });
+
+    it("is a draft once a person's text is there instead", () => {
+      for (const text of ["Message @general-purpose", "Message @…", "Message bob…", "please Message @general-purpose…"])
+        assert.deepEqual(readAs(opened(text)), draft(text));
+      assert.deepEqual(readAs(opened("Message @bob…\n  and more")), draft("Message @bob…\nand more", true, false));
     });
   });
 
