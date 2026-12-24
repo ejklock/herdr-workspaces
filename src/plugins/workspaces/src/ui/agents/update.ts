@@ -160,7 +160,6 @@ const handlers: Steps = {
   ],
   openSortMenu: (model) => [model, [{ type: "openOverlay", spec: SORT_MENU }]],
   newAgent: (model) => [model, [{ type: "openOverlay", spec: NEW_MENU }]],
-  newTerminal: (model) => [model, model.project === undefined ? [] : [{ type: "newTab", space: model.project }]],
   toggleSidebar: (model) => [model, [{ type: "toggleSidebar" }]],
   pickSort: (model, { id }) => [model, [{ type: "setShared", key: SORT_KEY, value: id }, ...closeMenu(model)]],
   openLookSettings: (model) => [model, [...closeMenu(model), { type: "openSettings", section: "look" }]],

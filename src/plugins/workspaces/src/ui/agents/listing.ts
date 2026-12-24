@@ -5,7 +5,6 @@
 import { isAgentTerminal } from "#kernel/card.ts";
 import { machineOf, visibleAgents, withChatAgents } from "#kernel/rows.ts";
 import type { Store } from "#kernel/store.ts";
-import { terminalRows } from "#ui/agents/terminals.ts";
 import {
   RANK,
   type AgentFact,
@@ -284,7 +283,6 @@ export function derive({ fleet, store, project, sort, pins, changed, held }: Inp
   const list = [...pinned, ...rest];
   return {
     list,
-    terminals: project === undefined ? [] : terminalRows(fleet, project, listed),
     groups: groupsOf(pinned, rest, byPriority, urgency),
     detail: details(list, fleet),
     branches: new Map(fleet.panes.map((p) => [p.pane, p.branch])),

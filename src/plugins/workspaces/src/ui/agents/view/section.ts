@@ -9,7 +9,6 @@ import { agentCard, railRow } from "#ui/agents/view/card.ts";
 import { statusOrb } from "#ui/agents/view/orb.ts";
 import { tone, type Scene } from "#ui/agents/view/scene.ts";
 import { kidCard, subRow } from "#ui/agents/view/subagents.ts";
-import { addButton, terminalsSection } from "#ui/agents/view/terminals.ts";
 import { EMPTY_TEXT, GROUP_HEADER, HAIRLINE, NO_PROJECT_AGENTS, PANEL, chromeIcon } from "#ui/agents/view/tokens.ts";
 
 /** What the sort button says, and the icon it shows. */
@@ -95,9 +94,21 @@ function sortButton(scene: Scene): Element {
     .child(svg(chromeIcon(sort.icon)).size(PANEL.sortIcon));
 }
 
+/** The button that opens Herdr's menu of what a new tab runs. */
+const newAgentButton = ({ t, dispatch }: Scene): Element =>
+  div()
+    .id("ag-new")
+    .flex_none()
+    .text_color(t.dim)
+    .cursor_pointer()
+    .hover((s) => s.text_color(t.foreground))
+    .on_click(() => dispatch({ type: "newAgent" }))
+    .tooltip("New agent")
+    .child(svg(chromeIcon("plus")).size(PANEL.sortIcon));
+
 /** The title row: "Agents" with how many the project in focus has, the sort button and, for a project, the one that starts an agent. */
 function titleRow(scene: Scene): Element {
-  const { t, dispatch } = scene;
+  const { t } = scene;
   return h_flex()
     .px(PANEL.titlePadX)
     .h(PANEL.titleHeight)
@@ -119,9 +130,7 @@ function titleRow(scene: Scene): Element {
         .gap(PANEL.titleButtonGap)
         .items_center()
         .child(sortButton(scene))
-        .when(scene.inProject, (el) =>
-          el.child(addButton(scene, "ag-new", "New agent", () => dispatch({ type: "newAgent" }))),
-        ),
+        .when(scene.inProject, (el) => el.child(newAgentButton(scene))),
     );
 }
 
@@ -169,8 +178,8 @@ export function agentsSection(scene: Scene): Element {
         titleRow(scene),
         ...(scene.derived.list.length === 0 ? [empty] : []),
         list,
-        // The foot holds the rail's control alone, so a project's list ends with its terminals.
-        scene.inProject ? terminalsSection(scene) : foot,
+        // The foot holds the rail's control alone, so a project's list has its height.
+        ...(scene.inProject ? [] : [foot]),
       ];
   return v_flex()
     .size_full()
