@@ -11,6 +11,8 @@ import { highlightedIn } from "#ui/composer/list-update.ts";
 import type { Model } from "#ui/conversation/model.ts";
 import type { ChromeEnv } from "#ui/conversation/view/chrome.ts";
 import type { DrawEnv } from "#ui/conversation/view/draw.ts";
+import type { BlockDraw } from "#ui/blocks/slots.ts";
+import type { BlockScrolls } from "#ui/blocks/view/block-view.ts";
 import type { ChatHandles } from "#ui/conversation/view/handles.ts";
 import type { InputAreaParts } from "#ui/conversation/view/input-area.ts";
 import type { ImagesMsg } from "#ui/images/model.ts";
@@ -48,7 +50,7 @@ const tickingIn =
 /** What a draw mounts for a block of the conversation: its small view, or nothing until it is made. */
 const blockIn =
   (blocks: ChatHandles["blocks"]) =>
-  (place: string, stamp: string, draw: () => Element): Element | Entity | undefined => {
+  (place: string, stamp: string, draw: BlockDraw<Element, BlockScrolls>): Element | Entity | undefined => {
     const slot = blocks.slot(place, stamp, draw);
     return slot !== undefined && "entity" in slot ? slot.entity : slot;
   };

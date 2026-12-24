@@ -555,8 +555,8 @@ const bodyLength = (body: Body): number =>
   body.reduce((sum, part) => sum + (part.kind === "text" ? part.text.length : part.bytes + 1_000_000), 0);
 
 /**
- * What can change how a turn is drawn, in a short string: the port makes new turn objects each time a line arrives, so
- * a turn is recognized by this and not by identity. A call's input is complete when it is written, so only its id counts.
+ * What can change how a turn is drawn, in a short string: a conversation read anew makes new objects of turns that say the
+ * same, which this recognizes. A call's input is complete when it is written, so only its id counts.
  */
 function signatureOf(turn: Turn): string {
   const parts = [turn.finished ? "done" : "open", String(turn.startedAt), String(turn.endedAt)];
@@ -583,6 +583,16 @@ function signatureOf(turn: Turn): string {
   return parts.join("|");
 }
 
+/** The rows of a turn, with the turn they were made from. */
+type KnownTurn = { readonly turn: Turn; readonly signature: string; readonly rows: TurnRows };
+
+/** The rows of a turn: those it had when it is the same object, or says the same. */
+function knownTurn(turn: Turn, shown: ToolCallsShown, before: KnownTurn | undefined): KnownTurn {
+  if (before?.turn === turn) return before;
+  const signature = signatureOf(turn);
+  return { turn, signature, rows: before?.signature === signature ? before.rows : turnRows(turn, shown) };
+}
+
 /**
  * Turns the conversation's turns into rows. It gives the same rows back for the same array of turns, and for a turn
  * that did not change when the array is another one, so a caller that draws by the rows' identity does work only for
@@ -592,7 +602,7 @@ export class ConversationRows {
   private turns: readonly Turn[] | undefined;
   private shown: ToolCallsShown = "automatic";
   private rows: ChatRows = [];
-  private readonly known = new Map<string, { signature: string; rows: TurnRows }>();
+  private known = new Map<string, KnownTurn>();
 
   /**
    * @param {readonly Turn[]} turns - The conversation's turns, as the port gave them.
@@ -603,17 +613,14 @@ export class ConversationRows {
    */
   of(turns: readonly Turn[], shown: ToolCallsShown = "automatic"): ChatRows {
     if (turns === this.turns && shown === this.shown) return this.rows;
-    if (shown !== this.shown) this.known.clear();
-    const kept = new Map<string, { signature: string; rows: TurnRows }>();
+    if (shown !== this.shown) this.known = new Map();
+    const kept = new Map<string, KnownTurn>();
     this.rows = turns.map((turn) => {
-      const signature = signatureOf(turn);
-      const before = this.known.get(turn.id);
-      const entry = before?.signature === signature ? before : { signature, rows: turnRows(turn, shown) };
+      const entry = knownTurn(turn, shown, this.known.get(turn.id));
       kept.set(turn.id, entry);
       return entry.rows;
     });
-    this.known.clear();
-    for (const [id, entry] of kept) this.known.set(id, entry);
+    this.known = kept;
     this.turns = turns;
     this.shown = shown;
     return this.rows;

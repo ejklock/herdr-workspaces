@@ -18,6 +18,7 @@ import {
   type CardChoice,
   type CardKey,
 } from "#chat-view/request-card.ts";
+import { scrollBox } from "#ui/conversation/view/scroll-box.ts";
 
 const CARD_RADIUS = 20;
 const CARD_PADDING = 14;
@@ -160,24 +161,24 @@ function body(env: RequestCardEnv): Element[] {
   if (request.kind === "plan") {
     if (request.plan === undefined) return [];
     return [
-      v_flex()
-        .id("chat-request-plan")
-        .w_full()
-        .max_h(PLAN_MAX_HEIGHT)
-        .overflow_y_scrollbar()
-        .px(14)
-        .py(10)
-        .rounded(BLOCK_RADIUS)
-        .bg(palette.get("background"))
-        .border(1)
-        .border_color(palette.get("border"))
-        .children(
-          request.plan.split("\n").map((line) =>
-            div()
-              .text_size(BODY_TEXT - 0.5)
-              .child(line === "" ? " " : line),
+      scrollBox(
+        "chat-request-plan",
+        v_flex()
+          .px(14)
+          .py(10)
+          .rounded(BLOCK_RADIUS)
+          .bg(palette.get("background"))
+          .border(1)
+          .border_color(palette.get("border"))
+          .children(
+            request.plan.split("\n").map((line) =>
+              div()
+                .text_size(BODY_TEXT - 0.5)
+                .child(line === "" ? " " : line),
+            ),
           ),
-        ),
+        { most: PLAN_MAX_HEIGHT },
+      ),
     ];
   }
   if (request.kind === "review") {

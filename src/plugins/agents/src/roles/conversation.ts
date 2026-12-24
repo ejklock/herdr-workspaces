@@ -82,7 +82,7 @@ import { FocusWatch, KeyboardWatch } from "#chat-view/scroll.ts";
 import { shownTerminalOf } from "#chat-view/shown.ts";
 import type { StatusLists } from "#chat-view/state.ts";
 import { BlockSlots } from "#ui/blocks/slots.ts";
-import { makeBlock, type BlockEntity } from "#ui/blocks/view/block-view.ts";
+import { makeBlock, type BlockEntity, type BlockScrolls } from "#ui/blocks/view/block-view.ts";
 import { ClockSlots } from "#ui/clocks/slots.ts";
 import { makeClockText, type ClockEntity } from "#ui/clocks/view/clock-text.ts";
 import { clocksAdapters } from "#adapters/clocks.ts";
@@ -231,12 +231,12 @@ function makeOwnField(submitted: (text: string) => void): TextareaState {
  * Has the small views of the blocks match the draw just made, from a task right after it: Herdr refuses to make a view, or to
  * have one drawn again, while drawing. The chat is drawn again only to mount new ones.
  *
- * @param {BlockSlots<BlockEntity, Element>} blocks - The slots the draw asked for its blocks.
+ * @param {BlockSlots<BlockEntity, Element, BlockScrolls>} blocks - The slots the draw asked for its blocks.
  * @param {AsyncContext} cx - The chat's context.
  * @param {(message: string) => void} report - Where the line about a view that could not be made is written.
  */
 function settleBlocksAfterDraw(
-  blocks: BlockSlots<BlockEntity, Element>,
+  blocks: BlockSlots<BlockEntity, Element, BlockScrolls>,
   cx: AsyncContext,
   report: (message: string) => void,
 ): void {
@@ -269,7 +269,7 @@ export default class ChatView extends View {
   /** The small views of the words that move with the clock; undefined for the hidden copy, which draws none. */
   private clocks: ClockSlots<ClockEntity> | undefined;
   /** The small views of the conversation's blocks; undefined for the hidden copy, which draws none. */
-  private blocks: BlockSlots<BlockEntity, Element> | undefined;
+  private blocks: BlockSlots<BlockEntity, Element, BlockScrolls> | undefined;
   private mounted: ProgramCopy | undefined;
   /**
    * Settles the keyboard of a field the draw just made was the first to attach, and sends the ask for the keyboard that
@@ -313,7 +313,7 @@ export default class ChatView extends View {
     const parts = { frame, asks, session: link.session, keyboard, composer: store.composer };
     const between = betweenDraws({ ...parts, field, fieldNow, statusLists });
     const clocks = new ClockSlots<ClockEntity>();
-    const blocks = new BlockSlots<BlockEntity, Element>();
+    const blocks = new BlockSlots<BlockEntity, Element, BlockScrolls>();
     const pressed = { ...parts, between, clock };
     const handles: ChatHandles = {
       ...pressed,

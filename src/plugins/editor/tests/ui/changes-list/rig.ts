@@ -175,9 +175,12 @@ export class FakeRepo {
 
   private async read(args: string[]): Promise<Reply> {
     const [first, second] = args;
-    if (first === "rev-parse" && second === "--show-toplevel") {
-      this.reads += 1;
-      await this.readGate;
+    const top = first === "rev-parse" && second === "--show-toplevel";
+    if (top) this.reads += 1;
+    // A read is held at its first wave; the second goes on, so a read that was let go ends while the next one is held.
+    const inSecondWave = first === "log" || second === "--short" || (first === "diff" && second !== "--cached");
+    if (!inSecondWave) await this.readGate;
+    if (top) {
       return this.isRepository ? done(`${ROOT}\n`) : { code: 128, stdout: "", stderr: "not a git repository" };
     }
     return done(this.listed(args));

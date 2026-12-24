@@ -2,7 +2,7 @@
 // no loop and no host through `driveUpdate`.
 //
 // | Case                | Scenario                                                                | Asserts                                                                  |
-// | a space change      | the first space, another space, the same space again, an editor focused | a new context asks the new root's listing; the same one asks nothing; an editor leaves the tree |
+// | a space change      | the first space, another space, the same space again, an editor of the same and of another space focused | a new context asks the new root's listing; the same one asks nothing; an editor leaves the tree within its space |
 // | expanding           | a folder, expanded, collapsed and expanded again while it loads         | one listing asked; the folder shows open at once                         |
 // | collapsing          | a folder with a listed folder inside it                                 | both folders and their rows are dropped; the root's rows stay            |
 // | a listing arrives   | for the context shown, for an older one, for a folder collapsed meanwhile | stored and limited; dropped otherwise                                    |
@@ -25,7 +25,14 @@ const [START] = init(undefined);
 const inSpace = (folder: string, machine: string | null = null): Where => ({
   pane: undefined,
   focused: { pane: "p1", terminal: "t1", cwd: null },
-  space: { folder, machine },
+  space: { id: folder, folder, machine },
+});
+
+/** Where the focus is when an editor pane of the space `id` has it. */
+const editorIn = (id: string, folder: string): Where => ({
+  pane: { pane: "e1", mod: "editor", cwd: null },
+  focused: { pane: "e1", terminal: null, cwd: null },
+  space: { id, folder, machine: null },
 });
 
 const A = inSpace("/a");
@@ -93,15 +100,25 @@ describe("the space changes", () => {
     assert.deepEqual(run.commands, []);
   });
 
-  it("keeps the tree where it was while an editor pane has the focus", () => {
+  it("keeps the tree where it was while an editor pane of the same space has the focus", () => {
     const tree = shown();
-    const editor: Where = {
-      pane: { pane: "e1", mod: "editor", cwd: null },
-      focused: { pane: "e1", terminal: null, cwd: null },
-      space: { folder: "/elsewhere", machine: null },
-    };
-    const run = after(tree, { type: "whereRead", where: editor });
+    const run = after(tree, { type: "whereRead", where: editorIn("/a", "/elsewhere") });
     assert.equal(run.model, tree);
+    assert.deepEqual(run.commands, []);
+  });
+
+  it("moves to another space's folder when an editor pane of that space gets the focus", () => {
+    assert.equal(after(shown(), { type: "whereRead", where: editorIn("B", "/b") }).model.root, "/b");
+  });
+
+  it("keeps the tree for an editor of a second space that shows the same folder", () => {
+    const second: Where = { ...A, space: { id: "B", folder: "/a", machine: null } };
+    const run = after(
+      shown(),
+      { type: "whereRead", where: second },
+      { type: "whereRead", where: editorIn("B", "/elsewhere") },
+    );
+    assert.equal(run.model.root, "/a");
     assert.deepEqual(run.commands, []);
   });
 

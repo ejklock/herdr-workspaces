@@ -6,7 +6,6 @@
 // the branch that ends at the latest user or assistant line. Claude Code writes one assistant line per content block of
 // a message, all with the message's id, and the result of a tool call as a user line of its own.
 import {
-  AnsweredCalls,
   addBlock,
   addValue,
   imageReferenceOf,
@@ -25,12 +24,14 @@ import {
   type PersonItem,
   type TextPart,
   type ToolCallItem,
-  type ToolResult,
   type Turn,
   type TurnItem,
 } from "@herdr-ade/agent-port";
+import { DrawnChain, HeldLines } from "./drawn-chain.ts";
+import { newReadCalls } from "./drawn-turns.ts";
 import { isMainChain } from "./main-chain.ts";
-import { recordOf, toolViewOf, type CallRecord } from "./tool-views.ts";
+import { recordOf, toolViewOf } from "./tool-views.ts";
+import type { Compaction, Node, Notified, ResultOf } from "./transcript-node.ts";
 
 /** What the adapter can be given in place of its defaults. */
 export type ConversationOptions = {
@@ -43,68 +44,6 @@ export type ConversationOptions = {
    */
   subAgent?: boolean;
 };
-
-/**
- * How a sub-agent that runs in the background ended, as the notification Claude Code hands the parent says. The
- * notification names the call that started the sub-agent, or the call that resumed it (a `SendMessage`), or neither; it
- * always names the sub-agent's task id, which is the agent id the launch result recorded.
- */
-type Notified = {
-  callId: string | null;
-  agentId: string | null;
-  failed: boolean;
-  toolUses: number | null;
-  durationMs: number | null;
-  summary: string | null;
-};
-
-/** The result of a tool call, as one line of the transcript carries it, with the record Claude Code wrote beside it. */
-type ResultOf = { callId: string; result: ToolResult; record: CallRecord | undefined };
-
-/** What a compaction boundary says about the lines it kept, so the chain can run through them. */
-type Compaction = {
-  /** The preserved messages in order, and the line they hang under (the summary). */
-  messages: { anchor: string; uuids: readonly string[] } | null;
-  /** The preserved run: its first and last line, and the line it hangs under. */
-  segment: { head: string; anchor: string; tail: string } | null;
-};
-
-/** What one line adds to the conversation, kept so the line is never read again. */
-type Node = {
-  uuid: string;
-  /** The line this one continues, `parentUuid`; null for the first line and for a compaction boundary. */
-  parent: string | null;
-  /** The line a compaction boundary logically follows (`logicalParentUuid`). */
-  logicalParent: string | null;
-  /** The byte offset the line starts at in the file: the order lines were written in. */
-  start: number;
-  at: number | null;
-  /** Not a sub-agent's line and not a teammate's: a line of the conversation the person has with the agent. */
-  main: boolean;
-  /**
-   * A user or assistant line of the main conversation, or an attachment that says a background sub-agent ended: a line
-   * the chain can end at, so the end shows before the agent writes its next line.
-   */
-  ends: boolean;
-  /** A line the history above a compaction boundary may end at: not a progress line, a fork briefing or a line of a type this adapter does not know. */
-  eligible: boolean;
-  isAssistant: boolean;
-  messageId: string | null;
-  /** The place of an assistant line's block in its message (`apiBlockIndex`). */
-  blockIndex: number | null;
-  stopReason: string | null;
-  /** The lines this one says the agent took back, by uuid. */
-  retracted: readonly string[];
-  /** Set on a compaction boundary. */
-  compaction: Compaction | null;
-  items: readonly TurnItem[];
-  results: readonly ResultOf[];
-  /** The background sub-agents this line says ended. */
-  notified: readonly Notified[];
-};
-
-/** A turn while it is built. */
-type Draft = { id: string; items: TurnItem[]; startedAt: number | null; endedAt: number | null; ended: boolean };
 
 const COMPACTION_TEXT = "Conversation compacted";
 const INTERRUPT_MARKER = "[Request interrupted by user";
@@ -401,373 +340,21 @@ function ownFields(
   };
 }
 
-type Reparent = (child: string, parent: string) => void;
-
-/** The lines that continue `parent`, other than `except`, as they stand now. */
-const otherChildren = (
-  children: ReadonlyMap<string, ReadonlySet<string>>,
-  parent: string,
-  except: readonly string[],
-): string[] => [...(children.get(parent) ?? [])].filter((child) => !except.includes(child));
-
-/** Chains the preserved messages one under the next, the first under the summary; what hung under the summary hangs under the last. */
-function relinkMessages(
-  messages: NonNullable<Compaction["messages"]>,
-  children: ReadonlyMap<string, ReadonlySet<string>>,
-  reparent: Reparent,
-): void {
-  let previous = messages.anchor;
-  for (const uuid of messages.uuids) {
-    reparent(uuid, previous);
-    previous = uuid;
-  }
-  for (const child of otherChildren(children, messages.anchor, messages.uuids.slice(0, 1))) reparent(child, previous);
-}
-
-/** Hangs the head of the preserved run under the summary; what hung under the summary hangs under the run's tail. */
-function relinkSegment(
-  segment: NonNullable<Compaction["segment"]>,
-  children: ReadonlyMap<string, ReadonlySet<string>>,
-  reparent: Reparent,
-): void {
-  reparent(segment.head, segment.anchor);
-  for (const child of otherChildren(children, segment.anchor, [segment.head, segment.tail]))
-    reparent(child, segment.tail);
-}
-
-/** Hangs the lines a compaction preserved under its summary, so the chain after the compaction runs through them. */
-function relinkPreserved(
-  compaction: Compaction,
-  nodes: ReadonlyMap<string, Node>,
-  children: ReadonlyMap<string, ReadonlySet<string>>,
-  reparent: Reparent,
-): void {
-  const { messages, segment } = compaction;
-  const held = (...uuids: readonly string[]): boolean => uuids.every((uuid) => nodes.has(uuid));
-  if (
-    messages !== null &&
-    messages.uuids.length > 0 &&
-    !messages.uuids.includes(messages.anchor) &&
-    held(messages.anchor, ...messages.uuids)
-  ) {
-    relinkMessages(messages, children, reparent);
-  } else if (segment !== null && segment.head !== segment.anchor && held(segment.head, segment.anchor, segment.tail)) {
-    relinkSegment(segment, children, reparent);
-  }
-}
-
-/** The line each held line continues, with the lines each compaction preserved relinked under its summary. */
-function relinkedParents(nodes: ReadonlyMap<string, Node>, boundaries: readonly Node[]): Map<string, string> {
-  const parents = new Map<string, string>();
-  const children = new Map<string, Set<string>>();
-  const reparent: Reparent = (child, parent) => {
-    const old = parents.get(child);
-    if (old !== undefined) children.get(old)?.delete(child);
-    parents.set(child, parent);
-    children.set(parent, (children.get(parent) ?? new Set<string>()).add(child));
-  };
-  for (const node of nodes.values()) if (node.parent !== null) reparent(node.uuid, node.parent);
-  for (const boundary of boundaries)
-    if (boundary.compaction !== null) relinkPreserved(boundary.compaction, nodes, children, reparent);
-  return parents;
-}
-
-/**
- * The branch of the conversation that ends at one line: the lines up its parents, and past each compaction boundary
- * to the history the boundary kept. A line whose parent is not held ends the walk there.
- */
-class Branch {
-  readonly selected = new Map<string, Node>();
-  private readonly nodes: ReadonlyMap<string, Node>;
-  private readonly parents: ReadonlyMap<string, string>;
-  private readonly expanded = new Set<string>();
-  private terminals: Node[] | undefined;
-
-  constructor(nodes: ReadonlyMap<string, Node>, boundaries: readonly Node[]) {
-    this.nodes = nodes;
-    this.parents = relinkedParents(nodes, boundaries);
-  }
-
-  /** Walks up from `start`, through the parents as relinked; then, at each boundary, through the older history it kept, by the parents as written. */
-  walk(start: Node): void {
-    let segment: { start: Node; written: boolean } | undefined = { start, written: false };
-    while (segment !== undefined) segment = this.walkSegment(segment.start, segment.written);
-  }
-
-  /** Walks one run of lines; answers where the history above a boundary at its top continues, if it does. */
-  private walkSegment(start: Node, written: boolean): { start: Node; written: true } | undefined {
-    const walked = new Set<string>();
-    for (let current: Node | undefined = start; current !== undefined && !walked.has(current.uuid);) {
-      walked.add(current.uuid);
-      this.selected.set(current.uuid, current);
-      const parent = written ? current.parent : (this.parents.get(current.uuid) ?? null);
-      if (parent !== null) {
-        current = this.nodes.get(parent);
-        continue;
-      }
-      const older = current.compaction === null ? undefined : this.olderSegment(current);
-      return older === undefined ? undefined : { start: older, written: true };
-    }
-    return undefined;
-  }
-
-  /**
-   * Where the history continues above a boundary: the line it logically follows when that was written before it,
-   * else the last preserved line written before it, else the newest line before it that leads to a message not shown.
-   * When the logical parent is not held and nothing preserved says otherwise, the history waits for an earlier page.
-   */
-  private olderSegment(boundary: Node): Node | undefined {
-    if (this.expanded.has(boundary.uuid)) return undefined;
-    this.expanded.add(boundary.uuid);
-    const before = (uuid: string): Node | undefined => {
-      const node = this.nodes.get(uuid);
-      return node !== undefined && node.start < boundary.start ? node : undefined;
-    };
-    const preserved = preservedBefore(boundary.compaction, before);
-    const { logicalParent } = boundary;
-    if (logicalParent !== null) {
-      const earlier = before(logicalParent);
-      if (earlier !== undefined) return earlier;
-      if (!this.nodes.has(logicalParent) && preserved === undefined) return undefined;
-    }
-    return preserved ?? this.newestUnshownBefore(boundary);
-  }
-
-  /** The newest line written before `boundary` that no line continues and that leads to a message not on the branch yet. */
-  private newestUnshownBefore(boundary: Node): Node | undefined {
-    const claimed = new Set<string>();
-    for (const candidate of this.leaves()) {
-      if (
-        candidate.start < boundary.start &&
-        !this.selected.has(candidate.uuid) &&
-        this.firstMessage(candidate, claimed) !== undefined
-      )
-        return candidate;
-    }
-    return undefined;
-  }
-
-  /** The lines of the conversation that no other line of it continues, newest first. */
-  private leaves(): Node[] {
-    if (this.terminals === undefined) {
-      const eligible = [...this.nodes.values()].filter((node) => node.eligible);
-      const continued = new Set(eligible.flatMap((node) => this.parents.get(node.uuid) ?? []));
-      this.terminals = eligible.filter((node) => !continued.has(node.uuid)).sort((a, b) => b.start - a.start);
-    }
-    return this.terminals;
-  }
-
-  /** The first user or assistant line on the way up from `start` that is not on the branch; lines walked in vain are `claimed`. */
-  private firstMessage(start: Node, claimed: Set<string>): Node | undefined {
-    const walked: string[] = [];
-    const visited = new Set<string>();
-    let found: Node | undefined;
-    for (
-      let current: Node | undefined = start;
-      current !== undefined &&
-      !claimed.has(current.uuid) &&
-      !this.selected.has(current.uuid) &&
-      !visited.has(current.uuid);
-    ) {
-      visited.add(current.uuid);
-      if (current.ends) {
-        found = current;
-        break;
-      }
-      walked.push(current.uuid);
-      const parent = this.parents.get(current.uuid);
-      current = parent === undefined ? undefined : this.nodes.get(parent);
-    }
-    if (found === undefined) for (const uuid of walked) claimed.add(uuid);
-    return found;
-  }
-}
-
-/** The last preserved line written before the boundary: of the preserved messages, else the head of the preserved run. */
-function preservedBefore(compaction: Compaction | null, before: (uuid: string) => Node | undefined): Node | undefined {
-  if (compaction === null) return undefined;
-  const lastMessage = [...(compaction.messages?.uuids ?? [])]
-    .reverse()
-    .map(before)
-    .find((node) => node !== undefined);
-  return lastMessage ?? (compaction.segment === null ? undefined : before(compaction.segment.head));
-}
-
-const blockKeyOf = (node: Node): string | undefined =>
-  node.messageId !== null && node.blockIndex !== null ? `${node.messageId}:${node.blockIndex}` : undefined;
-
-/** One line per block of a message: the one the branch walked through, else the newest. `nodes` are in the order they were written. */
-function withoutDuplicateBlocks(nodes: readonly Node[], walked: ReadonlyMap<string, Node>): Node[] {
-  const kept = new Map<string, Node>();
-  for (const node of nodes) {
-    const key = blockKeyOf(node);
-    const earlier = key === undefined ? undefined : kept.get(key);
-    if (key !== undefined && (earlier === undefined || walked.has(node.uuid) || !walked.has(earlier.uuid)))
-      kept.set(key, node);
-  }
-  return nodes.filter((node) => {
-    const key = blockKeyOf(node);
-    return key === undefined || kept.get(key) === node;
-  });
-}
-
-/** A background sub-agent that a `SendMessage` resumed and no notification has ended since. */
-const RESUMED = "resumed";
-
-/**
- * Where a background sub-agent stands at the end of the lines: ended, as its last notification says, or `resumed` when
- * a `SendMessage` woke it after that and it has not ended since.
- */
-type Standing = Notified | typeof RESUMED;
-
-/**
- * What became known of the calls of a conversation: each call's result, and where each background sub-agent stands,
- * by the id of the Agent call that started it.
- */
-type Outcomes = {
-  results: ReadonlyMap<string, ResultOf>;
-  standing: ReadonlyMap<string, Standing>;
-  calls: AnsweredCalls<ResultOf>;
-};
-
-/**
- * A sub-agent that ran on in the background, as its last notification says it ended, or running again when a
- * `SendMessage` resumed it; any other view as it is.
- */
-function standingView(view: ToolCallItem["view"], standing: Standing | undefined): ToolCallItem["view"] {
-  if (view.kind !== "agent" || standing === undefined) return view;
-  if (standing === RESUMED) return { ...view, state: "running", toolUses: null, durationMs: null, summary: null };
-  return {
-    ...view,
-    state: standing.failed ? "failed" : "done",
-    toolUses: standing.toolUses,
-    durationMs: standing.durationMs,
-    summary: standing.summary,
-  };
-}
-
-/** A call with its result, and its view read from the result and Claude Code's record of it. */
-const readAnswer = (call: ToolCallItem, answer: ResultOf): ToolCallItem => ({
-  ...call,
-  result: answer.result,
-  view: toolViewOf(call, answer),
-});
-
-/** A call as the conversation shows it now: with its result once it has one, and where its background sub-agent stands. */
-function answered(call: ToolCallItem, outcomes: Outcomes): ToolCallItem {
-  const answer = outcomes.results.get(call.callId);
-  const read = answer === undefined ? call : outcomes.calls.of(call, answer);
-  const view = standingView(read.view, outcomes.standing.get(call.callId));
-  return view === read.view ? read : { ...read, view };
-}
-
-/**
- * Where each background sub-agent of the lines stands, read in the order the lines were written. A `SendMessage` to a
- * sub-agent of the lines puts it back to running until its next notification. A notification that names a call is
- * matched to the sub-agent that call started, or that a `SendMessage` call resumed. A notification that names no such
- * call (a hand-back names none, and one may name a call of no sub-agent) is matched by its task id against the agent id
- * the launch result recorded; one whose task id matches no sub-agent of the lines ends nothing.
- */
-class Standings {
-  /** The agent id each Agent call's launch result recorded; undefined for a call whose result recorded none. */
-  private readonly agentOf = new Map<string, string | undefined>();
-  /** The Agent call each `SendMessage` call resumed the sub-agent of. */
-  private readonly resumedBy = new Map<string, string>();
-  private readonly byCall = new Map<string, Standing>();
-  private readonly results: ReadonlyMap<string, ResultOf>;
-
-  constructor(nodes: readonly Node[], results: ReadonlyMap<string, ResultOf>) {
-    this.results = results;
-    for (const node of nodes)
-      for (const item of node.items)
-        if (item.kind === "tool-call" && item.view.kind === "agent")
-          this.agentOf.set(item.callId, results.get(item.callId)?.record?.agentId);
-    for (const node of nodes) {
-      node.items.forEach((item) => this.resume(item));
-      node.notified.forEach((ended) => this.end(ended));
-    }
-  }
-
-  /** Where each sub-agent stands, by the id of the Agent call that started it; a sub-agent with no entry has no news. */
-  get standing(): ReadonlyMap<string, Standing> {
-    return this.byCall;
-  }
-
-  /** The Agent call that started the sub-agent with this agent id. */
-  private callOf(agentId: string): string | undefined {
-    return [...this.agentOf].find(([, recorded]) => recorded === agentId)?.[0];
-  }
-
-  /** A `SendMessage` call that was not refused and names a sub-agent of the lines puts that sub-agent back to running. */
-  private resume(item: TurnItem): void {
-    if (item.kind !== "tool-call" || item.name !== "SendMessage") return;
-    if (this.results.get(item.callId)?.result.isError === true || !isName(item.input.to)) return;
-    const call = this.callOf(item.input.to);
-    if (call === undefined) return;
-    this.byCall.set(call, RESUMED);
-    this.resumedBy.set(item.callId, call);
-  }
-
-  /**
-   * A notification ends the sub-agent it is for, when it is one of the lines. The call it names decides first: an Agent
-   * call of the lines, or a `SendMessage` call that resumed one. When it names no such call (none at all, or a call of
-   * no sub-agent), its task id decides, matched against the agent id each launch recorded. A task id that matches no
-   * agent id, such as a background shell task's, ends nothing.
-   */
-  private end(ended: Notified): void {
-    const { callId, agentId } = ended;
-    const named = callId !== null && this.agentOf.has(callId) ? callId : undefined;
-    const resumed = callId === null ? undefined : this.resumedBy.get(callId);
-    const call = named ?? resumed ?? this.callOf(agentId ?? "");
-    if (call !== undefined) this.byCall.set(call, ended);
-  }
-}
-
-/** Puts an item in the open turn, after a person's message starts a new one (or when no turn is open yet); a call gets its result. */
-function place(drafts: Draft[], node: Node, item: TurnItem, outcomes: Outcomes): void {
-  let open = drafts.at(-1);
-  if (open === undefined || item.kind === "person") {
-    open = { id: item.id, items: [], startedAt: node.at, endedAt: node.at, ended: false };
-    drafts.push(open);
-  }
-  open.items.push(item.kind === "tool-call" ? answered(item, outcomes) : item);
-}
-
-/**
- * Moves a turn's end to a line written in it. The turn has ended when its last assistant message ended with `end_turn`
- * or an interrupt came after it; a later assistant message that wants more reopens it.
- */
-function touch(open: Draft, node: Node): void {
-  if (node.at !== null) open.endedAt = node.at;
-  if (node.isAssistant) open.ended = node.stopReason === "end_turn";
-  if (node.items.some((item) => item.kind === "notice" && item.reason === "interrupted")) open.ended = true;
-}
-
-/** Adds a node to the list kept under a key, making the list the first time. */
-function pushTo(lists: Map<string, Node[]>, key: string, node: Node): void {
-  const list = lists.get(key);
-  if (list === undefined) lists.set(key, [node]);
-  else list.push(node);
-}
-
 /**
  * Claude Code's conversation: holds what each transcript line adds and draws the chain that ends at the latest line.
  *
  * Each line is read once, when it first arrives; a line held already (by its place in the file, or by its `uuid`) is
- * skipped without being read. Drawing walks what is held, never the text, and reads a call's output once.
+ * skipped without being read. Drawing never reads the text, and reads a call's output once. A line that continues what is
+ * drawn joins it at a cost that does not grow with the lines held (`./drawn-chain.ts`).
  */
 export class ClaudeCodeConversation implements ConversationSource {
   private readonly parse: (text: string) => unknown;
   private readonly subAgent: boolean;
-  private nodes = new Map<string, Node>();
+  private held = new HeldLines();
   private seen = new Set<number>();
-  private byMessage = new Map<string, Node[]>();
-  private answering = new Map<string, Node[]>();
-  private boundaries: Node[] = [];
-  private named = new Set<string>();
-  private latest: Node | undefined;
-  private drawn: readonly Turn[] | undefined;
-  private readonly calls = new AnsweredCalls(readAnswer);
+  /** The lines shown, as turns; undefined while they are to be found again among all those held. */
+  private chain: DrawnChain | undefined;
+  private readonly calls = newReadCalls();
   /** The permission mode of the line written last among those that carry one, with where that line starts. */
   private mode: { name: string; start: number } | undefined;
   /** Claude Code runs a line that starts with an exclamation mark as a shell command. */
@@ -783,14 +370,9 @@ export class ClaudeCodeConversation implements ConversationSource {
   }
 
   reset(lines: readonly FollowLine[]): void {
-    this.nodes = new Map();
+    this.held = new HeldLines();
     this.seen = new Set();
-    this.byMessage = new Map();
-    this.answering = new Map();
-    this.boundaries = [];
-    this.named = new Set();
-    this.latest = undefined;
-    this.drawn = undefined;
+    this.chain = undefined;
     this.mode = undefined;
     this.take(lines);
   }
@@ -804,8 +386,8 @@ export class ClaudeCodeConversation implements ConversationSource {
   }
 
   turns(): readonly Turn[] {
-    this.drawn ??= this.draw();
-    return this.drawn;
+    this.chain ??= new DrawnChain(this.held, this.calls);
+    return this.chain.turns();
   }
 
   permissionLabel(): string | undefined {
@@ -815,33 +397,20 @@ export class ClaudeCodeConversation implements ConversationSource {
   }
 
   /**
-   * Reads the lines not held yet. The drawing is made anew when one of them can change it: a line that adds an item or
-   * a result, can end the chain, is a boundary or takes lines back, or is continued by a line held already. A page
-   * that goes in front always counts, for it can change which lines the chain passes.
+   * Reads the lines not held yet. Each joins the lines shown when it only continues them; when it changes which lines
+   * those are, they are found again at the next draw. A page that goes in front always has them found again, and so does a
+   * line that one held already names.
    */
   private take(lines: readonly FollowLine[], inFront = true): void {
     for (const line of lines) {
       if (this.seen.has(line.start)) continue;
       this.seen.add(line.start);
       const node = this.read(line);
-      if (node === undefined || this.nodes.has(node.uuid)) continue;
-      const changes = inFront || this.changesDrawing(node);
-      this.hold(node);
-      if (changes) this.drawn = undefined;
+      if (node === undefined || this.held.nodes.has(node.uuid)) continue;
+      const plain = !inFront && !this.held.isNamed(node.uuid);
+      this.held.hold(node);
+      if (!plain || this.chain?.extend(node) !== true) this.chain = undefined;
     }
-  }
-
-  /** Whether a line that arrives after the ones held changes what they draw. A line nothing draws and nothing continues does not. */
-  private changesDrawing(node: Node): boolean {
-    return (
-      node.items.length > 0 ||
-      node.results.length > 0 ||
-      node.notified.length > 0 ||
-      node.ends ||
-      node.compaction !== null ||
-      node.retracted.length > 0 ||
-      this.named.has(node.uuid)
-    );
   }
 
   private read(line: FollowLine): Node | undefined {
@@ -860,76 +429,5 @@ export class ClaudeCodeConversation implements ConversationSource {
   private noteMode(value: Fields, start: number): void {
     const name = value["permissionMode"];
     if (typeof name === "string" && (this.mode === undefined || start > this.mode.start)) this.mode = { name, start };
-  }
-
-  private hold(node: Node): void {
-    this.nodes.set(node.uuid, node);
-    if (node.parent !== null) this.named.add(node.parent);
-    if (node.logicalParent !== null) this.named.add(node.logicalParent);
-    if (node.compaction !== null) this.boundaries.push(node);
-    if (node.messageId !== null) pushTo(this.byMessage, node.messageId, node);
-    for (const { callId } of node.results) pushTo(this.answering, callId, node);
-    if (node.ends && (this.latest === undefined || node.start > this.latest.start)) this.latest = node;
-  }
-
-  /**
-   * The lines of the conversation, in the order they were written: the branch up from the latest line, and what belongs
-   * to it, with one line per block of a message and without the lines the agent took back.
-   */
-  private chain(): Node[] {
-    const branch = new Branch(this.nodes, this.boundaries);
-    if (this.latest !== undefined) branch.walk(this.latest);
-    const walked = new Map(branch.selected);
-    for (const node of this.belongingTo(branch.selected)) branch.selected.set(node.uuid, node);
-    const ordered = withoutDuplicateBlocks(
-      [...branch.selected.values()].sort((a, b) => a.start - b.start),
-      walked,
-    );
-    const retracted = new Set(ordered.flatMap((node) => node.retracted));
-    return ordered.filter((node) => !retracted.has(node.uuid));
-  }
-
-  /**
-   * The lines that belong to the chain but are not on it: the other lines of a message the chain holds a line of, and
-   * the result of each of its tool calls that the chain does not pass (parallel calls each hang their result off their
-   * own line, and only the last of them is on the chain).
-   */
-  private belongingTo(selected: ReadonlyMap<string, Node>): Node[] {
-    const siblings = [...selected.values()]
-      .flatMap((node) => this.byMessage.get(node.messageId ?? "") ?? [])
-      .filter((node) => !selected.has(node.uuid));
-    const members = [...selected.values(), ...siblings];
-    const answered = new Set(members.flatMap((node) => node.results.map(({ callId }) => callId)));
-    const unanswered = members.flatMap((node) =>
-      node.items.flatMap((item) => (item.kind === "tool-call" && !answered.has(item.callId) ? [item.callId] : [])),
-    );
-    const answers = unanswered.flatMap(
-      (callId) =>
-        this.answering
-          .get(callId)
-          ?.filter((node) => !selected.has(node.uuid))
-          .slice(-1) ?? [],
-    );
-    return [...new Map([...siblings, ...answers].map((node) => [node.uuid, node])).values()];
-  }
-
-  private draw(): readonly Turn[] {
-    const nodes = this.chain();
-    const results = new Map<string, ResultOf>();
-    for (const node of nodes) for (const answer of node.results) results.set(answer.callId, answer);
-    const { standing } = new Standings(nodes, results);
-    const drafts: Draft[] = [];
-    for (const node of nodes) {
-      for (const item of node.items) place(drafts, node, item, { results, standing, calls: this.calls });
-      const open = drafts.at(-1);
-      if (open !== undefined) touch(open, node);
-    }
-    return drafts.map(({ id, items, startedAt, endedAt, ended }, index) => ({
-      id,
-      items,
-      startedAt,
-      endedAt,
-      finished: index < drafts.length - 1 || ended,
-    }));
   }
 }

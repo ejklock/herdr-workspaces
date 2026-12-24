@@ -11,6 +11,7 @@
 // (model and thinking changes, labels, names, extension data) add nothing to the conversation.
 import {
   AnsweredCalls,
+  TurnDrafts,
   addBlock,
   addValue,
   elidedOf,
@@ -26,6 +27,7 @@ import {
   type Fields,
   type FollowLine,
   type ImageReference,
+  type ItemPlace,
   type NoticeItem,
   type PersonItem,
   type ToolCallItem,
@@ -57,12 +59,6 @@ type Node = {
   items: readonly TurnItem[];
   results: readonly ResultOf[];
 };
-
-/** A turn while it is built. */
-type Draft = { id: string; items: TurnItem[]; startedAt: number | null; endedAt: number | null; ended: boolean };
-
-/** Where a call that has no result yet lies, so its result can replace it. */
-type Waiting = { draft: Draft; index: number };
 
 const COMPACTION_TEXT = "Conversation compacted";
 /** What Pi writes as the stop reason of an assistant message that wants its tool calls answered before it goes on. */
@@ -220,43 +216,60 @@ function readAnswer(call: ToolCallItem, { result, diff }: ResultOf): ToolCallIte
   return { ...call, result, view: toolViewOf(call, { result, diff }) };
 }
 
-/** Puts an item in the open turn, after a person's message starts a new one (or when no turn is open yet). */
-function place(drafts: Draft[], node: Node, item: TurnItem, waiting: Map<string, Waiting>): void {
-  let open = drafts.at(-1);
-  if (open === undefined || item.kind === "person") {
-    open = { id: item.id, items: [], startedAt: node.at, endedAt: node.at, ended: false };
-    drafts.push(open);
-  }
-  if (item.kind === "tool-call") waiting.set(item.callId, { draft: open, index: open.items.length });
-  open.items.push(item);
-}
-
-/** Gives the oldest call still waiting under the result's id its result; a result that answers no call held is left out. */
-function settle(waiting: Map<string, Waiting>, answer: ResultOf, calls: AnsweredCalls<ResultOf>): void {
-  const held = waiting.get(answer.callId);
-  if (held === undefined) return;
-  waiting.delete(answer.callId);
-  const call = held.draft.items[held.index];
-  if (call?.kind === "tool-call") held.draft.items[held.index] = calls.of(call, answer);
-}
-
-/**
- * Moves a turn's end to an entry written in it. The turn has ended when its last assistant message did not ask for its
- * tool calls to be answered; a later assistant message that does reopens it.
- */
-function touch(open: Draft, node: Node): void {
-  if (node.at !== null) open.endedAt = node.at;
-  if (node.isAssistant) open.ended = node.stopReason !== null && node.stopReason !== TOOL_USE;
-}
+/** Whether an entry ends the turn it is in: an assistant message does unless it asked for tool calls, which reopens it. */
+const endsTurn = (node: Node): boolean | undefined =>
+  node.isAssistant ? node.stopReason !== null && node.stopReason !== TOOL_USE : undefined;
 
 const hasPendingCall = (items: readonly TurnItem[]): boolean =>
   items.some((item) => item.kind === "tool-call" && item.result === null);
+
+/** The turns of the entries of a branch, added in the order they were written. */
+class DrawnTurns {
+  private readonly calls: AnsweredCalls<ResultOf>;
+  private readonly drafts = new TurnDrafts(({ ended, items }) => ended && !hasPendingCall(items));
+  /** The calls that have no result yet, by id, each with where it lies. */
+  private readonly waiting = new Map<string, { call: ToolCallItem; place: ItemPlace }>();
+
+  /**
+   * @param {readonly Node[]} branch - The entries, in the order they were written.
+   * @param {AnsweredCalls<ResultOf>} calls - The calls read so far, shared by every drawing of the conversation.
+   */
+  constructor(branch: readonly Node[], calls: AnsweredCalls<ResultOf>) {
+    this.calls = calls;
+    for (const node of branch) this.add(node);
+  }
+
+  /** The turns: the same array while no entry changed them, and the same object for a turn that did not change. */
+  turns(): readonly Turn[] {
+    return this.drafts.turns();
+  }
+
+  /** Adds the entry that continues the last one. */
+  add(node: Node): void {
+    for (const item of node.items) {
+      const place = this.drafts.add(item, node.at);
+      if (item.kind === "tool-call") this.waiting.set(item.callId, { call: item, place });
+    }
+    for (const answer of node.results) this.settle(answer);
+    if (node.items.length > 0 || node.results.length > 0 || node.isAssistant)
+      this.drafts.touch(node.at, endsTurn(node));
+  }
+
+  /** Gives the newest call still waiting under the result's id its result; a result that answers no call held is left out. */
+  private settle(answer: ResultOf): void {
+    const held = this.waiting.get(answer.callId);
+    if (held === undefined) return;
+    this.waiting.delete(answer.callId);
+    this.drafts.replace(held.place, this.calls.of(held.call, answer));
+  }
+}
 
 /**
  * Pi's conversation: holds what each session line adds and draws the chain that ends at the latest entry.
  *
  * Each line is read once, when it first arrives; a line held already (by its place in the file, or by its `id`) is
- * skipped without being read. Drawing walks what is held, never the text, and reads a call's output once.
+ * skipped without being read. Drawing never reads the text, and reads a call's output once. An entry that continues the
+ * latest one joins what is drawn at a cost that does not grow with the entries held.
  */
 export class PiConversation implements ConversationSource {
   private readonly parse: (text: string) => unknown;
@@ -265,7 +278,8 @@ export class PiConversation implements ConversationSource {
   /** The ids some held entry names as its parent, so an entry that arrives after its child still changes the drawing. */
   private named = new Set<string>();
   private latest: Node | undefined;
-  private drawn: readonly Turn[] | undefined;
+  /** The turns of the branch drawn; undefined while the branch is to be walked again. */
+  private drawn: DrawnTurns | undefined;
   private readonly calls = new AnsweredCalls(readAnswer);
   /** Pi runs a line the person starts with an exclamation mark as a shell command (two marks keep its output from the model). */
   readonly shellPrefix = "!";
@@ -295,8 +309,8 @@ export class PiConversation implements ConversationSource {
   }
 
   turns(): readonly Turn[] {
-    this.drawn ??= this.draw();
-    return this.drawn;
+    this.drawn ??= new DrawnTurns(this.chain(), this.calls);
+    return this.drawn.turns();
   }
 
   /** Pi has no permission modes to report. */
@@ -305,10 +319,9 @@ export class PiConversation implements ConversationSource {
   }
 
   /**
-   * Reads the lines not held yet. The drawing is made anew when one of them can change it: an entry that adds an item
-   * or a result, is an assistant message (which can end the turn though it draws nothing), is continued by an entry
-   * held already, or ends a branch other than the one drawn. A page that goes in
-   * front always counts, for it can change which entries the chain passes.
+   * Reads the lines not held yet. An entry that continues the latest one joins the turns drawn; any other one has the
+   * branch walked again at the next draw, as an entry of another branch, one a held entry names as its parent and a page
+   * that goes in front change which entries it passes.
    */
   private take(lines: readonly FollowLine[], inFront = true): void {
     for (const line of lines) {
@@ -316,18 +329,15 @@ export class PiConversation implements ConversationSource {
       this.seen.add(line.start);
       const node = this.read(line);
       if (node === undefined || this.nodes.has(node.id)) continue;
-      const changes = inFront || this.changesDrawing(node);
+      const joins = !inFront && !this.named.has(node.id) && this.extendsLatest(node);
       this.hold(node);
-      if (changes) this.drawn = undefined;
+      if (joins) this.drawn?.add(node);
+      else this.drawn = undefined;
     }
   }
 
-  /** Whether an entry that arrives after the ones held changes what they draw. One that draws nothing, is no assistant message and extends the latest entry does not. */
-  private changesDrawing(node: Node): boolean {
-    const extendsLatest = this.latest === undefined || node.start < this.latest.start || node.parent === this.latest.id;
-    return (
-      node.items.length > 0 || node.results.length > 0 || node.isAssistant || this.named.has(node.id) || !extendsLatest
-    );
+  private extendsLatest(node: Node): boolean {
+    return this.latest !== undefined && node.start > this.latest.start && node.parent === this.latest.id;
   }
 
   private read(line: FollowLine): Node | undefined {
@@ -359,24 +369,5 @@ export class PiConversation implements ConversationSource {
       branch.push(current);
     }
     return branch.reverse();
-  }
-
-  private draw(): readonly Turn[] {
-    const drafts: Draft[] = [];
-    const waiting = new Map<string, Waiting>();
-    for (const node of this.chain()) {
-      for (const item of node.items) place(drafts, node, item, waiting);
-      for (const answer of node.results) settle(waiting, answer, this.calls);
-      const open = drafts.at(-1);
-      if (open !== undefined && (node.items.length > 0 || node.results.length > 0 || node.isAssistant))
-        touch(open, node);
-    }
-    return drafts.map(({ id, items, startedAt, endedAt, ended }, index) => ({
-      id,
-      items,
-      startedAt,
-      endedAt,
-      finished: index < drafts.length - 1 || (ended && !hasPendingCall(items)),
-    }));
   }
 }

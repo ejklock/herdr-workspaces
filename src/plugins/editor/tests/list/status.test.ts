@@ -11,6 +11,7 @@ import {
   splitChanges,
   STAGED_NUMSTAT_ARGS,
   WORKTREE_NUMSTAT_ARGS,
+  worktreeNumstatArgs,
   type Stat,
 } from "../../src/list/status.ts";
 
@@ -270,5 +271,30 @@ describe("staging model", () => {
   it("counts each side from its own numstat command, which also works before the first commit", () => {
     assert.deepEqual(STAGED_NUMSTAT_ARGS, ["diff", "--cached", "--numstat", "-z", "--no-renames"]);
     assert.deepEqual(WORKTREE_NUMSTAT_ARGS, ["diff", "--numstat", "-z", "--no-renames"]);
+  });
+});
+
+describe("the working-tree count command", () => {
+  const LITERAL = ":(top,literal)";
+
+  it("names the listed files with a working-tree change, conflicts included, and never an untracked or a staged one", () => {
+    assert.deepEqual(worktreeNumstatArgs(" M a\0M  staged\0?? new\0UU c*\0MD d\0", 10), [
+      ...WORKTREE_NUMSTAT_ARGS,
+      "--",
+      `${LITERAL}a`,
+      `${LITERAL}c*`,
+      `${LITERAL}d`,
+    ]);
+  });
+
+  it("is not run when no listed file has a working-tree change", () => {
+    assert.equal(worktreeNumstatArgs("", 10), undefined);
+    assert.equal(worktreeNumstatArgs("M  staged\0?? new\0 M past the limit\0", 2), undefined);
+  });
+
+  it("counts the whole tree when the paths do not fit one command", () => {
+    const entry = (length: number) => ` M ${"x".repeat(length - LITERAL.length)}\0`;
+    assert.equal(worktreeNumstatArgs(entry(14999) + entry(15000), 10)?.length, WORKTREE_NUMSTAT_ARGS.length + 3);
+    assert.deepEqual(worktreeNumstatArgs(entry(15000) + entry(15000), 10), WORKTREE_NUMSTAT_ARGS);
   });
 });

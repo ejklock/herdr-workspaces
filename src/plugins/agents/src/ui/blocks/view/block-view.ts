@@ -2,12 +2,14 @@
 // the block, and again only when it is asked to.
 import { View, div } from "gpui-kit";
 import type { AsyncContext, Context, Element, Entity, ViewClass } from "gpui-kit";
-import type { BlockHandle } from "#ui/blocks/slots.ts";
+import { ScrollHandle } from "gpui-base";
+import type { BlockDraw, BlockHandle } from "#ui/blocks/slots.ts";
 
-type Draw = () => Element | undefined;
+/** What the view of a block keeps for it between draws: where what a call was given and what it answered are scrolled. */
+export type BlockScrolls = { readonly input: ScrollHandle; readonly output: ScrollHandle };
 
 /** What each small view draws, by the name its props give; a view's props carry only that name. */
-const drawsOf = new Map<string, Draw>();
+const drawsOf = new Map<string, () => Element | undefined>();
 let made = 0;
 
 class Block extends View {
@@ -32,19 +34,23 @@ export type BlockEntity = BlockHandle & { entity: Entity };
  * Makes the small view of a block. Legal where Herdr allows making a view: in a timer, a task or `init`.
  *
  * @param {AsyncContext} cx - The chat's context.
- * @param {() => Element | undefined} draw - Draws the block; undefined once the chat draws it no more.
+ * @param {BlockDraw<Element | undefined, BlockScrolls>} draw - Draws the block; undefined once the chat draws it no more.
  * @returns {BlockEntity} The view.
  */
-export function makeBlock(cx: AsyncContext, draw: Draw): BlockEntity {
+export function makeBlock(cx: AsyncContext, draw: BlockDraw<Element | undefined, BlockScrolls>): BlockEntity {
   made += 1;
   const name = `block-${made}`;
-  drawsOf.set(name, draw);
+  const scrolls: BlockScrolls = { input: ScrollHandle.new(), output: ScrollHandle.new() };
+  drawsOf.set(name, () => draw(scrolls));
   const entity = (cx as unknown as ViewMaker).new(Block, { name });
   return {
     entity,
     release: () => {
       drawsOf.delete(name);
-      return entity.release();
+      const released = entity.release();
+      scrolls.input.release();
+      scrolls.output.release();
+      return released;
     },
   };
 }

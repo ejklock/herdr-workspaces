@@ -6,6 +6,7 @@ import { graphFolded, layoutGraph, type Commit } from "#list/graph.ts";
 import { readsLogs } from "#list/refresh.ts";
 import {
   EMPTY_REPOSITORY,
+  keeping,
   placeKey,
   type ChangesCommand,
   type ChangesModel,
@@ -42,13 +43,16 @@ function heldFingerprint(
     : known.fingerprint;
 }
 
-/** The model for another place: what was read of the other repository, the open commit, the note, the selection, the typed message and the input rows go; the folder watch starts over. */
+/** The model for another place: what was read there last shows, or nothing; the open commit, the note, the selection, the typed message and the input rows go; the folder watch starts over. */
 function resetContext(model: ChangesModel, context: string): Step {
   const first = model.repository.context === undefined;
+  const kept = model.kept.get(context);
   const reset: ChangesModel = {
     ...model,
-    repository: { ...EMPTY_REPOSITORY, context, on: model.place?.on ?? null },
-    known: undefined,
+    repository: kept?.repository ?? { ...EMPTY_REPOSITORY, context, on: model.place?.on ?? null },
+    restored: kept !== undefined,
+    known: kept?.known,
+    pending: false,
     watchLost: false,
     commitMode: undefined,
     epoch: model.epoch + 1,
@@ -68,8 +72,9 @@ function resetContext(model: ChangesModel, context: string): Step {
 }
 
 /**
- * Reads the repository again from the place `place`: one more read is asked for while one runs, and nothing starts while a command
- * holds the list. Another place than the one held starts the model over first. Nothing is read for a place with no folder.
+ * Reads the repository again from the place `place`: one more read of the same place is asked for while one runs, and nothing starts
+ * while a command holds the list. Another place than the one held starts the model over first and is read at once: the answer of the
+ * read it leaves behind is dropped. Nothing is read for a place with no folder.
  *
  * @param {ChangesModel} model - The model before.
  * @param {Place} place - Where the focus is now.
@@ -77,11 +82,12 @@ function resetContext(model: ChangesModel, context: string): Step {
  */
 export function refresh(model: ChangesModel, place: Place): Step {
   const seen: ChangesModel = { ...model, place };
-  if (model.loading) return [{ ...seen, pending: true }, []];
-  if (model.working !== undefined) return [seen, []];
   const context = placeKey(place);
-  const [fresh, before] = context === model.repository.context ? [seen, []] : resetContext(seen, context);
-  if (!place.cwd) return [fresh, before];
+  const same = context === model.repository.context;
+  if (model.loading && same) return [{ ...seen, pending: true }, []];
+  if (model.working !== undefined) return [seen, []];
+  const [fresh, before] = same ? [seen, []] : resetContext(seen, context);
+  if (!place.cwd) return [{ ...fresh, loading: false }, before];
   const [graphPages, commitPages] = pagesToRead(fresh);
   const known = heldFingerprint(fresh, context, graphPages, commitPages);
   const read: ChangesCommand = { type: "read", cwd: place.cwd, on: place.on, context, graphPages, commitPages, known };
@@ -124,6 +130,8 @@ function applied(
         limited: repository.limited,
         error: "Not a git repository",
       },
+      kept: keeping(model.kept, context, undefined),
+      restored: false,
       known: undefined,
       commitMode: undefined,
       epoch: model.epoch + 1,
@@ -147,11 +155,14 @@ function applied(
     progress: loaded.progress,
     error: null,
   };
+  const known = current ? { fingerprint: loaded.fingerprint, context, graphPages, commitPages } : model.known;
   return {
     ...model,
     repository: next,
+    kept: keeping(model.kept, context, { repository: next, known }),
+    restored: false,
     watchLost: false,
-    known: current ? { fingerprint: loaded.fingerprint, context, graphPages, commitPages } : model.known,
+    known,
   };
 }
 
@@ -169,17 +180,20 @@ function dropGoneSelection(model: ChangesModel): ChangesModel {
   return entriesOf(model, false).some((entry) => entry.key === selected) ? model : { ...model, selected: null };
 }
 
-/** What a finished read does: the repository it found is held, a selection that is gone goes, and a read asked meanwhile starts. */
+/** What a finished read does: the repository it found is held, a selection that is gone goes, and a read asked meanwhile starts. The answer for a place the list left does nothing. */
 export function loadedRead(model: ChangesModel, msg: ReadAnswer): Step {
+  if (msg.context !== model.repository.context) return stay(model);
   return readEnded(dropGoneSelection(applied(model, msg)));
 }
 
-/** What a read that failed does: the reason shows while the place is still the one read, and a read asked meanwhile starts. */
+/** What a read that failed does: the reason shows, in place of what an earlier visit read, and a read asked meanwhile starts. The failure for a place the list left does nothing. */
 export function readFailed(
   model: ChangesModel,
   command: Extract<ChangesCommand, { type: "read" }>,
   error: string,
 ): Step {
-  const current = model.place !== undefined && placeKey(model.place) === command.context;
-  return readEnded(current ? { ...model, repository: { ...model.repository, error } } : model);
+  const { repository, restored } = model;
+  if (repository.context !== command.context) return stay(model);
+  const shown = restored ? { ...EMPTY_REPOSITORY, context: repository.context, on: repository.on } : repository;
+  return readEnded({ ...model, restored: false, repository: { ...shown, error } });
 }

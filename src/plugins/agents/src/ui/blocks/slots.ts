@@ -7,10 +7,13 @@
 /** A small view that draws one block, as the chat mounts it. */
 export type BlockHandle = { release(): boolean };
 
+/** Draws a block, from what its view keeps for it between draws; from none when it is drawn in place. */
+export type BlockDraw<E, P> = (parts?: P) => E;
+
 /** What the slots ask of the host, from a task: Herdr refuses both while drawing. */
-export type BlockHost<H extends BlockHandle, E> = {
-  /** Makes the small view that draws what `read` gives; `read` gives undefined once the view is released. */
-  readonly make: (read: () => E | undefined) => H;
+export type BlockHost<H extends BlockHandle, E, P = undefined> = {
+  /** Makes the small view that draws what `read` gives from its parts; `read` gives undefined once the view is released. */
+  readonly make: (read: BlockDraw<E | undefined, P>) => H;
   /** Has a small view drawn again. */
   readonly refresh: (view: H) => void;
 };
@@ -28,8 +31,8 @@ const KEPT_UNUSED = 500;
  * The small views of the blocks, by place. A draw asks for each block with `slot`, with a stamp of what the block is drawn
  * from. While `due` says so, a task after the draw calls `settle`, which makes, refreshes and releases views to match it.
  */
-export class BlockSlots<H extends BlockHandle, E> {
-  private readonly draws = new Map<string, () => E>();
+export class BlockSlots<H extends BlockHandle, E, P = undefined> {
+  private readonly draws = new Map<string, BlockDraw<E, P>>();
   /** The views by when a draw last mounted them, the longest ago first. */
   private readonly made = new Map<string, { view: H; stamp: string }>();
   /** The places the newest draw asked for, each with its stamp. */
@@ -58,10 +61,10 @@ export class BlockSlots<H extends BlockHandle, E> {
    * @param {string} place - The block's place, unique in one draw. One asked for twice is drawn in place the second time, as
    *   a view may be mounted once per draw.
    * @param {string} stamp - What this block alone is drawn from: another stamp draws it again.
-   * @param {() => E} draw - Draws the block.
+   * @param {BlockDraw<E, P>} draw - Draws the block.
    * @returns {H | E | undefined} The block's view; undefined until `settle` made it, right after this draw.
    */
-  slot(place: string, stamp: string, draw: () => E): H | E | undefined {
+  slot(place: string, stamp: string, draw: BlockDraw<E, P>): H | E | undefined {
     if (this.asked.has(place)) return draw();
     const held = this.made.get(place);
     if (held === undefined && this.refused) return draw();
@@ -99,11 +102,11 @@ export class BlockSlots<H extends BlockHandle, E> {
    * them finds the rest due. Of the views the newest draw did not ask for it releases those
    * drawn the longest ago past `KEPT_UNUSED`.
    *
-   * @param {BlockHost<H, E>} host - Makes a view and has one drawn again.
+   * @param {BlockHost<H, E, P>} host - Makes a view and has one drawn again.
    * @returns {boolean} Whether it made a view, which the chat is then to mount.
    * @throws {unknown} What the host threw. When it could not make a view, later draws draw the blocks without one in place.
    */
-  settle(host: BlockHost<H, E>): boolean {
+  settle(host: BlockHost<H, E, P>): boolean {
     this.releaseUnused(KEPT_UNUSED);
     let made = 0;
     for (const [place, stamp] of this.asked) {
@@ -126,9 +129,9 @@ export class BlockSlots<H extends BlockHandle, E> {
     this.draws.clear();
   }
 
-  private makeAt(place: string, { make }: BlockHost<H, E>): H {
+  private makeAt(place: string, { make }: BlockHost<H, E, P>): H {
     try {
-      return make(() => this.draws.get(place)?.());
+      return make((parts) => this.draws.get(place)?.(parts));
     } catch (error) {
       this.refused = true;
       throw error;
