@@ -76,3 +76,4 @@
 * [0069 — The new-space key does nothing while the Spaces view is hidden](0069-the-new-space-key-does-nothing-while-the-spaces-view-is-hidden.md) - closed
 * [0070 — Claude Code's own hints in its prompt do not hold a message](0070-claude-code-s-own-hints-in-its-prompt-do-not-hold-a-message.md) - closed
 * [0071 — The request card's own-answer field takes text at a click](0071-the-request-card-s-own-answer-field-takes-text-at-a-click.md) - closed
+* [0072 — The list of sub-agents under the card folds and scrolls](0072-the-list-of-sub-agents-under-the-card-folds-and-scrolls.md) - closed

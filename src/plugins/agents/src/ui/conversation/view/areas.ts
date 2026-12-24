@@ -1,4 +1,4 @@
-// The two scroll areas of the chat, the main conversation's and a sub-agent's: the kit's handles, kept from one draw to the
+// The scroll areas of the chat, the main conversation's, a sub-agent's and the sub-agents' list's: the kit's handles, kept from one draw to the
 // next, what the scroll's watch reads of the one drawn, and the scrolls a draw makes where the program last asked.
 import { ScrollHandle } from "gpui-base";
 import { AreaWatch } from "#chat-view/scroll.ts";
@@ -21,12 +21,16 @@ export class ScrollAreas {
   readonly main = ScrollHandle.new();
   /** The area of the sub-agent shown. */
   readonly subAgent = ScrollHandle.new();
+  /** The entries of the list of sub-agents. */
+  readonly list = ScrollHandle.new();
   /** Where the look before found the main area, and which scroll a draw made last. */
   private readonly watch = new AreaWatch();
   /** Where the look before found the sub-agent's view, and which scroll a draw of it made last. */
   private readonly subAgentWatch = new AreaWatch();
   /** Whether the main area is still to be drawn whole since a sub-agent's view stood in its place. */
   private returning = false;
+  /** The key of the entry highlighted at the last draw, empty while none was; undefined while the list was folded. */
+  private listAt: string | undefined;
 
   /**
    * What the tick of the scroll's watch reads of the chat.
@@ -89,9 +93,25 @@ export class ScrollAreas {
     if (whole && this.subAgentWatch.due(scrollTo) !== undefined && following) this.subAgent.scroll_to_item(end);
   }
 
+  /**
+   * Takes the list of sub-agents where the person looks: to its newest entry as it unfolds, and to the highlighted one
+   * each time the highlight moves. In between it stays where the person scrolled it.
+   *
+   * @param {readonly string[]} entries - The keys of the entries this draw shows, in order; none while the list is folded.
+   * @param {string | undefined} highlighted - The highlighted entry's key; undefined while none is.
+   */
+  placeList(entries: readonly string[], highlighted: string | undefined): void {
+    const before = this.listAt;
+    this.listAt = entries.length === 0 ? undefined : (highlighted ?? "");
+    if (this.listAt === undefined || this.listAt === before) return;
+    if (highlighted !== undefined) this.list.scroll_to_item(entries.indexOf(highlighted));
+    else if (before === undefined) this.list.scroll_to_item(entries.length - 1);
+  }
+
   /** Releases the kit's handles. */
   release(): void {
     this.main.release();
     this.subAgent.release();
+    this.list.release();
   }
 }

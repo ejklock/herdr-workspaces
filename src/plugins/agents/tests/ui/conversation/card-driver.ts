@@ -192,8 +192,12 @@ export const menuDrawn = (chat: Chat): boolean =>
   findNode(drawn(chat.view, chat.cx), (node) => ["chat-menu", "chat-menu-message"].includes(String(idOf(node)))) !==
   undefined;
 
-/** Draws until the person could use the card: its terminal is shown, its conversation is drawn and its field holds the draft. */
-export async function opened(chat: Chat): Promise<Chat> {
+/**
+ * Draws until the person could use the card: its terminal is shown, its conversation is drawn and its field holds the
+ * draft. The list of sub-agents, where one is drawn, is unfolded as a person does before they press an entry, unless the
+ * test asks for it as the chat draws it at first.
+ */
+export async function opened(chat: Chat, list: "folded" | "unfolded" = "unfolded"): Promise<Chat> {
   layOut(chat.view, chat.cx);
   await drawnUntil(
     chat.view,
@@ -201,6 +205,11 @@ export async function opened(chat: Chat): Promise<Chat> {
     () => findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "chat-card") !== undefined,
   );
   await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).sets.length > 0);
+  const listed = (label: string): boolean => works(drawn(chat.view, chat.cx), label);
+  if (list === "unfolded" && listed("Show sub-agents")) {
+    click(chat, "Show sub-agents");
+    await drawnUntil(chat.view, chat.cx, () => listed("Hide sub-agents"));
+  }
   return chat;
 }
 

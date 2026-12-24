@@ -187,3 +187,19 @@ describe("a tick of the watch over a pane opened for a sub-agent", () => {
     unmoved(model({ shown: "a" }), { type: "watch", found: false, earlier: "available" });
   });
 });
+
+describe("the list of sub-agents", () => {
+  it("is folded at first, and is as the last press left it", () => {
+    assert.equal(initialSubAgent.listOpen, false);
+    const [open, commands] = updateSubAgent(initialSubAgent, { type: "list", open: true });
+    assert.deepEqual(open, model({ listOpen: true }));
+    assert.deepEqual(commands, []);
+    assert.deepEqual(updateSubAgent(open, { type: "list", open: false })[0], initialSubAgent);
+  });
+
+  it("stays as it is when it is left that way, or another conversation is chosen", () => {
+    unmoved(initialSubAgent, { type: "list", open: false });
+    const open = model({ listOpen: true });
+    assert.equal(updateSubAgent(open, { type: "choose", callId: "a" })[0].listOpen, true);
+  });
+});

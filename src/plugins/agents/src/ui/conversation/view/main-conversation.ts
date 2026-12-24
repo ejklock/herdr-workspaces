@@ -10,7 +10,14 @@ import { drawHeader, drawLatest, drawNotice, quietLine, SIDE_PADDING } from "#ui
 import { drawPending, drawTurn } from "#ui/conversation/view/draw.ts";
 import { inputArea, queuedArea } from "#ui/conversation/view/input-area.ts";
 import { SPACE } from "#ui/conversation/view/primitives.ts";
-import { chromeEnv, inputParts, subAgentEnv, turnsEnv, type ChatDraw } from "#ui/conversation/view/turns.ts";
+import {
+  chromeEnv,
+  inputParts,
+  subAgentEnv,
+  subAgentListView,
+  turnsEnv,
+  type ChatDraw,
+} from "#ui/conversation/view/turns.ts";
 import { conversationEndSpacer } from "#ui/pill/running-pill.ts";
 import { drawPill } from "#ui/pill/view/draw-pill.ts";
 import { drawSubAgentList } from "#ui/sub-agent/view/draw-subagents.ts";
@@ -67,6 +74,7 @@ export function drawMainConversation(draw: ChatDraw, view: Conversation): Elemen
   const chrome = chromeEnv(draw);
   const input = inputParts(draw);
   const area = turnsArea(draw, view);
+  const listed = listedSubAgents(view.turns);
   return v_flex()
     .size_full()
     .child(drawHeader(chrome, chat))
@@ -82,5 +90,5 @@ export function drawMainConversation(draw: ChatDraw, view: Conversation): Elemen
     )
     .children(queuedArea(input, model, { palette, width }))
     .children(inputArea(input, model, view, { palette, width }))
-    .children(drawSubAgentList(subAgentEnv(draw), listedSubAgents(view.turns), undefined, model.composer.highlighted));
+    .children(drawSubAgentList(subAgentEnv(draw), listed, subAgentListView(draw, listed, undefined)));
 }

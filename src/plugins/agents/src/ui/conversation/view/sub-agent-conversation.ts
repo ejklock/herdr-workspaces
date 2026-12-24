@@ -15,7 +15,7 @@ import { drawTurn } from "#ui/conversation/view/draw.ts";
 import { inputArea } from "#ui/conversation/view/input-area.ts";
 import { EMPTY_CONVERSATION } from "#ui/conversation/view/main-conversation.ts";
 import { SPACE } from "#ui/conversation/view/primitives.ts";
-import { inputParts, subAgentEnv, turnsEnv, type ChatDraw } from "#ui/conversation/view/turns.ts";
+import { inputParts, subAgentEnv, subAgentListView, turnsEnv, type ChatDraw } from "#ui/conversation/view/turns.ts";
 import { conversationEndSpacer } from "#ui/pill/running-pill.ts";
 import { drawPill } from "#ui/pill/view/draw-pill.ts";
 import {
@@ -83,10 +83,10 @@ function header(draw: ChatDraw, agent: SubAgent, openInPane: boolean): Element {
 function under(draw: ChatDraw, view: Conversation, agent: SubAgent, { card, list }: ViewParts): Element[] {
   const { model, palette, width } = draw;
   const listed = listedSubAgents(view.turns);
-  const { highlighted } = model.composer;
   const drawn = card ? inputArea(inputParts(draw), model, view, { palette, width }) : [];
-  if (list === "under-card") drawn.push(...drawSubAgentList(subAgentEnv(draw), listed, agent.callId, highlighted));
-  if (list === "foot") drawn.push(...drawSubAgentFoot(subAgentEnv(draw), listed, agent.callId, highlighted));
+  if (list === "none") return drawn;
+  const drawList = list === "foot" ? drawSubAgentFoot : drawSubAgentList;
+  drawn.push(...drawList(subAgentEnv(draw), listed, subAgentListView(draw, listed, agent.callId)));
   return drawn;
 }
 

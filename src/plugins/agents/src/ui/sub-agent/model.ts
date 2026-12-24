@@ -17,6 +17,8 @@ export type SubAgentModel = FollowAsks & {
   readonly turnsDrawn: number | undefined;
   /** Whether the view follows its newest row: until the person scrolls up, and again once they are back at the end. */
   readonly following: boolean;
+  /** Whether the person unfolded the list under the card. A highlighted entry shows the list whatever this says. */
+  readonly listOpen: boolean;
 };
 
 export const initialSubAgent: SubAgentModel = {
@@ -24,6 +26,7 @@ export const initialSubAgent: SubAgentModel = {
   pinned: undefined,
   turnsDrawn: undefined,
   following: true,
+  listOpen: false,
   scrollTo: undefined,
   followedAt: undefined,
 };
@@ -50,6 +53,8 @@ export type SubAgentMsg =
   | { readonly type: "pin"; readonly callId: string | undefined }
   /** A sub-agent to show, or the main agent's conversation for undefined. */
   | { readonly type: "choose"; readonly callId: string | undefined }
+  /** The person unfolded the list, or folded it. */
+  | { readonly type: "list"; readonly open: boolean }
   | ({ readonly type: "drawn" } & SubAgentDrawn)
   /** What a tick of the scroll's watch read of the area of the sub-agent shown. */
   | { readonly type: "look"; readonly area: AreaLook }

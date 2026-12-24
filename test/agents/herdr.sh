@@ -3018,6 +3018,10 @@ choose_appearance Light settings-appearance-subagents-light
 sleep 1
 a11y_named "Open sub-agent general-purpose: $BACKGROUND_TASK" > /dev/null || sub_agents_fail "the chat draws no row for the background sub-agent"
 a11y_named "Open sub-agent Explore: Wait for a while" > /dev/null || sub_agents_fail "the chat draws no row for the slow sub-agent"
+# The list is one line until a click unfolds it; it stays unfolded for the steps below.
+a11y_gone "Show main" || sub_agents_fail "the list under the card was unfolded before a click on its line"
+a11y_click "Show sub-agents" || sub_agents_fail "the list under the card has no line to unfold it"
+sleep 1
 a11y_named "Show main" > /dev/null || sub_agents_fail "the list under the card has no entry for the main agent"
 a11y_named "Show general-purpose: Count the lines" > /dev/null || sub_agents_fail "the list under the card has no entry for the quick sub-agent"
 echo "sub-agents: the chat draws a row for each sub-agent and the list under the card"
@@ -3026,10 +3030,10 @@ card_shot "$SHOTS/card-subagents-main.png"
 # The list from the keyboard: in the empty field, ↓ highlights the last sub-agent (the background one), whose entry's
 # name then ends in "(highlighted)", and Enter opens its conversation; ↑ there brings back the newest sent message
 # instead, as this chat has some. The keyboard goes to the field by a click on it
-# (the card's field row, as the shots place it with three sub-agents listed). The tree goes empty at times, so each
+# (the card's field row, as the shots place it with the list unfolded on three sub-agents). The tree goes empty at times, so each
 # step is logged with its result and a click on the entry stands in when Enter showed nothing.
 app_do pane.focus "{\"pane\":\"$SUB_CHAT_PANE\"}" > /dev/null
-at_chat 700 634
+at_chat 700 606
 sleep 0.3
 xdotool click 1
 sleep 0.5
@@ -3133,7 +3137,7 @@ echo "=== chat: the dark appearance"
 choose_appearance Dark settings-appearance-subagents-dark-done
 sleep 1
 card_shot "$SHOTS/dark-subagent-view.png"
-at_chat 560 634
+at_chat 560 606
 sleep 0.3
 xdotool click 1
 sleep 0.5
@@ -3222,7 +3226,7 @@ lower_differs() {
 # no sub-agent's conversation.
 open_last_sub_agent() {
   app_do pane.focus "{\"pane\":\"$SUB_CHAT_PANE\"}" > /dev/null
-  at_chat 700 634
+  at_chat 700 606
   sleep 0.3
   xdotool click 1
   sleep 0.5
