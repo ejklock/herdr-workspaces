@@ -28,6 +28,8 @@ import {
   type ToolCallRow,
   type ToolResultRow,
 } from "#chat-view/rows.ts";
+import { scrollBox } from "#ui/conversation/view/scroll-box.ts";
+import type { BlockScrolls } from "#ui/blocks/view/block-view.ts";
 
 const CARD_RADIUS = 12;
 const WELL_RADIUS = 8;
@@ -147,13 +149,12 @@ function callLine(env: ToolDrawEnv, row: ToolCallRow, target: Element[], detail:
     );
 }
 
-/** Lines of output in a sunken, rounded well, each wrapped when it is wider than the well. */
-function well(env: ToolDrawEnv, id: string, lines: readonly string[], failed: boolean, extra: Element[] = []): Element {
-  return v_flex()
-    .id(id)
-    .w_full()
-    .max_h(OUTPUT_MAX_HEIGHT)
-    .overflow_y_scrollbar()
+/** What a well holds: a call's input, or what it answered, in the blocked color when it failed. */
+type WellContent = { lines: readonly string[]; failed: boolean; part: keyof BlockScrolls };
+
+/** Lines in a sunken, rounded well, each wrapped when it is wider than the well, scrolling past a height. */
+function well(env: ToolDrawEnv, id: string, { lines, failed, part }: WellContent): Element {
+  const column = v_flex()
     .px(PAD_X - 2)
     .py(GAP)
     .gap(0)
@@ -161,20 +162,25 @@ function well(env: ToolDrawEnv, id: string, lines: readonly string[], failed: bo
     .bg(env.palette.get("background"))
     .border(1)
     .border_color(env.palette.get("border"))
-    .children(lines.map((line) => mono(env, line, failed ? "blocked" : "muted").whitespace_normal()))
-    .children(extra);
+    .children(lines.map((line) => mono(env, line, failed ? "blocked" : "muted").whitespace_normal()));
+  return scrollBox(id, column, { most: OUTPUT_MAX_HEIGHT, scroll: env.scrolls?.[part] });
 }
 
 /** A failed call's error in a well under its line; nothing for a call that ran well or still runs. */
 const failure = (env: ToolDrawEnv, row: ToolCallRow, result: ToolResultRow | undefined): Element[] =>
-  result?.failed === true ? [well(env, `${row.id}-error`, result.text.split("\n"), true)] : [];
+  result?.failed === true
+    ? [well(env, `${row.id}-error`, { lines: result.text.split("\n"), failed: true, part: "output" })]
+    : [];
 
 /** Another tool's input in a well, as indented JSON, and its result in a second well. */
 function inputAndResult(env: ToolDrawEnv, row: ToolCallRow, input: string): Element[] {
-  const parts = [well(env, `${row.id}-input`, (input === "{}" ? "(no input)" : input).split("\n"), false)];
+  const given = (input === "{}" ? "(no input)" : input).split("\n");
+  const parts = [well(env, `${row.id}-input`, { lines: given, failed: false, part: "input" })];
   if (row.result === undefined) return parts;
   const lines = callResultLines(row.result);
-  return lines.length === 0 ? parts : [...parts, well(env, `${row.id}-result`, lines, row.result.failed)];
+  return lines.length === 0
+    ? parts
+    : [...parts, well(env, `${row.id}-result`, { lines, failed: row.result.failed, part: "output" })];
 }
 
 /**
@@ -344,7 +350,7 @@ export function drawCardsEdit(env: ToolDrawEnv, row: EditRow): Element {
           div()
             .w_full()
             .p(GAP)
-            .child(well(env, `${row.id}-error`, row.result.text.split("\n"), true)),
+            .child(well(env, `${row.id}-error`, { lines: row.result.text.split("\n"), failed: true, part: "output" })),
         ]
       : [];
   return v_flex()
