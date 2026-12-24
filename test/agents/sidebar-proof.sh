@@ -55,6 +55,7 @@
 #   - in focus the "+" of the agents does not open Herdr's menu of a new tab,
 #   - the button on a space's card does not put it in focus, the list in the header does not move the focus to another
 #     project, or the key command does not end it and start it again,
+#   - the new-space command makes no space, or more than one, with Files, Changes or the spaces list shown,
 #   - after a restart of the app the window shows another space, or the sidebar is no longer the one in focus,
 # The dark shots are set up by writing settings.json, never by Settings > Look: a Settings dialog opened after an outside
 # write of settings.json took no click and did not close (seen twice on Herdr 0.1.21; the cause is not proven).
@@ -432,7 +433,7 @@ mkdir -p "$HERDR_APP_HOME/mods/pane-probe"
 printf '{ "place": "none" }\n' > "$HERDR_APP_HOME/mods/pane-probe/mod.json"
 cat > "$HERDR_APP_HOME/mods/pane-probe/main.js" <<'PROBE'
 import { View, div } from "gpui-kit";
-import { exec, focused, panes } from "herdr";
+import { exec, focused, panes, spaces } from "herdr";
 
 const LOG = "/tmp/pane-probe.log";
 
@@ -454,6 +455,7 @@ export default class PaneProbe extends View {
     const state = {
       focused: focus ? { tab: focus.tab, pane: focus.pane, terminal: focus.terminal } : null,
       panes: panes().map(p => ({ pane: p.pane, tab: p.tab, terminal: p.terminal, mod: p.mod ?? null, focused: p.focused })),
+      spaces: spaces().map(s => s.id),
     };
     const text = JSON.stringify(state);
     if (text === this.last) return;
@@ -841,6 +843,32 @@ show_tab "$HOME_TAB"
   return 0
 }
 unit "the focus starts from a space's card, moves to another project from its name, and answers its key command" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_focus_change
+
+check_new_space_key() {
+
+# --- The new-space key: the command makes one space, not none and not two, with Files, Changes and the spaces list shown. The
+# spaces it makes stay, under the two the other checks use. A block hidden in the sidebar's stack receives no command, so whoever waits for it must be drawn with every view.
+local view before made
+for view in files changes sidebar-spaces; do
+  app_do layout.select "{\"stack\":\"sidebar-views\",\"child\":\"$view\"}" > /dev/null
+  sleep 1
+  before=$(probe_now "d.spaces.length")
+  shot "new-space-before-$view" "the $view view before the new-space command"
+  app_do workspaces.new-space > /dev/null
+  if ! wait_for "a new space from the key with $view shown" 8 probe_holds "d.spaces.length > $before"; then
+    fails "the new-space command made no space with $view shown"
+    continue
+  fi
+  sleep 2
+  made=$(($(probe_now "d.spaces.length") - before))
+  [ "$made" -eq 1 ] || fails "the new-space command made $made spaces with $view shown"
+done
+app_do layout.select '{"stack":"sidebar-views","child":"sidebar-spaces"}' > /dev/null
+app_do space.select "{\"id\":\"$FIRST_SPACE\"}" > /dev/null 2>&1
+show_tab "$HOME_TAB"
+  return 0
+}
+unit "the new-space key makes one space with Files, Changes and the spaces shown" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_new_space_key
 
 check_focus_restart() {
 

@@ -2,7 +2,13 @@
 //
 // One program draws the three chrome blocks of the layout: the workspace header (`header: true`), the footer (`footer: true`)
 // and the brand row (neither). What each block reads from Herdr differs, so what the model holds does too.
-import type { FocusSpaceCommand, HostCommand, ToggleSidebarCommand } from "#ui/switcher/host-commands.ts";
+import type {
+  FocusSpaceCommand,
+  HostCommand,
+  SettleStoreCommand,
+  ToggleSidebarCommand,
+} from "#ui/switcher/host-commands.ts";
+import type { Store } from "#kernel/store.ts";
 import { NOT_FOLLOWING, type StoreFollow, type StoreFollowMsg } from "#ui/switcher/store-follow.ts";
 import { UNREAD_THEME, type Theme } from "#ui/switcher/workspace-look.ts";
 import type { OpenWindowCommand } from "#ui/window/command.ts";
@@ -55,11 +61,17 @@ export type ChromeMsg =
   | { readonly type: "nextViewSelected" }
   | { readonly type: "focusLeft" }
   | { readonly type: "keyCommand"; readonly name: string }
+  | { readonly type: "storeSettled"; readonly store: Store }
   | { readonly type: "projectsOpened"; readonly id: string }
   | { readonly type: "needsOpened"; readonly needs: NeedsElsewhere };
 
 /** What the chrome asks of Herdr. */
-export type ChromeCommand = HostCommand | FocusSpaceCommand | OpenWindowCommand | ToggleSidebarCommand;
+export type ChromeCommand =
+  | HostCommand
+  | FocusSpaceCommand
+  | OpenWindowCommand
+  | SettleStoreCommand
+  | ToggleSidebarCommand;
 
 const flag = (props: unknown, name: string): boolean =>
   typeof props === "object" && props !== null && name in props && Boolean((props as Record<string, unknown>)[name]);

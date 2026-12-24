@@ -1,7 +1,9 @@
 // What a message does to the window chrome's model, and the commands it asks for. Pure: no Herdr, no kit.
 import { FOCUS_COMMAND, PROJECTS_MENU, PROJECT_FOCUS_KEY, type NeedsElsewhere } from "#kernel/focus.ts";
 import { SPACES_VIEW, isNewWindowRequest, nextSidebarView, tabPanelsNeedReset } from "#kernel/window.ts";
-import { storeHome } from "#kernel/store.ts";
+import { NEW_SPACE_COMMAND } from "#kernel/new-space.ts";
+import { storeHome, storePaths } from "#kernel/store.ts";
+import { newSpaceCommand } from "#ui/switcher/new-space.ts";
 import { followStore, isStoreFollowMsg } from "#ui/switcher/store-follow.ts";
 import { switcherHeight } from "#ui/switcher/workspace-look.ts";
 import { layoutFor, selectView, viewsOf } from "./focus.ts";
@@ -147,10 +149,25 @@ function clickCommands(model: ChromeModel, msg: ClickMsg): readonly ChromeComman
 /** Turns the focus off; the header then shows every space again. */
 const LEAVE_FOCUS: ChromeCommand = { type: "setShared", key: PROJECT_FOCUS_KEY, value: null };
 
-/** What a key command asks for: the focus on the shown space, or its end when a project is in focus; nothing for another command. */
+/** The command that settles the store a new space is made against; none before the header knows where the store lives. */
+function settleStore({ homes, store }: ChromeModel): readonly ChromeCommand[] {
+  if (homes === null) return [];
+  return [{ type: "settleStore", store, path: storePaths(storeHome(homes.sharedHome, homes.appHome)).file }];
+}
+
+/**
+ * What a key command asks for: a new space, made once the store is settled; the focus on the shown space, or its end when a
+ * project is in focus; nothing for another command.
+ */
 function keyCommands(model: ChromeModel, name: string): readonly ChromeCommand[] {
-  if (name !== FOCUS_COMMAND) return [];
-  return [model.focus?.project === undefined ? { type: "focusSpace" } : LEAVE_FOCUS];
+  switch (name) {
+    case NEW_SPACE_COMMAND:
+      return settleStore(model);
+    case FOCUS_COMMAND:
+      return [model.focus?.project === undefined ? { type: "focusSpace" } : LEAVE_FOCUS];
+    default:
+      return [];
+  }
 }
 
 /**
@@ -185,6 +202,8 @@ export function update(model: ChromeModel, msg: ChromeMsg): readonly [ChromeMode
       return [model, [LEAVE_FOCUS]];
     case "keyCommand":
       return [model, keyCommands(model, msg.name)];
+    case "storeSettled":
+      return [model, [newSpaceCommand(msg.store, model.activeId)]];
     default:
       return isClick(msg) ? [model, clickCommands(model, msg)] : observed(model, msg);
   }

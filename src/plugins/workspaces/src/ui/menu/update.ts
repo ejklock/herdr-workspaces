@@ -1,9 +1,9 @@
 // What a message does to the menu's model, and the commands it asks for. Pure: no Herdr, no kit.
-import { FOLDER_SPACE_REQUEST_KEY, newSpaceStep } from "#kernel/new-space.ts";
+import { FOLDER_SPACE_REQUEST_KEY } from "#kernel/new-space.ts";
 import type { Store } from "#kernel/store.ts";
 import { nextWindowRequestSeq } from "#kernel/window.ts";
+import { newSpaceCommand } from "#ui/switcher/new-space.ts";
 import { followStore, isStoreFollowMsg } from "#ui/switcher/store-follow.ts";
-import { workspaceDialogSpec } from "#ui/switcher/workspace-look.ts";
 import { FOCUS_SPACE, NEW_SPACE_FROM_FOLDER, type Checkout, type ItemArgs, type MenuItem } from "./items.ts";
 import {
   itemsOf,
@@ -196,12 +196,7 @@ function lookedAt(model: MenuModel, place: Place | undefined): Step {
  * @returns {Step} The model and the commands.
  */
 function newSpace(model: MenuModel, store: Store): Step {
-  const step = newSpaceStep(store, model.activeId);
-  const next: CloseThenCommand["action"] =
-    "edit" in step
-      ? { type: "openOverlay", spec: workspaceDialogSpec(step.edit) }
-      : { type: "run", name: "space.new", args: step.create };
-  return [model, [closingThen(model, next)]];
+  return [model, [closingThen(model, newSpaceCommand(store, model.activeId))]];
 }
 
 /**

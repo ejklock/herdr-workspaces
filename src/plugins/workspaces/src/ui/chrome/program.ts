@@ -37,7 +37,7 @@ export type ChromeReads = FollowReads & {
 
 /**
  * The key commands, one after the other, while the view lives. The header waits for them because it is always on screen: measured
- * in Herdr 0.1.21, a copy whose view the sidebar hides, as the spaces list is in focus, receives none.
+ * in Herdr 0.1.21, a copy whose view the sidebar hides, as the spaces list is while Files is shown, receives none.
  *
  * @param {ChromeReads["nextCommand"]} next - Waits for the next command.
  * @returns {Sub<ChromeMsg>} The source of the commands' messages.

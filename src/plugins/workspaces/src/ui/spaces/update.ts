@@ -128,17 +128,13 @@ const handlers: { readonly [T in Msg["type"]]: (model: Model, msg: Extract<Msg, 
     if (!isNewWindowRequest(request, model.handledFolderSeq)) return stay(model);
     // `isNewWindowRequest` holds only for a request whose seq is a finite number.
     const seq = (request as { readonly seq: number }).seq;
-    return [{ ...model, handledFolderSeq: seq }, [settleStore(model, "folder")]];
+    return [{ ...model, handledFolderSeq: seq }, [settleStore(model)]];
   },
   tick,
   machinesRefreshAsked: (model) => [model, [{ type: "listMachines" }]],
   machinesListed: (model, { machines }) =>
     machines === null ? stay(model) : stay({ ...model, machines: machines.filter((m) => !m.temporary) }),
-  keyCommand: (model, { name }) => [
-    model,
-    [...(name === "new-space" ? [settleStore(model, "plain")] : []), { type: "awaitKeyCommand" }],
-  ],
-  storeSettled: (model, { store, flow }) => [model, afterSettled(model, store, flow)],
+  storeSettled: (model, { store }) => [model, afterSettled(model, store)],
   folderPicked: (model, { folder, create }) => [
     model,
     folder ? [{ type: "run", name: "space.new", args: { ...create, folder } }] : [],

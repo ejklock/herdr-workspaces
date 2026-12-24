@@ -9,6 +9,7 @@
 // | header view icons          | a click on a view of the rail                               | Herdr is asked to select that view of the stack      |
 // | header panel list          | the tab bar's list still holds buttons                      | it is emptied in shared state                        |
 // | header new window request  | a popup leaves a request after the header started           | the window open runs, here finding it already open   |
+// | header new-space key       | the key comes with a core, under Default, with no core       | one space on the core; Edit when there is none       |
 // | brand toggle               | a click on the sidebar toggle                               | width and flag kept, the sidebar resized to the rail |
 // | footer                     | a click on Settings                                         | Herdr is asked for the settings                      |
 // | status                     | agents, one blocked; a click on the shortcut                | the count; the palette is asked for                  |
@@ -129,6 +130,44 @@ describe("the chrome role's header", () => {
         },
       ],
     ]);
+  });
+});
+
+describe("the new-space key, which the header takes with any view shown", () => {
+  /** What Herdr was asked for once the key came, with the workspace active and only the store file to say where its core is. */
+  const pressed = async (active: string | undefined, ...names: string[]) => {
+    const acme = { ...workspace("acme", "Acme"), machine: "acme-core" };
+    stub.state.files[STORE_FILE] = JSON.stringify(storeOf(acme, workspace("solo", "Solo")));
+    if (active !== undefined) stub.state.shared["workspaces.active"] = active;
+    stub.state.keyCommands = names;
+    await mountRole(Chrome, { header: true }).idle();
+  };
+
+  it("makes one space on the active workspace's core, though the store was not read yet when the key came", async () => {
+    await pressed("acme", "new-space");
+    assert.deepEqual(called("run"), [["space.new", { machine: "acme-core" }]]);
+  });
+
+  it("makes a space on this computer's core under Default, one for each press", async () => {
+    await pressed(undefined, "new-space", "something-else", "new-space");
+    assert.deepEqual(called("run"), [
+      ["space.new", {}],
+      ["space.new", {}],
+    ]);
+  });
+
+  it("opens Edit when the active workspace names no core", async () => {
+    await pressed("solo", "new-space");
+    assert.deepEqual(called("run"), []);
+    const [[spec]] = called("openOverlay") as [[{ kind: string; props: { role: string; id: string } }]];
+    assert.deepEqual([spec.kind, spec.props.role, spec.props.id], ["dialog", "dialog", "solo"]);
+  });
+
+  it("is left to the header by the footer and the brand row, so one press makes one space", async () => {
+    stub.state.keyCommands = ["new-space"];
+    await mountRole(Chrome, { footer: true }).idle();
+    await mountRole(Chrome, {}).idle();
+    assert.deepEqual(stub.state.keyCommands, ["new-space"]);
   });
 });
 

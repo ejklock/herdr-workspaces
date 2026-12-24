@@ -177,7 +177,7 @@ describe("the key command of the focus", () => {
     over.state.focus = { project: PROJECT, headerPx: 88, agentsPx: 240 };
     over.host.invalidate();
     over.host.settle();
-    await press(over, "new-space");
+    await press(over, "something-else");
     await press(over, "focus-space");
     assert.deepEqual(types(over.seen), ["focusSpace", "setShared"]);
     assert.equal((over.seen.at(-1) as { value: unknown }).value, null);

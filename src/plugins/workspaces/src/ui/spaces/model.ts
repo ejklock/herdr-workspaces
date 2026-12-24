@@ -155,9 +155,6 @@ export type Model = {
   readonly handledFolderSeq: number;
 };
 
-/** What a new space does with the store it is made against. */
-export type NewSpaceFlow = "plain" | "folder";
-
 /** Where the saved fold lists are kept. */
 export type FoldKey = "machines.folded" | "groups.folded";
 
@@ -188,8 +185,7 @@ export type Msg =
   | { readonly type: "tick"; readonly now: number; readonly live: LiveFacts }
   | { readonly type: "machinesRefreshAsked" }
   | { readonly type: "machinesListed"; readonly machines: readonly HcMachine[] | null }
-  | { readonly type: "keyCommand"; readonly name: string }
-  | { readonly type: "storeSettled"; readonly store: Store; readonly flow: NewSpaceFlow }
+  | { readonly type: "storeSettled"; readonly store: Store }
   | { readonly type: "folderPicked"; readonly folder: string | null; readonly create: { readonly machine?: string } }
   | { readonly type: "gitChecked"; readonly key: string; readonly startedAt: number; readonly answer: GitAnswer }
   | { readonly type: "repoChanged"; readonly repo: string }
@@ -219,8 +215,7 @@ export type Command =
   | { readonly type: "focusSpace"; readonly space: string }
   | { readonly type: "openWorkspaceDialog"; readonly workspace: Workspace }
   | { readonly type: "listMachines" }
-  | { readonly type: "awaitKeyCommand" }
-  | { readonly type: "settleStore"; readonly store: Store; readonly path: string; readonly flow: NewSpaceFlow }
+  | { readonly type: "settleStore"; readonly store: Store; readonly path: string }
   | { readonly type: "pickFolder"; readonly create: { readonly machine?: string } }
   | {
       readonly type: "setGroup";

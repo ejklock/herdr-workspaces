@@ -47,9 +47,9 @@ const acmeModel = (over: Partial<Model> = {}): Model =>
   );
 
 describe("starting the list", () => {
-  it("asks for the machine list and the first key command, and keeps the folds an earlier run saved", () => {
+  it("asks for the machine list, and keeps the folds an earlier run saved", () => {
     const [model, commands] = initModel(seed({ foldedMachines: ["g1/abby"], foldedGroups: ["g2"] }));
-    assert.deepEqual(commands, [{ type: "listMachines" }, { type: "awaitKeyCommand" }]);
+    assert.deepEqual(commands, [{ type: "listMachines" }]);
     assert.deepEqual(ids(model.folded), ["g1/abby"]);
     assert.deepEqual(ids(model.foldedGroups), ["g2"]);
   });
@@ -57,7 +57,7 @@ describe("starting the list", () => {
   it("gives every space listed at the start a badge color and writes the colors, none to the space named ~", () => {
     const [model, commands] = initModel(seed({ spaces: [space("s1"), space("s2"), space("home", { name: "~" })] }));
     assert.deepEqual(model.colors, { s1: "ansi6", s2: "ansi3" });
-    assert.deepEqual(commands.slice(2), [
+    assert.deepEqual(commands.slice(1), [
       { type: "setShared", key: "space.colors", value: { s1: "ansi6", s2: "ansi3" } },
     ]);
   });
@@ -263,40 +263,12 @@ describe("the menus", () => {
   });
 });
 
-describe("the new space flow", () => {
-  it("the key command reads the store file before it decides, and waits for the next key command", () => {
-    const { commands } = feed(modelOf({ active: "acme" }, { store }), { type: "keyCommand", name: "new-space" });
-    assert.deepEqual(commands, [
-      { type: "settleStore", store, path: STORE_FILE, flow: "plain" },
-      { type: "awaitKeyCommand" },
-    ]);
-  });
-
-  it("a key command for another mod's action only waits for the next one", () => {
-    const { commands } = feed(modelOf(), { type: "keyCommand", name: "something-else" });
-    assert.deepEqual(commands, [{ type: "awaitKeyCommand" }]);
-  });
-
-  it("makes the space on the active workspace's core once the store is settled", () => {
-    const { commands } = feed(modelOf({ active: "acme" }), { type: "storeSettled", store, flow: "plain" });
-    assert.deepEqual(commands, [{ type: "run", name: "space.new", args: { machine: "acme-core" } }]);
-  });
-
-  it("makes the space on this computer's core under Default", () => {
-    const { commands } = feed(modelOf(), { type: "storeSettled", store, flow: "plain" });
-    assert.deepEqual(commands, [{ type: "run", name: "space.new", args: {} }]);
-  });
-
-  it("opens Edit instead of making a space when the active workspace names no core", () => {
-    const { commands } = feed(modelOf({ active: "solo" }), { type: "storeSettled", store, flow: "plain" });
-    assert.deepEqual(commands, [{ type: "openWorkspaceDialog", workspace: store.workspaces[1] }]);
-  });
-
+describe("the new space from a folder", () => {
   it("a folder request newer than the last one handled reads the store and remembers its seq", () => {
     const start = modelOf({ active: "acme" }, { store });
     const { model, commands } = feed(start, { type: "folderRequestRead", request: { seq: 4 } });
     assert.equal(model.handledFolderSeq, 4);
-    assert.deepEqual(commands, [{ type: "settleStore", store, path: STORE_FILE, flow: "folder" }]);
+    assert.deepEqual(commands, [{ type: "settleStore", store, path: STORE_FILE }]);
   });
 
   it("a folder request already handled, an older one and a value that is no request ask for nothing", () => {
@@ -309,7 +281,7 @@ describe("the new space flow", () => {
   });
 
   it("asks the system picker for a folder when the new space is made on this computer", () => {
-    const { commands } = feed(modelOf(), { type: "storeSettled", store, flow: "folder" });
+    const { commands } = feed(modelOf(), { type: "storeSettled", store });
     assert.deepEqual(commands, [{ type: "pickFolder", create: {} }]);
   });
 
@@ -318,7 +290,7 @@ describe("the new space flow", () => {
       { active: "acme" },
       { machines: [{ name: "acme-core", target: "sh -c", state: "connected" }] },
     );
-    const { commands } = feed(start, { type: "storeSettled", store, flow: "folder" });
+    const { commands } = feed(start, { type: "storeSettled", store });
     assert.deepEqual(commands, [{ type: "pickFolder", create: { machine: "acme-core" } }]);
   });
 
@@ -327,7 +299,7 @@ describe("the new space flow", () => {
       { active: "acme" },
       { machines: [{ name: "acme-core", target: "ssh acme", state: "connected" }] },
     );
-    const { commands } = feed(start, { type: "storeSettled", store, flow: "folder" });
+    const { commands } = feed(start, { type: "storeSettled", store });
     assert.deepEqual(commands, [
       {
         type: "openOverlay",
@@ -343,7 +315,7 @@ describe("the new space flow", () => {
   });
 
   it("opens Edit instead of asking for a folder when the active workspace names no core", () => {
-    const { commands } = feed(modelOf({ active: "solo" }), { type: "storeSettled", store, flow: "folder" });
+    const { commands } = feed(modelOf({ active: "solo" }), { type: "storeSettled", store });
     assert.deepEqual(commands, [{ type: "openWorkspaceDialog", workspace: store.workspaces[1] }]);
   });
 
@@ -767,7 +739,7 @@ describe("the badge colors", () => {
     const spaces = (...more: ReturnType<typeof space>[]) =>
       ({ type: "spacesRead", spaces: [s1, ...more] }) satisfies Msg;
     const [model, started] = initModel(seed({ spaces: [s1] }));
-    assert.deepEqual(started.slice(2), [{ type: "setShared", key: COLORS_KEY, value: { s1: "ansi6" } }]);
+    assert.deepEqual(started.slice(1), [{ type: "setShared", key: COLORS_KEY, value: { s1: "ansi6" } }]);
     const during = feed(model, spaces(space("s2")), spaces(space("s2"), space("s3")));
     assert.deepEqual(during.commands, []);
     const landed = feed(during.model, { type: "colorsRead", colors: { s1: "ansi6" } });

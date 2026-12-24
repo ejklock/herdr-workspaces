@@ -6,7 +6,6 @@
 // | follows the store file   | the file names the workspace; it changes; the view closes | the row for its core follows; no read after close    |
 // | the shared copy          | the shared store is set; the file is not read yet         | the first frame draws it                             |
 // | selects a space          | a click on a space of the narrow rail                     | Herdr is asked to select it                          |
-// | the new-space key        | the key command arrives                                   | the command waits again for the next key             |
 // | the saved folds          | a group header is released                                | the fold is kept in the copy's storage               |
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -164,21 +163,9 @@ describe("the spaces role in the sidebar", () => {
     ]);
   });
 
-  it("makes a space on the active workspace's core when the new-space key command arrives, then waits for the next", async () => {
+  it("leaves the key commands to the header, so one press makes one space", async () => {
     stub.state.keyCommands = ["new-space"];
-    stub.state.shared["workspaces.active"] = "acme";
-    stub.state.files[STORE_FILE] = JSON.stringify({
-      version: 1,
-      workspaces: [{ id: "acme", name: "Acme", icon: "layers", color: "ansi6", machine: "acme-core" }],
-      assign: {},
-    });
-    const host = startRole();
-    await host.idle();
-    assert.deepEqual(called("run"), [["space.new", { machine: "acme-core" }]]);
-    stub.state.keyCommands.push("other");
-    host.invalidate();
-    host.settle();
-    await host.idle();
-    assert.equal(called("run").length, 1, "an unknown key command makes nothing");
+    await startRole().idle();
+    assert.deepEqual(stub.state.keyCommands, ["new-space"]);
   });
 });

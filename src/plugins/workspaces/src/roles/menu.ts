@@ -6,11 +6,11 @@ import { programDelegate, startProgram, type Adapters } from "@herdr-ade/view-pr
 import { roleWarning, runHost } from "#adapters/host.ts";
 import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
 import { focusSpaceAdapter } from "#adapters/project-focus.ts";
+import { settleStore } from "#adapters/settle-store.ts";
 import { changeStoreFile, storeFile } from "#adapters/store-file.ts";
 import { followStoreFile } from "#adapters/store-source.ts";
 import { FOLDER_SPACE_REQUEST_KEY } from "#kernel/new-space.ts";
 import { unplaceLabelArgs } from "#kernel/rows.ts";
-import { settledStore } from "#kernel/store.ts";
 import {
   applyMenuChange,
   menuProgram,
@@ -26,8 +26,6 @@ import { ACTIVE_KEY, STORE_CACHE_KEY } from "#ui/switcher/keys.ts";
 import type { Theme } from "#ui/switcher/workspace-look.ts";
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
-const readFile = (path: string): Promise<string | null> => runHost({ verb: "readTextFile", path });
 
 /** A terminal as the pane menu reads it: its address, its parent and name when it has them, and its labels. */
 function terminalFacts(t: ReturnType<typeof terminals>[number]): MenuTerminal {
@@ -122,7 +120,7 @@ const adapters: Adapters<MenuCommand, MenuMsg> = {
   },
   settleStore: async (command) => ({
     type: "storeSettled",
-    store: await settledStore(command.store, readFile, storeFile().file).catch(() => command.store),
+    store: await settleStore(command.store, storeFile().file),
   }),
   writeStore: async (command) => ({
     type: "storeWritten",

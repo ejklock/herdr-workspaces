@@ -24,7 +24,6 @@
 * [0065 — The chat holds up while the agent works](0065-the-chat-holds-up-while-the-agent-works.md) - open
 * [0066 — Agents shown as chats keep their space when the app restarts](0066-agents-shown-as-chats-keep-their-space-when-the-app-restarts.md) - open
 * [0067 — Remove from space takes a terminal out of its tab, and an agent card's time stays on one line](0067-remove-from-space-takes-a-terminal-out-of-its-tab-and-an-agent-card-s-time-stays-on-one-line.md) - open
-* [0069 — The new-space key does nothing while the Spaces view is hidden](0069-the-new-space-key-does-nothing-while-the-spaces-view-is-hidden.md) - open
 
 ## Closed
 
@@ -74,3 +73,4 @@
 * [0059 — The editor pane saves with a button and edits a file on another machine](0059-the-editor-pane-saves-with-a-button-and-edits-a-file-on-another-machine.md) - closed
 * [0060 — The Docker harness writes one report per run and covers the editor mods](0060-the-docker-harness-writes-one-report-per-run-and-covers-the-editor-mods.md) - closed
 * [0068 — The sidebar can show one project at a time](0068-the-sidebar-can-show-one-project-at-a-time.md) - closed
+* [0069 — The new-space key does nothing while the Spaces view is hidden](0069-the-new-space-key-does-nothing-while-the-spaces-view-is-hidden.md) - closed

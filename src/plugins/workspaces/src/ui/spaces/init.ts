@@ -49,5 +49,5 @@ export function initModel(seed: Seed): Step {
     handledFolderSeq: seed.handledFolderSeq,
   };
   const [colored, writes] = withColors(model);
-  return [colored, [{ type: "listMachines" }, { type: "awaitKeyCommand" }, ...writes]];
+  return [colored, [{ type: "listMachines" }, ...writes]];
 }
