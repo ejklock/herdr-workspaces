@@ -1,4 +1,5 @@
 // The project in focus: one switch per window, and the space the window shows. Pure: it imports no Herdr.
+import type { Agent } from "#kernel/rows.ts";
 
 /** The shared key of a window's focus switch: true while the window shows one project at a time, null otherwise. */
 export const PROJECT_FOCUS_KEY = "workspaces.project-focus";
@@ -16,4 +17,34 @@ export function focusedSpace<S extends { readonly active?: boolean }>(
   spaces: readonly S[],
 ): S | undefined {
   return flag === true ? spaces.find((space) => space.active === true) : undefined;
+}
+
+/** The agents of the projects out of focus that wait for the person. */
+export type NeedsElsewhere = {
+  readonly count: number;
+  /** Where they are: the space's name when they share one, else how many spaces. */
+  readonly place: string;
+  /** The space and the pane of the first of them, where a click goes; no pane for an agent that has none. */
+  readonly space: string;
+  readonly pane: string | null;
+};
+
+/**
+ * The agents of other spaces that need the person, for the notice a project in focus shows.
+ *
+ * @param {readonly Agent[]} agents - Every agent of the window, the ones parked behind a chat pane included.
+ * @param {string} project - The id of the space in focus.
+ * @returns {NeedsElsewhere | undefined} How many, where and which pane; undefined when none waits.
+ */
+export function needsElsewhere(agents: readonly Agent[], project: string): NeedsElsewhere | undefined {
+  const waiting = agents.filter((agent) => agent.status === "blocked" && agent.space !== project);
+  const [first] = waiting;
+  if (first === undefined) return undefined;
+  const spaces = new Set(waiting.map((agent) => agent.space)).size;
+  return {
+    count: waiting.length,
+    place: spaces === 1 && first.space_name ? first.space_name : `${spaces} ${spaces === 1 ? "space" : "spaces"}`,
+    space: first.space,
+    pane: first.pane ?? null,
+  };
 }

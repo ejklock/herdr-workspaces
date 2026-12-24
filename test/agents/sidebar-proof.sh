@@ -21,6 +21,8 @@
 #   focus-changes.png           the Changes view chosen in the header in focus
 #   focus-other.png             the second space in focus: no agent
 #   focus-left-again.png        after the exit: every space again
+#   focus-needs.png             an agent of the first space needs the person while the second is in focus
+#   focus-needs-there.png       after a click on the notice: the first space in focus
 # Each of these is a check of the run's report (/out/report.md) that fails with its message and the shot it left; a check that
 # waits on another is skipped when it fails. The run fails when
 #   - the window reports errors at the end,
@@ -43,6 +45,7 @@
 #     card style written into settings.json does not redraw the sidebar,
 #   - no row's "Focus on this space" puts its space in focus, the header in focus does not change the view, the exit does
 #     not end the focus, or the sidebar after the exits differs from the one before the focus,
+#   - the footer in focus does not go to the agent of another space that needs the person, or "All spaces" does not end it,
 # The dark shots are set up by writing settings.json, never by Settings > Look: a Settings dialog opened after an outside
 # write of settings.json took no click and did not close (seen twice on Herdr 0.1.21; the cause is not proven).
 #   - the harness's own setup breaks (no X display, the layout or the agents plugin does not install or load, the app does
@@ -90,6 +93,10 @@ SPACE_ROWS="190 170 215 240 265 290"
 FOCUS_ITEM=(60 20)
 FOCUS_EXIT=(240 74)
 FOCUS_CHANGES=(110 108)
+# The footer's two rows in focus: "All spaces", and the agents of other spaces that need the person.
+ALL_SPACES=(100 849)
+FOCUS_NEEDS=(100 877)
+PERMISSION_PROMPT=$(node -p 'require("/agents/replies.json").requests.find(r => r.agent === "claude" && r.name === "permission").prompt')
 SIDEBAR_AREA=268x780+0+46
 WINDOW_W=1440
 WINDOW_H=900
@@ -734,6 +741,36 @@ show_tab "$HOME_TAB"
   return 0
 }
 unit "Focus on this space shows one project's files and agents, and the header's exit brings every space back" --needs "Claude Code runs the held turn and the first tab is shown" check_focus
+
+check_focus_needs() {
+
+# --- An agent of another space asks for permission while the second space is in focus: the footer tells, and a click goes there.
+# It is a Claude Code of its own, in the default mode, since the one of the held turn runs its commands without asking.
+local answer asks_tab asks_term
+focus_on "$OTHER_SPACE" focus-needs || { fails "no row's menu put space $OTHER_SPACE in focus"; return 0; }
+point "${AWAY_POINT[@]}"
+printf '#!/bin/bash\ncd /work\nexec claude --permission-mode default "%s"\n' "$PERMISSION_PROMPT" > /tmp/claude-asks
+chmod +x /tmp/claude-asks
+answer=$(app_do tab.new "{\"name\":\"asks\",\"space\":\"$FIRST_SPACE\",\"focus\":false,\"argv\":[\"/tmp/claude-asks\"]}" 2>&1)
+asks_tab=$(echo "$answer" | field tab)
+asks_term=$(echo "$answer" | field terminal)
+[ -n "$asks_term" ] || harness_fails "tab.new answered no terminal: $answer"
+wait_for "hc to report $asks_term blocked" 60 status_now_is "$asks_term" blocked || { hc read "$asks_term" >&2; harness_fails "the permission dialog never showed as blocked: hc reports $(status_of "$asks_term")"; }
+sleep 2
+shot focus-needs "an agent of the first space needs the person while the second is in focus"
+click_at "${FOCUS_NEEDS[@]}"
+wait_for "the notice to show space $FIRST_SPACE" 10 status_is "s.space === \"$FIRST_SPACE\"" || fails "a click on the notice did not show space $FIRST_SPACE"
+focus_flag_is true || fails "a click on the notice ended the focus"
+point "${AWAY_POINT[@]}"
+sleep 1
+shot focus-needs-there "after a click on the notice: the first space in focus"
+click_at "${ALL_SPACES[@]}"
+wait_for "All spaces to end the focus" 5 focus_flag_is off || fails "All spaces in the footer did not end the focus"
+app_do tab.close "{\"id\":\"$asks_tab\"}" > /dev/null 2>&1
+show_tab "$HOME_TAB"
+  return 0
+}
+unit "in focus the footer tells of an agent of another space that needs the person, and a click goes there" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_focus_needs
 
 check_no_errors() {
 

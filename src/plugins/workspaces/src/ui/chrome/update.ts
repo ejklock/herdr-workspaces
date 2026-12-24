@@ -1,5 +1,5 @@
 // What a message does to the window chrome's model, and the commands it asks for. Pure: no Herdr, no kit.
-import { PROJECT_FOCUS_KEY } from "#kernel/focus.ts";
+import { PROJECT_FOCUS_KEY, type NeedsElsewhere } from "#kernel/focus.ts";
 import { SPACES_VIEW, isNewWindowRequest, nextSidebarView, tabPanelsNeedReset } from "#kernel/window.ts";
 import { storeHome } from "#kernel/store.ts";
 import { followStore, isStoreFollowMsg } from "#ui/switcher/store-follow.ts";
@@ -34,7 +34,7 @@ function openRequested(model: ChromeModel, request: unknown): readonly [ChromeMo
 type ValueMsg = Extract<
   ChromeMsg,
   {
-    type: "themeRead" | "platformRead" | "layoutRead" | "focusRead" | "updateReadyRead" | "activeRead";
+    type: "themeRead" | "platformRead" | "layoutRead" | "focusRead" | "needsRead" | "updateReadyRead" | "activeRead";
   }
 >;
 
@@ -49,6 +49,8 @@ function readValue(model: ChromeModel, msg: ValueMsg): ChromeModel {
       return { ...model, sidebarPx: msg.sidebarPx, rail: msg.rail };
     case "focusRead":
       return { ...model, focus: msg.focus };
+    case "needsRead":
+      return { ...model, needs: msg.needs };
     case "updateReadyRead":
       return { ...model, updateReady: msg.ready };
     case "activeRead":
@@ -67,7 +69,8 @@ type ClickMsg = Extract<
       | "machineAddOpened"
       | "switcherOpened"
       | "viewSelected"
-      | "nextViewSelected";
+      | "nextViewSelected"
+      | "needsOpened";
   }
 >;
 
@@ -79,10 +82,17 @@ const CLICK_TYPES: ReadonlySet<string> = new Set([
   "switcherOpened",
   "viewSelected",
   "nextViewSelected",
+  "needsOpened",
 ]);
 
 /** Whether a message is one a click sends. */
 const isClick = (msg: { readonly type: string }): msg is ClickMsg => CLICK_TYPES.has(msg.type);
+
+/** Shows the first agent that waits: its pane, or its space when it has none. The window shows that space, so the focus moves to it. */
+const goTo = ({ space, pane }: NeedsElsewhere): ChromeCommand =>
+  pane === null
+    ? { type: "run", name: "space.select", args: { id: space } }
+    : { type: "run", name: "pane.focus", args: { pane } };
 
 /** What a click asks of Herdr. */
 function clickCommands(model: ChromeModel, msg: ClickMsg): readonly ChromeCommand[] {
@@ -109,6 +119,8 @@ function clickCommands(model: ChromeModel, msg: ClickMsg): readonly ChromeComman
           },
         },
       ];
+    case "needsOpened":
+      return [goTo(msg.needs)];
     case "viewSelected":
       return [selectView(msg.child)];
     case "nextViewSelected":
@@ -126,10 +138,13 @@ function leaveFocus(model: ChromeModel): readonly [ChromeModel, readonly ChromeC
   return [{ ...model, focus }, [{ type: "setShared", key: PROJECT_FOCUS_KEY, value: null }, selectView(SPACES_VIEW)]];
 }
 
-/** The model after a value was read, with what the layout still needs when the value is about the layout or the focus. */
+/**
+ * The model after a value was read, with what the layout still needs when the value is about the layout or the focus. The header
+ * alone puts the layout right: the other blocks read the same values.
+ */
 function observed(model: ChromeModel, msg: ValueMsg): readonly [ChromeModel, readonly ChromeCommand[]] {
   const next = readValue(model, msg);
-  const aboutLayout = msg.type === "layoutRead" || msg.type === "focusRead";
+  const aboutLayout = model.variant === "header" && (msg.type === "layoutRead" || msg.type === "focusRead");
   return [next, aboutLayout ? layoutFor(next.focus, next.rail) : []];
 }
 

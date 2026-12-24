@@ -1,4 +1,4 @@
-// Test design: the workspace header while one project is in focus, driven through the chrome's public entry.
+// Test design: the workspace header and the footer while one project is in focus, driven through the chrome's public entry.
 //
 // | Case                    | Level                  | Scenario                                               | Asserts                                             |
 // | layout follows focus    | unit (update)          | focus on and off, sizes right, wrong and missing       | only a size that is wrong is asked for              |
@@ -7,6 +7,7 @@
 // | leaving                 | unit (update)          | the exit, then the layout read before the shared value | switch cleared, Spaces selected, never undone       |
 // | next view on the rail   | unit (update)          | the last view in focus                                 | wraps to Files, never to Spaces                     |
 // | drawn                   | mounted, scripted host | wide and rail                                          | the project, the exit and the views without Spaces  |
+// | footer                  | mounted                | no agent waiting, one, several, the rail               | All spaces; the notice in place of Settings         |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { driveUpdate } from "@herdr-ade/view-program/testing";
@@ -140,5 +141,56 @@ describe("the header drawn in focus", () => {
     host.invalidate();
     host.settle();
     assert.equal(ids(host.drawn!)[0], "workspace-switcher");
+  });
+});
+
+describe("the footer while a project is in focus", () => {
+  const footer = (needs?: { count: number; place: string; space: string; pane: string | null }, sidebarPx = 268) => {
+    const state = hostState();
+    state.layout = { sidebarPx, rail: rail("sidebar-spaces") };
+    state.focus = { project: PROJECT, headerPx: 64, agentsPx: 0 };
+    state.needs = needs;
+    return mountChrome({ footer: true }, state);
+  };
+  const ONE = { count: 1, place: "se-gates", space: "s9", pane: "p9" };
+
+  it("offers every space again and Settings, and leaves the layout to the header", () => {
+    const { host, seen } = footer();
+    assert.deepEqual(texts(host.drawn!), ["All spaces", "Settings"]);
+    assert.deepEqual(seen, []);
+    click(byId(host.drawn!, "all-spaces"));
+    host.settle();
+    assert.deepEqual(
+      seen.map((command) => (command as { type: string }).type),
+      ["setShared", "run"],
+    );
+    assert.deepEqual(seen.at(-1), select("sidebar-spaces"));
+  });
+
+  it("tells of the agents of other spaces that need the person, in the blocked color, in place of Settings", () => {
+    assert.deepEqual(texts(footer(ONE).host.drawn!), ["All spaces", "1 agent needs you", "in se-gates"]);
+    const several = footer({ count: 3, place: "2 spaces", space: "s9", pane: "p9" }).host.drawn!;
+    assert.deepEqual(texts(several), ["All spaces", "3 agents need you", "in 2 spaces"]);
+    assert.deepEqual(callArgs(byId(several, "focus-needs"), "text_color"), [THEME.blocked]);
+  });
+
+  it("goes to the first of them with a click", () => {
+    const { host, seen } = footer(ONE);
+    click(byId(host.drawn!, "focus-needs"));
+    host.settle();
+    assert.deepEqual(seen, [{ type: "run", name: "pane.focus", args: { pane: "p9" } }]);
+  });
+
+  it("goes to the space of an agent that has no pane", () => {
+    const { host, seen } = footer({ ...ONE, pane: null });
+    click(byId(host.drawn!, "focus-needs"));
+    host.settle();
+    assert.deepEqual(seen, [{ type: "run", name: "space.select", args: { id: "s9" } }]);
+  });
+
+  it("shows only the icons on the rail", () => {
+    const { host } = footer(ONE, 44);
+    assert.deepEqual(texts(host.drawn!), []);
+    assert.deepEqual(ids(host.drawn!), ["all-spaces", "focus-needs"]);
   });
 });

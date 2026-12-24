@@ -4,6 +4,7 @@
 // | agents counted by status        | unit (facts)    | blocked x2, working, idle, done, unknown        | total 6, needs you 2                                 |
 // | machine and branch              | unit (facts)    | active space on a machine with a branch / none  | machine and branch of the active space, else null    |
 // | agent parked behind a chat pane | unit (facts)    | chat pane stands in for a terminal              | counted once, and counted as needing you when blocked|
+// | a project in focus              | unit, mounted   | the switch on, agents in two spaces             | the project named, only its agents counted           |
 // | draws a local space             | mounted, scripted host | no machine, no branch, Linux             | texts: default, 0 agents, Ctrl shortcut              |
 // | draws a remote space            | mounted         | machine, branch, one blocked agent, macOS       | machine, branch, count, needs you, the Command mark  |
 // | palette click                   | mounted         | click the shortcut                              | the run command for app.palette reaches the adapter  |
@@ -40,7 +41,7 @@ describe("the status bar's facts", () => {
     const agents = ["blocked", "blocked", "working", "idle", "done", "unknown"].map((status, i) =>
       agent(`t${i}`, status),
     );
-    const facts = statusFacts(agents, [], [], [space("s1", { active: true })], undefined);
+    const facts = statusFacts(agents, [], [], [space("s1", { active: true })], undefined, null);
     assert.equal(facts.total, 6);
     assert.equal(facts.needs, 2);
   });
@@ -48,12 +49,15 @@ describe("the status bar's facts", () => {
   it("names the active space's machine and branch, and none for a space that has neither", () => {
     const spaces = [space("s0"), space("s1", { active: true, machine: "abby", branch: "main" })];
     assert.deepEqual(
-      [statusFacts([], [], [], spaces, undefined).machine, statusFacts([], [], [], spaces, undefined).branch],
+      [
+        statusFacts([], [], [], spaces, undefined, null).machine,
+        statusFacts([], [], [], spaces, undefined, null).branch,
+      ],
       ["abby", "main"],
     );
-    const plain = statusFacts([], [], [], [space("s1", { active: true })], undefined);
+    const plain = statusFacts([], [], [], [space("s1", { active: true })], undefined, null);
     assert.deepEqual([plain.machine, plain.branch], [null, null]);
-    const none = statusFacts([], [], [], [space("s1")], undefined);
+    const none = statusFacts([], [], [], [space("s1")], undefined, null);
     assert.deepEqual([none.machine, none.branch], [null, null]);
   });
 
@@ -61,10 +65,35 @@ describe("the status bar's facts", () => {
     const spaces = [space("s1", { active: true })];
     const panes = [{ pane: "chat1", mod: "chat-view", tab: "tab1" }];
     const terminals = [{ address: "t9", state: "live", status: "blocked" }];
-    const facts = statusFacts([], terminals, panes, spaces, [["chat1", "t9"]]);
+    const facts = statusFacts([], terminals, panes, spaces, [["chat1", "t9"]], null);
     assert.deepEqual([facts.total, facts.needs], [1, 1]);
-    const listed = statusFacts([agent("t9", "blocked")], terminals, panes, spaces, [["chat1", "t9"]]);
+    const listed = statusFacts([agent("t9", "blocked")], terminals, panes, spaces, [["chat1", "t9"]], null);
     assert.deepEqual([listed.total, listed.needs], [1, 1]);
+  });
+});
+
+describe("the status bar while a project is in focus", () => {
+  const spaces = [space("s1", { active: true, name: "Herdr" }), space("s2")];
+  const agents = [agent("a", "working"), agent("b", "blocked", "s2")];
+
+  it("names the project and counts only its agents", () => {
+    const facts = statusFacts(agents, [], [], spaces, undefined, true);
+    assert.deepEqual([facts.project, facts.total, facts.needs], ["Herdr", 1, 0]);
+    const off = statusFacts(agents, [], [], spaces, undefined, null);
+    assert.deepEqual([off.project, off.total, off.needs], [null, 2, 1]);
+  });
+
+  it("draws the project's name and says the agents are its own", () => {
+    const { host, state } = mountStatus();
+    const drawn = (total: number) => {
+      state.facts = { project: "Herdr", machine: null, branch: null, total, needs: 0 };
+      host.invalidate();
+      host.settle();
+      return texts(host.drawn!);
+    };
+    assert.ok(drawn(1).includes("Herdr"));
+    assert.ok(drawn(1).includes("1 agent here"));
+    assert.ok(drawn(2).includes("2 agents here"));
   });
 });
 
@@ -73,7 +102,13 @@ function mountStatus() {
   const state = {
     theme: THEME,
     platform: "linux" as string | null,
-    facts: { machine: null as string | null, branch: null as string | null, total: 0, needs: 0 },
+    facts: {
+      project: null as string | null,
+      machine: null as string | null,
+      branch: null as string | null,
+      total: 0,
+      needs: 0,
+    },
   };
   const program = statusProgram({ theme: () => state.theme, platform: () => state.platform, facts: () => state.facts });
   const seen: unknown[] = [];
@@ -90,7 +125,7 @@ describe("the status bar drawn on the scripted host", () => {
 
   it("shows a remote space: its machine and branch, the agent count, how many need you, the Command mark", () => {
     const { host, state } = mountStatus();
-    state.facts = { machine: "abby", branch: "main", total: 3, needs: 1 };
+    state.facts = { project: null, machine: "abby", branch: "main", total: 3, needs: 1 };
     state.platform = "macos";
     host.invalidate();
     host.settle();
@@ -103,7 +138,7 @@ describe("the status bar drawn on the scripted host", () => {
 
   it("shows no needs-you mark while nothing is blocked", () => {
     const { host, state } = mountStatus();
-    state.facts = { machine: null, branch: null, total: 2, needs: 0 };
+    state.facts = { project: null, machine: null, branch: null, total: 2, needs: 0 };
     host.invalidate();
     host.settle();
     assert.equal(
@@ -129,7 +164,7 @@ describe("the status bar drawn on the scripted host", () => {
 
   it("draws the new count when what the host holds changes", () => {
     const { host, state } = mountStatus();
-    state.facts = { machine: null, branch: null, total: 5, needs: 0 };
+    state.facts = { project: null, machine: null, branch: null, total: 5, needs: 0 };
     host.invalidate();
     host.settle();
     assert.ok(texts(host.drawn!).includes("5 agents"));
