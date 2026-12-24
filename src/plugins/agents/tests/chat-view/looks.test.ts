@@ -67,6 +67,7 @@ function world(): World {
     isLocal: () => true,
     after: (milliseconds, action) => later.after(milliseconds, action),
     now: () => clock.now,
+    sendMode: () => "steer",
     promptReader: () => undefined,
   });
   const startPane: World["startPane"] = (terminals = () => [["t1", agent.status]]) =>

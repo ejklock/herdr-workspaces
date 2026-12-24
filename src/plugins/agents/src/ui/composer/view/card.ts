@@ -1,8 +1,7 @@
 // Draws the chat's input card with gpui-kit: one rounded card under the conversation with the agent's status line on
 // top, a chip for each attached file, the text field, and under it the attach button and the round send
 // button, which becomes Stop while the agent works; between the left buttons and the send button sits the prompt line
-// (folder, git branch and account email), and while the agent works the Steer and Queue switch with the key that does
-// the other. Files dropped on the card are attached. Above the card, while the
+// (folder, git branch and account email). Files dropped on the card are attached. Above the card, while the
 // completion menu is open, the menu's rows. It holds no state of its own: the view passes in what the composer and the
 // menu say and what to do when a button is pressed, a row is clicked or the menu's key is pressed.
 import { div, svg } from "gpui-kit";
@@ -14,7 +13,7 @@ import { sizeLabel, type Attachment } from "#ui/composer/attachments.ts";
 import type { MenuKey, MenuRow, MenuView } from "#ui/composer/menu.ts";
 import type { HistoryKey } from "#ui/composer/input-history.ts";
 import type { ListKey } from "#chat-view/subagent-keys.ts";
-import type { Card, HeldNotice, SendMode } from "#ui/composer/store.ts";
+import type { Card, HeldNotice } from "#ui/composer/store.ts";
 import type { ColumnWidth } from "#kernel/options.ts";
 import { promptLine } from "#ui/composer/prompt-line.ts";
 import type { Status } from "#chat-view/state.ts";
@@ -109,7 +108,7 @@ export const LIST_PANE_BINDINGS: readonly { keystroke: string; action: string; c
  */
 export const SEND_CONTEXT = "ChatCardField";
 
-/** The action Enter dispatches: the send, as the card's switch and button say. */
+/** The action Enter dispatches: the send, as the person's choice in Settings and the card's button say. */
 export const SEND_ACTION = "chat-card.send";
 
 /**
@@ -185,10 +184,6 @@ export type CardEnv = {
   press(cx: Context): void;
   /** Pressed on the action of the notice about text in the terminal's prompt. */
   sendAnyway(cx: Context): void;
-  /** How the key held with Enter is written in the hint, as `⌘` or `Ctrl+`. */
-  modifier: string;
-  /** Pressed on a side of the Steer and Queue switch. */
-  setMode(mode: SendMode, cx: Context): void;
   /** Enter was pressed in the field, with no Shift and no menu or list open that takes it. */
   enter(cx: Context): void;
   /** Cmd/Ctrl+Enter was pressed in the field: the send that Enter does not do. */
@@ -484,56 +479,6 @@ function roundButton(id: string, label: string): Element {
     .accessibility_label(label);
 }
 
-/** One side of the Steer and Queue switch, a button named for a screen reader; the side that is on takes the theme's selected color. */
-function modeSide(env: CardEnv, mode: SendMode, label: string): Element {
-  const { palette, card } = env;
-  const on = card.mode === mode;
-  return Button.new(`chat-card-mode-${mode}`)
-    .px(10)
-    .py(3)
-    .rounded(7)
-    .selected(on)
-    .accessibility_label(label)
-    .cursor_pointer()
-    .bg(on ? palette.get("selected") : palette.get("hover"))
-    .on_click((_event, cx) => env.setMode(mode, cx))
-    .child(
-      div()
-        .text_size(LABEL_TEXT)
-        .font_medium()
-        .text_color(palette.get(on ? "foreground" : "muted"))
-        .child(label),
-    );
-}
-
-/**
- * The Steer and Queue switch and, beside it, the key that does the other: shown only while the agent works and shell
- * mode is off, since only then is there a turn to queue behind.
- */
-function sendSwitch(env: CardEnv): Element[] {
-  const { palette, card } = env;
-  if (!card.switchable) return [];
-  const other = card.mode === "steer" ? "queue" : "steer";
-  return [
-    h_flex()
-      .id("chat-card-mode")
-      .flex_shrink_0()
-      .p(2)
-      .gap(2)
-      .rounded(9)
-      .bg(palette.get("hover"))
-      .child(modeSide(env, "steer", "Steer"))
-      .child(modeSide(env, "queue", "Queue")),
-    div()
-      .id("chat-card-mode-hint")
-      .flex_shrink_0()
-      .whitespace_nowrap()
-      .text_size(LABEL_TEXT)
-      .text_color(palette.get("muted"))
-      .child(`${env.modifier}↵ ${other}`),
-  ];
-}
-
 /** The label a screen reader hears on the round button: Stopping… while a stop waits for the agent to leave work. */
 const buttonLabel = (card: Card): string => {
   if (card.stopping) return "Stopping…";
@@ -719,7 +664,6 @@ export function drawCard(env: CardEnv): Element {
             .items_center()
             .gap(12)
             .child(h_flex().flex_shrink_0().items_center().gap(8).child(attachButton(env)))
-            .children(sendSwitch(env))
             .child(promptRow(env))
             .child(sendButton(env)),
         ),

@@ -73,6 +73,7 @@ import {
   SEND_BINDING,
   sendOtherBinding,
 } from "#ui/composer/view/card.ts";
+import { sendMode } from "#kernel/options.ts";
 import { fieldPlaceholder, SharedComposer } from "#ui/composer/store.ts";
 import { linkImages } from "#adapters/images.ts";
 import { LaterActions, startLooking, type LookTask } from "#chat-view/looks.ts";
@@ -156,6 +157,7 @@ function sharedComposer(): SharedComposer {
     clipboard: new SystemClipboard({ exec, platform: () => window()?.platform, appHome, now: () => Date.now() }),
     isLocal: (terminal) => shownTerminalOf({ terminal, terminals: reads.rows(), local: localHere })?.local,
     promptReader: reads.promptReader,
+    sendMode: () => sendMode(layoutOptions()),
     after: (milliseconds, action) => later.after(milliseconds, action),
     now: () => Date.now(),
   });
@@ -287,7 +289,7 @@ export default class ChatView extends View {
     const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
     const link = linkSession({ hc, adapterFor: adapterChooser(runners, clock, exec), exec, clock });
     const images = linkImages({ runners, exec, writeTextFile, appHome, token: uniqueName, sleep: clock.sleep });
-    const field = makeComposerField(fieldPlaceholder({ switchable: false, mode: "steer" }, "", ""), FIELD_MAX_ROWS);
+    const field = makeComposerField(fieldPlaceholder({ queueable: false, mode: "steer" }, "", ""), FIELD_MAX_ROWS);
     const macOS = window()?.platform === "macos";
     const focusWatch = new FocusWatch();
     const paneToken = uniqueName();

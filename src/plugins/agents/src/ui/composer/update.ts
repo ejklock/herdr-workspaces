@@ -60,8 +60,6 @@ function inConversation(msg: Action, terminal: string, conversation: Conversatio
 /** The command of an action that needs only a terminal; none for an action that needs a conversation too. */
 function onTerminal(msg: Action, terminal: string): ComposerCommand | undefined {
   switch (msg.type) {
-    case "setMode":
-      return { type: "composer.setMode", terminal, mode: msg.mode };
     case "editQueued":
       return { type: "composer.editQueued", terminal, id: msg.id };
     case "removeQueued":

@@ -63,6 +63,7 @@ function holdingStore(reply = answered) {
     pickFiles: async () => null,
     sizeOf: async () => 12,
     isLocal: () => true,
+    sendMode: () => "steer",
     promptReader: () => undefined,
     after: () => undefined,
     now: () => 0,
@@ -237,7 +238,7 @@ describe("a send of the card on the root program", () => {
     const chat = mounted(store);
     await settled(chat.host);
     const rendersBefore = chat.host.renders;
-    chat.sender.send?.({ type: "setMode", terminal: "t1", mode: "queue" });
+    chat.sender.send?.({ type: "removeQueued", terminal: "t1", id: 9 });
     await settled(chat.host);
     assert.equal(chat.host.renders, rendersBefore + 1);
   });

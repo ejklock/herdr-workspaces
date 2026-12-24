@@ -3,6 +3,7 @@
 // reads the text it was set to, the keyboard it was given and whether it was let go.
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import type { RecordedField } from "./bench-base.ts";
 import {
   drawn,
@@ -29,6 +30,7 @@ import {
   says,
   works,
   type Chat,
+  idOf,
 } from "./card-driver.ts";
 import { boundKeys } from "./bench-context.ts";
 
@@ -45,6 +47,10 @@ async function becomes(chat: Chat, status: string, placeholder: string): Promise
   await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).placeholder === placeholder);
   assert.equal(fieldOf(chat).placeholder, placeholder);
 }
+
+/** Whether the card's status line says the agent works, whatever the field holds. */
+const showsWorking = (tree: ElementNode): boolean =>
+  findNode(tree, (node) => idOf(node) === "chat-card-status-working") !== undefined;
 
 /** Makes the app report the status for the chat's terminal, draws once, and answers the field the chat made for it. */
 async function remadeFor(chat: Chat, status: string): Promise<RecordedField> {
@@ -73,7 +79,7 @@ describe("what the field holds when a terminal is shown", () => {
 });
 
 describe("what the field says while empty", () => {
-  it("is the idle line while no switch applies, and the steer line once the agent works", async () => {
+  it("is the idle line while the agent is idle, and the steer line once the agent works", async () => {
     const chat = await openChat("idle");
     assert.equal(fieldOf(chat).placeholder, IDLE_PLACEHOLDER);
     await becomes(chat, "working", WORKING_PLACEHOLDER);
@@ -225,7 +231,7 @@ describe("what the field says while empty", () => {
     type(chat, "half a thought");
     const kept = fieldOf(chat);
     listTerminals([chat.terminal], "working");
-    await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Queue"));
+    await drawnUntil(chat.view, chat.cx, () => showsWorking(drawn(chat.view, chat.cx)));
     await quiet(chat);
     assert.equal(fieldOf(chat), kept);
     assert.equal(kept.released, false);

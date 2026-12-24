@@ -124,12 +124,6 @@ const ACTIONS: readonly {
     sends: false,
   },
   {
-    msg: { type: "setMode", terminal: "t1", mode: "queue" },
-    command: { type: "composer.setMode", terminal: "t1", mode: "queue" },
-    needsConversation: false,
-    sends: false,
-  },
-  {
     msg: { type: "editQueued", terminal: "t1", id: 3 },
     command: { type: "composer.editQueued", terminal: "t1", id: 3 },
     needsConversation: false,
@@ -510,10 +504,10 @@ describe("the composer inside the root program", () => {
     const model = rooted(conversation);
     const [next, commands] = update(model, {
       type: "composer",
-      msg: { type: "setMode", terminal: "t1", mode: "queue" },
+      msg: { type: "removeQueued", terminal: "t1", id: 4 },
     });
     assert.equal(next, model);
-    assert.deepEqual(commands, [{ type: "composer.setMode", terminal: "t1", mode: "queue" }]);
+    assert.deepEqual(commands, [{ type: "composer.removeQueued", terminal: "t1", id: 4 }]);
   });
 
   it("hands a send to the composer with the root's session, and draws the card without its Send", () => {

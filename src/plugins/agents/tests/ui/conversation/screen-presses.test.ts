@@ -4,6 +4,7 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import { backCommand } from "#chat/pane-swap.ts";
+import { layout } from "./bench-herdr.ts";
 import {
   drawn,
   drawnUntil,
@@ -131,10 +132,10 @@ describe("a click on the Terminal button of a chat pane", () => {
   });
 });
 
-/** A chat with the switch on Queue, last drawn with the agent at the status and `now` typed in its field. */
+/** A chat with Queue chosen in Settings, last drawn with the agent at the status and `now` typed in its field. */
 async function queueing(status: "idle" | "working"): Promise<Chat> {
+  layout.options = { enter_while_working: "queue" };
   const chat = await openChat("working");
-  click(chat, "Queue");
   await quiet(chat);
   listTerminals([chat.terminal], status);
   await quiet(chat);

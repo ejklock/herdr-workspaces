@@ -2,7 +2,7 @@
 // the shared composer, or something done to the field), and the model that tells the root program the composer changed.
 // Pure: it imports no Herdr and no kit.
 import type { CommandsAnswer, FilesAnswer } from "@herdr-ade/agent-port";
-import type { Button, SendMode } from "#ui/composer/store.ts";
+import type { Button } from "#ui/composer/store.ts";
 import type { Shown } from "#chat-view/pending.ts";
 import type { Status } from "#chat-view/state.ts";
 import type { Browse, HistoryKey } from "#ui/composer/input-history.ts";
@@ -226,8 +226,6 @@ export type ComposerMsg =
   | ({ readonly type: "sendQueuedNow"; readonly id: number } & Target)
   /** A paste that held no text. */
   | ({ readonly type: "pasteWithoutText" } & Terminal)
-  /** A side of the Steer and Queue switch. */
-  | ({ readonly type: "setMode"; readonly mode: SendMode } & Terminal)
   /** A queued row's Edit. */
   | ({ readonly type: "editQueued"; readonly id: number } & Terminal)
   /** A queued row's Remove. */
@@ -271,7 +269,6 @@ export type ComposerCommand =
     }
   | { readonly type: "composer.interrupt"; readonly terminal: string; readonly status: Status | undefined }
   | { readonly type: "composer.pasteWithoutText"; readonly terminal: string }
-  | { readonly type: "composer.setMode"; readonly terminal: string; readonly mode: SendMode }
   | { readonly type: "composer.editQueued"; readonly terminal: string; readonly id: number }
   | { readonly type: "composer.removeQueued"; readonly terminal: string; readonly id: number }
   | { readonly type: "composer.choose"; readonly terminal: string }

@@ -78,6 +78,7 @@ Settings > Look lists the layout's own options under "Workspaces options":
 | Chat width | Small (600 px), Medium (default, 960 px), Full (the pane's width) |
 | Sub-agents | In the chat (default), above the input card; In place of the pane, with no input card and the list at the foot |
 | Tool calls | Automatic (default): open while the agent works, folded under "Worked for…" once done; Open: every group stays open and in sight; Closed: each group is one line until clicked |
+| Enter while the agent works | Steer (default): the message goes into the running turn at once; Queue: it waits for the turn to end. Cmd+Enter on macOS, Ctrl+Enter elsewhere, does the other |
 | Agent cards | Task and live line (default); Activity cards. The card style row of the sidebar's Agents menu opens Settings > Look here |
 
 The installer never writes `keys.json`. Two bindings worth adding:

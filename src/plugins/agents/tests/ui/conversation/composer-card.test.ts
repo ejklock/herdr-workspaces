@@ -4,6 +4,7 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { findNode } from "@herdr-ade/view-program/testing";
+import { layout } from "./bench-herdr.ts";
 import {
   afterTest,
   drawn,
@@ -210,15 +211,6 @@ describe("the actions of the input card", () => {
 });
 
 describe("a draw the store never asks for", () => {
-  it("follows a click on the Steer and Queue switch, which changes nothing the store reports", async () => {
-    const chat = await openChat("working");
-    await quiet(chat);
-    const before = chat.cx.notifies;
-    click(chat, "Queue");
-    await drawnUntil(chat.view, chat.cx, () => chat.cx.notifies > before);
-    assert.ok(chat.cx.notifies > before, "the click asked for no draw");
-  });
-
   it("follows a click on a chip's x", async () => {
     const chat = await openChat();
     const body = findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "chat-card-body");
@@ -229,6 +221,32 @@ describe("a draw the store never asks for", () => {
     click(chat, "Remove notes.txt");
     await drawnUntil(chat.view, chat.cx, () => chat.cx.notifies > before);
     assert.ok(chat.cx.notifies > before, "the click asked for no draw");
+  });
+});
+
+describe("what Enter does while the agent works", () => {
+  it("is chosen in Settings, so the card draws no Steer and no Queue button", async () => {
+    for (const mode of ["steer", "queue"]) {
+      layout.options = { enter_while_working: mode };
+      const chat = await openChat("working");
+      await quiet(chat);
+      const shown = drawn(chat.view, chat.cx);
+      assert.deepEqual(
+        ["Steer", "Queue"].filter((side) => works(shown, side)),
+        [],
+      );
+    }
+  });
+
+  it("follows a choice made while the chat is open, in what the field says and in what Enter does", async () => {
+    const chat = await openChat("working");
+    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).placeholder.includes("Enter to steer"));
+    layout.options = { enter_while_working: "queue" };
+    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).placeholder.includes("Enter to queue"));
+    type(chat, "after this");
+    enter(chat);
+    await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Send now"));
+    assert.deepEqual(sends(), []);
   });
 });
 
