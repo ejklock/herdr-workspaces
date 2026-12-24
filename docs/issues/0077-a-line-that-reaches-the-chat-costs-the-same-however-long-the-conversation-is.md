@@ -2,7 +2,7 @@
 type: Issue
 title: A line that reaches the chat costs the same however long the conversation is
 description: A line that reaches the chat joins the turns already drawn instead of having the whole conversation built again, so its cost stops growing with the conversation.
-status: open
+status: closed
 timestamp: 2026-12-24T14:04:39Z
 ---
 
