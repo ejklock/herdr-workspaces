@@ -21,6 +21,7 @@ function outside(prompt?: PromptReading | (() => PromptReading), local = true) {
   const waiting: ((answer: Answer) => void)[] = [];
   const discarded: string[] = [];
   const deps: Omit<ComposerDeps, "changed"> = {
+    sendMode: () => "steer",
     promptReader: () => (prompt === undefined ? undefined : typeof prompt === "function" ? prompt : () => prompt),
     now: () => clock.now,
     pickFiles: async () => null,

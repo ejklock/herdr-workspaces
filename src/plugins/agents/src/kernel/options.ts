@@ -1,6 +1,6 @@
 // The one module that reads the chat's options from the Workspaces layout, as Herdr's `layoutOptions()` resolves them:
-// the look of the conversation, how wide the chat draws, how the tool calls show, and where a chosen sub-agent shows with
-// what its view holds there. Each option has a default for no value and for a value this chat does not know.
+// the look of the conversation, how wide the chat draws, how the tool calls show, what Enter does while the agent works, and
+// where a chosen sub-agent shows with what its view holds there. Each option has a default for no value and for a value this chat does not know.
 
 /** The terminal's look (marks, monospace tools, a diff with one gutter) or the cards look (rounded cards, two gutters). */
 export type ConversationLook = "terminal" | "cards";
@@ -73,6 +73,22 @@ const SHOWN_OPTION = "tool_calls";
 export function toolCallsShown(options: Readonly<Record<string, unknown>>): ToolCallsShown {
   const value = options[SHOWN_OPTION];
   return value === "open" || value === "closed" ? value : "automatic";
+}
+
+/** What Enter does with a message while the agent works: sends it into the running turn, or keeps it until the turn ends. */
+export type SendMode = "steer" | "queue";
+
+/** The key of the option in layouts/Workspaces.json, whose choices are "steer" and "queue". */
+const ENTER_OPTION = "enter_while_working";
+
+/**
+ * What the person chose in Settings > Look for Enter while the agent works; steer for no choice or one this chat does not know.
+ *
+ * @param {Readonly<Record<string, unknown>>} options - The layout's resolved options, as `layoutOptions()` returns them.
+ * @returns {SendMode} What Enter and the send button do; Cmd or Ctrl and Enter does the other.
+ */
+export function sendMode(options: Readonly<Record<string, unknown>>): SendMode {
+  return options[ENTER_OPTION] === "queue" ? "queue" : "steer";
 }
 
 /** In the chat, above the input card that still writes to the main agent; or in place of the chat pane, with no card. */

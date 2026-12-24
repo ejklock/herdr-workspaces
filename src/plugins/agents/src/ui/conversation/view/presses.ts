@@ -6,7 +6,7 @@ import type { TextareaState } from "gpui-base";
 import { historyOf, type HistoryKey } from "#ui/composer/input-history.ts";
 import { menuView, type MenuKey } from "#ui/composer/menu.ts";
 import type { ComposerMsg, HistoryReading } from "#ui/composer/model.ts";
-import type { Button, Composer, SendMode } from "#ui/composer/store.ts";
+import type { Button, Composer } from "#ui/composer/store.ts";
 import type { BetweenDraws } from "#ui/conversation/between-draws.ts";
 import type { DrawnFrame } from "#ui/conversation/drawn-frame.ts";
 import type { SubAgentModel } from "#ui/sub-agent/model.ts";
@@ -49,7 +49,6 @@ export type CardPresses = {
   readonly sendAnyway: (button: Button) => void;
   /** Cmd or Ctrl and Enter in the field: the send that Enter does not do, which is queueing while the switch is on Steer. */
   readonly sendOther: () => void;
-  readonly setMode: (mode: SendMode) => void;
   /** Puts a queued message back in the draft, when the draft is empty. */
   readonly editQueued: (id: number) => void;
   readonly removeQueued: (id: number) => void;
@@ -142,7 +141,6 @@ function cardPresses(parts: PressParts): CardPresses {
     card: (button) => send({ type: "press", text: text(), button, ...between.target() }),
     sendAnyway: (button) => send({ type: "sendAnyway", text: text(), button, ...between.target() }),
     sendOther: () => send({ type: "submitOther", text: text(), button: between.button(), ...between.target() }),
-    setMode: (mode) => send({ type: "setMode", terminal: between.terminal(), mode }),
     editQueued: (id) => {
       const terminal = between.terminal();
       send({ type: "editQueued", terminal, id });

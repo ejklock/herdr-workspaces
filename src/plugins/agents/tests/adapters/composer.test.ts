@@ -39,7 +39,6 @@ function scriptedStore(returns: (method: string) => unknown = () => Promise.reso
     sendQueuedNow: method("sendQueuedNow") as ComposerStore["sendQueuedNow"],
     interrupt: method("interrupt") as ComposerStore["interrupt"],
     pasteWithoutText: method("pasteWithoutText") as ComposerStore["pasteWithoutText"],
-    setMode: method("setMode") as ComposerStore["setMode"],
     editQueued: method("editQueued") as ComposerStore["editQueued"],
     removeQueued: method("removeQueued") as ComposerStore["removeQueued"],
     choose: method("choose") as ComposerStore["choose"],
@@ -116,7 +115,6 @@ const TABLE: readonly { command: ComposerCommand; method: string; args: unknown[
     args: ["t1", "working"],
   },
   { command: { type: "composer.pasteWithoutText", terminal: "t1" }, method: "pasteWithoutText", args: ["t1"] },
-  { command: { type: "composer.setMode", terminal: "t1", mode: "queue" }, method: "setMode", args: ["t1", "queue"] },
   { command: { type: "composer.editQueued", terminal: "t1", id: 2 }, method: "editQueued", args: ["t1", 2] },
   { command: { type: "composer.removeQueued", terminal: "t1", id: 2 }, method: "removeQueued", args: ["t1", 2] },
   { command: { type: "composer.choose", terminal: "t1" }, method: "choose", args: ["t1"] },
@@ -220,16 +218,16 @@ describe("a store method that rejects", () => {
 
   it("lets a method that throws at once reach the loop, which reports it as a failed command", () => {
     const { store } = scriptedStore((method) => {
-      if (method === "setMode") throw new Error("no such terminal");
+      if (method === "removeQueued") throw new Error("no such terminal");
       return Promise.resolve();
     });
-    const setMode = TABLE.find(({ method }) => method === "setMode")?.command;
-    assert.ok(setMode !== undefined);
+    const removal = TABLE.find(({ method }) => method === "removeQueued")?.command;
+    assert.ok(removal !== undefined);
     assert.throws(
       () =>
         run(
           composerAdapters(store, () => undefined),
-          setMode,
+          removal,
         ),
       /no such terminal/,
     );
@@ -303,6 +301,7 @@ describe("the store as a source of messages", () => {
 
   it("sends a change for each change of the store", async () => {
     const store = new SharedComposer({
+      sendMode: () => "steer",
       hc: async () => ({ code: 0, stdout: "", stderr: "" }),
       pickFiles: async () => null,
       sizeOf: async () => 12,
@@ -323,6 +322,7 @@ describe("the store as a source of messages", () => {
 
   it("hears the store no more once stopped, and still the store of the pane that has not", async () => {
     const store = new SharedComposer({
+      sendMode: () => "steer",
       hc: async () => ({ code: 0, stdout: "", stderr: "" }),
       pickFiles: async () => null,
       sizeOf: async () => 12,

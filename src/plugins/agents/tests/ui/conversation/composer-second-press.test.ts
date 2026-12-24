@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readClaudeCodePrompt } from "@herdr-ade/agent-claude-code";
 import { findNode } from "@herdr-ade/view-program/testing";
+import { layout } from "./bench-herdr.ts";
 import {
   afterTest,
   drawn,
@@ -61,11 +62,10 @@ const screenOf = (name: string): string => readFileSync(join(SCREENS, name), "ut
 type Mode = "idle" | "steer" | "queue";
 type Effect = "send" | "queue";
 
-/** What the agent does and what the switch says: the chat for an idle agent, or for a working one on Steer or on Queue. */
+/** What the agent does and what the person chose in Settings: the chat for an idle agent, or for a working one on Steer or on Queue. */
 async function chatIn(mode: Mode): Promise<Chat> {
-  const chat = await openChat(mode === "idle" ? "idle" : "working");
-  if (mode === "queue") click(chat, "Queue");
-  return chat;
+  if (mode === "queue") layout.options = { enter_while_working: "queue" };
+  return openChat(mode === "idle" ? "idle" : "working");
 }
 
 /** Clicks the Send button if one that works is drawn now, as a person can only click a button that is on the card. */

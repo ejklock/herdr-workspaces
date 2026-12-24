@@ -128,11 +128,6 @@ describe("a press of the input card", () => {
       sends: { type: "submitOther", text: "typed since", button: "queue", ...TARGET },
     },
     {
-      name: "a side of the switch",
-      press: (presses) => presses.setMode("queue"),
-      sends: { type: "setMode", terminal: "t2", mode: "queue" },
-    },
-    {
       name: "a queued message's Remove",
       press: (presses) => presses.removeQueued(4),
       sends: { type: "removeQueued", terminal: "t2", id: 4 },

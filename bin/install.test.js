@@ -60,7 +60,7 @@ function withoutMods(text, mods) {
 }
 
 // The Settings > Look options of the layout that only the agents plugin's mods read.
-const agentOptions = ["conversation_look", "chat_width", "subagents_view", "tool_calls"];
+const agentOptions = ["conversation_look", "chat_width", "subagents_view", "tool_calls", "enter_while_working"];
 
 // The layout as an install without the agents plugin writes it: no block of its mods, none of its options, and no
 // options object left empty.
@@ -1108,6 +1108,23 @@ test("a full install offers how the tool calls show in Settings > Look: Automati
   );
 });
 
+test("a full install offers what Enter does while the agent works in Settings > Look: Steer by default, or Queue", () => {
+  const home = freshHome();
+  const run = install(home, { installScript: stubRepo().script });
+  assert.equal(run.status, 0, run.stderr);
+  const option = JSON.parse(installedLayout(home)).options?.enter_while_working;
+  assert.equal(option?.kind, "choice");
+  assert.equal(option?.label, "Enter while the agent works");
+  assert.equal(option?.default, "steer");
+  assert.deepEqual(
+    option?.choices.map((choice) => [choice.value, choice.label]),
+    [
+      ["steer", "Steer"],
+      ["queue", "Queue"],
+    ],
+  );
+});
+
 test("a source layout without the tool calls option is refused before anything is written", () => {
   const home = freshHome();
   const run = install(home, {
@@ -1127,6 +1144,7 @@ test("without agents the installed layout offers neither the conversation look, 
   assert.equal(layout.options?.chat_width, undefined);
   assert.equal(layout.options?.subagents_view, undefined);
   assert.equal(layout.options?.tool_calls, undefined);
+  assert.equal(layout.options?.enter_while_working, undefined);
 });
 
 test("without agents a layout whose only options are the chat's keeps no empty options object", () => {
@@ -1151,6 +1169,7 @@ test("a full install offers the agent cards' style in Settings > Look, after the
     "chat_width",
     "subagents_view",
     "tool_calls",
+    "enter_while_working",
     "agent_cards",
   ]);
   assert.equal(options.agent_cards.kind, "choice");

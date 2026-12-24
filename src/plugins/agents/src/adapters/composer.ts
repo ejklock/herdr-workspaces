@@ -36,7 +36,6 @@ export type ComposerStore = Pick<
   | "sendQueuedNow"
   | "interrupt"
   | "pasteWithoutText"
-  | "setMode"
   | "editQueued"
   | "removeQueued"
   | "choose"
@@ -93,10 +92,6 @@ export function composerAdapters(
     "composer.pasteWithoutText": (c) => detached(report, c.type, store.pasteWithoutText(c.terminal)),
     "composer.choose": (c) => detached(report, c.type, store.choose(c.terminal)),
     "composer.drop": (c) => detached(report, c.type, store.attach(c.terminal, c.paths)),
-    "composer.setMode": (c) => {
-      store.setMode(c.terminal, c.mode);
-      return CHANGED;
-    },
     "composer.editQueued": (c) => {
       store.editQueued(c.terminal, c.id);
       return CHANGED;

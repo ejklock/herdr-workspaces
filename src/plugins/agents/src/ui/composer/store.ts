@@ -4,6 +4,7 @@
 import { landedPath } from "#helper/runner.ts";
 import { addAttachment, messageOf, removeAttachment, type Attachment } from "./attachments.ts";
 import type { PromptReading, ReadPrompt } from "@herdr-ade/agent-port";
+import type { SendMode } from "#kernel/options.ts";
 import { PendingMessages, type PendingMessage, type Shown } from "#chat-view/pending.ts";
 import { MessageQueue, type QueuedMessage } from "./queue.ts";
 import type { Status } from "#chat-view/state.ts";
@@ -44,6 +45,8 @@ export type ComposerDeps = {
   isLocal(terminal: string): boolean | undefined;
   /** This computer's clipboard, which a paste with no text reads for a terminal on another machine; undefined when it cannot be read, so the paste goes to the terminal as Ctrl+V. */
   clipboard?: PasteSource;
+  /** What the person chose Enter to do while the agent works; read at each press and each draw. */
+  sendMode(): SendMode;
   /** Runs the action once the milliseconds have passed. */
   after(milliseconds: number, action: () => void): void;
   /** The local time, in milliseconds since the epoch. */
@@ -90,16 +93,13 @@ export type Card = {
   notice: string | undefined;
   /** What to tell the person when the last press found unsent text in the terminal's prompt; undefined until then and once it no longer holds. */
   held: HeldNotice | undefined;
-  /** What Enter does while the agent works: sends at once (steer) or queues the message until the turn ends (queue); the other key does the other. */
+  /** What Enter does while the agent works, as the person chose it; the other key does the other. */
   mode: SendMode;
-  /** Whether the Steer and Queue switch applies: the agent works and shell mode, whose commands are never queued, is off. */
-  switchable: boolean;
+  /** Whether a message can wait for the turn to end: the agent works and shell mode, whose commands are never queued, is off. */
+  queueable: boolean;
   /** The messages waiting for the turn to end, oldest first. */
   queued: readonly QueuedRow[];
 };
-
-/** What Enter does with a message typed while the agent works. */
-export type SendMode = "steer" | "queue";
 
 /**
  * Where a queued message stands: it waits for its turn to end, it is next after the send in flight, its send is in flight, or its send has gone unanswered for
@@ -142,20 +142,20 @@ const OTHER_MODE: Record<SendMode, SendMode> = { steer: "queue", queue: "steer" 
 
 /**
  * What the empty field says: how to message the agent and which key does what while it works, or the usual line when
- * there is no switch to explain.
+ * no message can be queued.
  *
- * @param {Pick<Card, "switchable" | "mode">} card - The card's switch and its position.
+ * @param {Pick<Card, "queueable" | "mode">} card - Whether a message can be queued, and what Enter does.
  * @param {string} agent - The agent's name.
  * @param {string} modifier - How the key held with Enter is written, such as `⌘` or `Ctrl+`.
  * @returns {string} The placeholder.
  */
-export function fieldPlaceholder(card: Pick<Card, "switchable" | "mode">, agent: string, modifier: string): string {
-  if (!card.switchable) return IDLE_PLACEHOLDER;
+export function fieldPlaceholder(card: Pick<Card, "queueable" | "mode">, agent: string, modifier: string): string {
+  if (!card.queueable) return IDLE_PLACEHOLDER;
   return `Message ${agent} — Enter to ${card.mode}, ${modifier}Enter to ${OTHER_MODE[card.mode]}`;
 }
 
 /**
- * How the key held with Enter is written in the field's placeholder and the card's hint.
+ * How the key held with Enter is written in the field's placeholder.
  *
  * @param {boolean} macOS - Whether the window runs on macOS.
  * @returns {string} `⌘` on macOS, `Ctrl+` elsewhere.
@@ -196,7 +196,6 @@ type Entry = {
   noticeId: number;
   held: Draft | undefined;
   heldFor: number | undefined;
-  mode: SendMode;
   turnRunning: boolean;
   heldBack: boolean;
   triedAt: number;
@@ -218,7 +217,6 @@ const UNTOUCHED: Readonly<Entry> = {
   noticeId: 0,
   held: undefined,
   heldFor: undefined,
-  mode: "steer",
   turnRunning: false,
   heldBack: false,
   triedAt: 0,
@@ -606,8 +604,8 @@ export class Composer {
       chips: entry.chips,
       notice: entry.notice,
       held: heldNotice(entry.held, entry.heldFor !== undefined),
-      mode: entry.mode,
-      switchable: status === "working" && !entry.shell,
+      mode: this.deps.sendMode(),
+      queueable: status === "working" && !entry.shell,
       queued: this.queue.list(terminal).map(({ id, text, files }) => ({
         id,
         text,
@@ -627,16 +625,6 @@ export class Composer {
     if (this.attaching.has(terminal)) return false;
     const flight = this.inFlight.get(terminal);
     return flight === undefined || (flight.sends && !stop && !shell);
-  }
-
-  /**
-   * Moves the Steer and Queue switch: what Enter and the send button do while the agent works.
-   *
-   * @param {string} terminal - The terminal's address.
-   * @param {SendMode} mode - `steer` sends at once, `queue` waits for the turn to end; the other key does the other.
-   */
-  setMode(terminal: string, mode: SendMode): void {
-    this.entry(terminal).mode = mode;
   }
 
   /**
@@ -796,7 +784,7 @@ export class Composer {
    * if there were no reading. After a paste with no text (see `pasteWithoutText`) a prompt that reads what it held
    * before the paste followed by image tokens is not held: the message goes over it, as `sendAnyway` does.
    *
-   * While the agent works and the draft is filled the switch decides: in steer mode the message goes at once as above, in
+   * While the agent works and the draft is filled the person's choice in Settings decides: in steer mode the message goes at once as above, in
    * queue mode it joins the terminal's queue with its files, the draft and the files clear, and it is sent when the turn
    * ends (see `observe`). Shell mode never queues, and an idle agent has no turn to queue behind.
    *
@@ -884,7 +872,7 @@ export class Composer {
 
   /**
    * What Enter does: sends the draft when Send is what the card showed and shows now and works, or while the agent works
-   * and the switch is on Queue, queues it (see `press`). It never stops the agent, so Enter on an empty draft while the
+   * and the person chose Queue, queues it (see `press`). It never stops the agent, so Enter on an empty draft while the
    * agent works, or pressed again after a send, does nothing; only the Stop button stops.
    *
    * @param {string} terminal - The terminal's address.
@@ -909,7 +897,7 @@ export class Composer {
 
   /**
    * What Cmd+Enter (Ctrl+Enter off macOS) does: the action Enter does not. While the agent works that is queueing when
-   * the switch is on Steer, and steering when it is on Queue; with the agent idle, or in shell mode, there is nothing to
+   * the person chose Steer, and steering when they chose Queue; with the agent idle, or in shell mode, there is nothing to
    * queue behind and it sends at once, as Enter does. It never stops the agent.
    *
    * @param {string} terminal - The terminal's address.
@@ -957,7 +945,7 @@ export class Composer {
 
   /**
    * One press of the card: Stop, queueing the draft, or sending it. `other` says the person asked for the action the
-   * switch does not name (Cmd/Ctrl+Enter).
+   * person's choice does not name (Cmd/Ctrl+Enter).
    */
   private async pressWith(
     terminal: string,
@@ -972,7 +960,7 @@ export class Composer {
     const card = this.cardTaking(terminal, text, button, status);
     if (card === undefined) return;
     const entry = this.entry(terminal);
-    if (card.button === "send" && card.switchable && (card.mode === "queue") !== other) {
+    if (card.button === "send" && card.queueable && (card.mode === "queue") !== other) {
       this.queueDraft(terminal, entry, text, true);
       return;
     }

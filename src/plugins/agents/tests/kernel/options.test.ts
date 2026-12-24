@@ -6,6 +6,7 @@ import {
   conversationLook,
   subAgentPlace,
   subAgentViewParts,
+  sendMode,
   toolCallsShown,
 } from "../../src/kernel/options.ts";
 
@@ -37,6 +38,12 @@ describe("the chat's layout options", () => {
     for (const value of ["automatic", "open", "closed"] as const)
       assert.equal(toolCallsShown({ tool_calls: value }), value);
     for (const value of NOT_CHOICES) assert.equal(toolCallsShown({ tool_calls: value }), "automatic");
+  });
+
+  it("steer on Enter while the agent works unless the person chose queue (Proves: enter_while_working and its default)", () => {
+    assert.equal(sendMode({}), "steer");
+    for (const mode of ["steer", "queue"] as const) assert.equal(sendMode({ enter_while_working: mode }), mode);
+    for (const value of NOT_CHOICES) assert.equal(sendMode({ enter_while_working: value }), "steer");
   });
 
   it("show a chosen sub-agent in the chat unless the person chose the pane (Proves: subagents_view and its default)", () => {

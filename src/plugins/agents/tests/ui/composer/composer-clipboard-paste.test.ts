@@ -11,6 +11,8 @@ const T = "box/t1";
 const PASTED = "/app/tmp/chat-paste/paste-1.png";
 
 type Made = {
+  /** What the person chose Enter to do while the agent works. */
+  chosen: { mode: "steer" | "queue" };
   composer: Composer;
   calls: string[][];
   /** What the clipboard holds now. */
@@ -36,7 +38,9 @@ function setup(hasClipboard = true): Made {
   const sizes: Made["sizes"] = new Map();
   const timers: Made["timers"] = [];
   const hcFailure: Made["hcFailure"] = { send: OK };
+  const chosen: Made["chosen"] = { mode: "steer" };
   const composer = new Composer({
+    sendMode: () => chosen.mode,
     promptReader: () => undefined,
     now: () => 1000,
     pickFiles: async () => null,
@@ -80,6 +84,7 @@ function setup(hasClipboard = true): Made {
     notices: () => composer.card(T, "idle").notice,
     timers,
     hcFailure,
+    chosen,
   };
 }
 
@@ -129,7 +134,7 @@ describe("a paste with no text, for a terminal on another machine", () => {
 
   it("removes the file when its queued message is removed, and when it is sent", async () => {
     const made = setup();
-    made.composer.setMode(T, "queue");
+    made.chosen.mode = "queue";
     await made.composer.pasteWithoutText(T);
     await made.composer.press(T, "", "send", "working", BANG);
     const id = made.composer.card(T, "working").queued[0]?.id ?? -1;
@@ -146,7 +151,7 @@ describe("a paste with no text, for a terminal on another machine", () => {
 
   it("keeps the file of a queued message that goes back to the draft", async () => {
     const made = setup();
-    made.composer.setMode(T, "queue");
+    made.chosen.mode = "queue";
     await made.composer.pasteWithoutText(T);
     await made.composer.press(T, "", "send", "working", BANG);
     made.composer.editQueued(T, made.composer.card(T, "working").queued[0]?.id ?? -1);
@@ -305,7 +310,7 @@ describe("the pictures of terminals that close", () => {
 
   it("removes the picture of a queued message whose terminal closed", async () => {
     const made = setup();
-    made.composer.setMode(T, "queue");
+    made.chosen.mode = "queue";
     await made.composer.pasteWithoutText(T);
     await made.composer.press(T, "", "send", "working", BANG);
     assert.equal(made.composer.card(T, "working").queued.length, 1);
@@ -315,7 +320,7 @@ describe("the pictures of terminals that close", () => {
 
   it("removes the pictures of a chip and of a queued message of the same closed terminal, each once", async () => {
     const made = setup();
-    made.composer.setMode(T, "queue");
+    made.chosen.mode = "queue";
     await made.composer.pasteWithoutText(T);
     await made.composer.press(T, "", "send", "working", BANG);
     made.held.content = { kind: "image", path: OTHER_PICTURE };
@@ -328,7 +333,7 @@ describe("the pictures of terminals that close", () => {
 
   it("never removes a copied file, in a chip or in a queued message, when its terminal closes", async () => {
     const made = setup();
-    made.composer.setMode(T, "queue");
+    made.chosen.mode = "queue";
     made.held.content = { kind: "files", paths: ["/home/me/a.pdf"] };
     await made.composer.pasteWithoutText(T);
     await made.composer.press(T, "", "send", "working", BANG);

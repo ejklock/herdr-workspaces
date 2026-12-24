@@ -17,6 +17,7 @@ import {
 } from "#ui/composer/store.ts";
 import type { PendingMessage, Shown } from "#chat-view/pending.ts";
 import type { Status } from "#chat-view/state.ts";
+import type { SendMode } from "#kernel/options.ts";
 import type { ReadPrompt, Turn } from "@herdr-ade/agent-port";
 
 // The input card's state: which button it shows, whether a press does anything, what the press runs through `hc`, and
@@ -43,6 +44,8 @@ type Setup = {
   clock: { now: number };
   /** The reading of the prompt for the terminals' program; undefined for a program with no prompt reading. */
   prompt: { reader: ReadPrompt | undefined };
+  /** What the person chose Enter to do while the agent works. */
+  chosen: { mode: SendMode };
 };
 
 /** `runTimers` runs each action the composer asks to run later at the next turn of the event loop, instead of leaving it to the test. */
@@ -56,7 +59,9 @@ function setup(runTimers = false): Setup {
   const picker: Setup["picker"] = { next: null };
   const clock: Setup["clock"] = { now: 1000 };
   const prompt: Setup["prompt"] = { reader: undefined };
+  const chosen: Setup["chosen"] = { mode: "steer" };
   const composer = new Composer({
+    sendMode: () => chosen.mode,
     promptReader: () => prompt.reader,
     now: () => clock.now,
     pickFiles: async () => {
@@ -77,7 +82,7 @@ function setup(runTimers = false): Setup {
     },
     changed: () => void (changed += 1),
   });
-  return { composer, calls, changes: () => changed, answer, sizes, place, timers, picker, clock, prompt };
+  return { composer, calls, changes: () => changed, answer, sizes, place, timers, picker, clock, prompt, chosen };
 }
 
 /** An `hc` that copies each file to `/landed/<name>` and accepts any send, as it does for a terminal of another machine. */
@@ -2190,9 +2195,9 @@ describe("a message typed while the agent works", () => {
     assert.ok(changes() > before);
   });
 
-  it("is queued by Enter, and steered by Cmd/Ctrl+Enter, once the switch is on Queue", async () => {
-    const { composer, calls } = setup();
-    composer.setMode("t1", "queue");
+  it("is queued by Enter, and steered by Cmd/Ctrl+Enter, once the person chose Queue", async () => {
+    const { composer, calls, chosen } = setup();
+    chosen.mode = "queue";
     assert.equal(composer.card("t1", "working").mode, "queue");
     composer.edit("t1", "waits");
     await composer.submit("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
@@ -2202,43 +2207,41 @@ describe("a message typed while the agent works", () => {
     assert.deepEqual(rows(composer), ["waits"]);
   });
 
-  it("follows the switch when the round send button is pressed", async () => {
-    const { composer, calls } = setup();
+  it("follows the choice when the round send button is pressed", async () => {
+    const { composer, calls, chosen } = setup();
     composer.edit("t1", "steered");
     await composer.press("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
-    composer.setMode("t1", "queue");
+    chosen.mode = "queue";
     composer.edit("t1", "queued");
     await composer.press("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
     assert.deepEqual(calls, [["send", "t1", "--", "steered"]]);
     assert.deepEqual(rows(composer), ["queued"]);
   });
 
-  it("keeps the switch for each terminal, and across the agent's turns", () => {
-    const { composer } = setup();
-    composer.setMode("t1", "queue");
-    assert.equal(composer.card("t2", "working").mode, "steer");
-    assert.equal(composer.card("t1", "idle").mode, "queue");
+  it("goes by the person's choice as it stands at the press, for every terminal", () => {
+    const { composer, chosen } = setup();
+    composer.edit("t1", "typed before the choice");
+    chosen.mode = "queue";
+    assert.equal(composer.card("t1", "working").mode, "queue");
+    assert.equal(composer.card("t2", "working").mode, "queue");
   });
 
-  it("offers the switch only while the agent works and shell mode is off", () => {
+  it("can wait for the turn only while the agent works and shell mode is off", () => {
     const { composer } = setup();
-    const offered = (status: Status | undefined): boolean => composer.card("t1", status).switchable;
-    assert.equal(offered("working"), true);
-    assert.deepEqual(
-      [offered("idle"), offered("done"), offered("blocked"), offered(undefined)],
-      [false, false, false, false],
-    );
+    const waits = (status: Status | undefined): boolean => composer.card("t1", status).queueable;
+    assert.equal(waits("working"), true);
+    assert.deepEqual([waits("idle"), waits("done"), waits("blocked"), waits(undefined)], [false, false, false, false]);
     composer.edit("t1", "!ls");
-    assert.equal(offered("working"), false);
+    assert.equal(waits("working"), false);
   });
 
-  it("is sent at once by both keys while the agent is idle, whichever the switch says", async () => {
-    const { composer, calls } = setup();
+  it("is sent at once by both keys while the agent is idle, whichever the person chose", async () => {
+    const { composer, calls, chosen } = setup();
     composer.edit("t1", "one");
     await composer.submit("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
     composer.edit("t1", "two");
     await composer.submitOther("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
-    composer.setMode("t1", "queue");
+    chosen.mode = "queue";
     composer.edit("t1", "three");
     await composer.submit("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
     composer.edit("t1", "four");
@@ -2253,10 +2256,10 @@ describe("a message typed while the agent works", () => {
   });
 
   it("is sent at once as a shell command by both keys, since a shell command is never queued", async () => {
-    const { composer, calls } = setup();
+    const { composer, calls, chosen } = setup();
     composer.edit("t1", "!ls");
     await composer.submitOther("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
-    composer.setMode("t1", "queue");
+    chosen.mode = "queue";
     composer.edit("t1", "!pwd");
     await composer.submit("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
     assert.deepEqual(calls, [
@@ -2301,9 +2304,9 @@ describe("a message typed while the agent works", () => {
     assert.deepEqual(rows(composer), ["second"]);
   });
 
-  it("still stops the agent for an empty draft, whichever the switch says, and the empty draft queues nothing", async () => {
-    const { composer, calls } = setup();
-    composer.setMode("t1", "queue");
+  it("still stops the agent for an empty draft, whichever the person chose, and the empty draft queues nothing", async () => {
+    const { composer, calls, chosen } = setup();
+    chosen.mode = "queue";
     await composer.press("t1", composer.draft("t1"), "stop", "working", BANG, view(EARLIER));
     await composer.submitOther("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
     assert.deepEqual(calls, [["interrupt", "t1"]]);
@@ -2694,6 +2697,7 @@ describe("the chat's composer when no chat pane is open", () => {
   function sharedSetup(): { shared: SharedComposer; calls: string[][] } {
     const calls: string[][] = [];
     const shared = new SharedComposer({
+      sendMode: () => "steer",
       hc: async (args) => {
         calls.push(args);
         return OK;
@@ -3506,20 +3510,20 @@ describe("forgetting the terminals that closed", () => {
 });
 
 describe("the field's placeholder", () => {
-  it("names the agent and the two keys while it works, swapped with the switch", () => {
+  it("names the agent and the two keys while it works, swapped with the choice", () => {
     assert.equal(
-      fieldPlaceholder({ switchable: true, mode: "steer" }, "Claude Code", "⌘"),
+      fieldPlaceholder({ queueable: true, mode: "steer" }, "Claude Code", "⌘"),
       "Message Claude Code — Enter to steer, ⌘Enter to queue",
     );
     assert.equal(
-      fieldPlaceholder({ switchable: true, mode: "queue" }, "Claude Code", "Ctrl+"),
+      fieldPlaceholder({ queueable: true, mode: "queue" }, "Claude Code", "Ctrl+"),
       "Message Claude Code — Enter to queue, Ctrl+Enter to steer",
     );
   });
 
-  it("is the usual one when the switch is not offered", () => {
+  it("is the usual one when no message can wait", () => {
     assert.equal(
-      fieldPlaceholder({ switchable: false, mode: "queue" }, "Claude Code", "⌘"),
+      fieldPlaceholder({ queueable: false, mode: "queue" }, "Claude Code", "⌘"),
       "Ask anything. @ files, / commands",
     );
   });
@@ -3843,6 +3847,7 @@ describe("a queued message sent when the turn ends, with two chat panes open for
   /** Queues a message, ends the turn with a pane open for each view, in that order, and counts each view's rows. */
   async function sentQueued(views: (Shown | undefined)[]): Promise<number[]> {
     const shared = new SharedComposer({
+      sendMode: () => "steer",
       hc: async () => OK,
       pickFiles: async () => null,
       sizeOf: async () => 1000,

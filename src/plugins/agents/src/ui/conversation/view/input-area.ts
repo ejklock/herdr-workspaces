@@ -6,7 +6,7 @@ import type { TextareaState } from "gpui-base";
 import type { Palette } from "@herdr-ade/look";
 import type { ColumnWidth } from "#kernel/options.ts";
 import { cardInputs } from "#ui/composer/card-inputs.ts";
-import { enterModifier, type Composer } from "#ui/composer/store.ts";
+import type { Composer } from "#ui/composer/store.ts";
 import { drawCard } from "#ui/composer/view/card.ts";
 import type { BetweenDraws } from "#ui/conversation/between-draws.ts";
 import type { DrawnFrame } from "#ui/conversation/drawn-frame.ts";
@@ -139,8 +139,6 @@ function inputCard(
     mono,
     press: () => presses.card(button),
     sendAnyway: () => presses.sendAnyway(button),
-    modifier: enterModifier(model.macOS),
-    setMode: (mode) => presses.setMode(mode),
     enter: () => presses.menuKey("enter"),
     sendOther: () => presses.sendOther(),
     attach: () => presses.chooseFiles(),
