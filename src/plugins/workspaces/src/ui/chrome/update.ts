@@ -1,5 +1,5 @@
 // What a message does to the window chrome's model, and the commands it asks for. Pure: no Herdr, no kit.
-import { PROJECT_FOCUS_KEY, type NeedsElsewhere } from "#kernel/focus.ts";
+import { FOCUS_COMMAND, PROJECTS_MENU, PROJECT_FOCUS_KEY, type NeedsElsewhere } from "#kernel/focus.ts";
 import { SPACES_VIEW, isNewWindowRequest, nextSidebarView, tabPanelsNeedReset } from "#kernel/window.ts";
 import { storeHome } from "#kernel/store.ts";
 import { followStore, isStoreFollowMsg } from "#ui/switcher/store-follow.ts";
@@ -70,7 +70,8 @@ type ClickMsg = Extract<
       | "switcherOpened"
       | "viewSelected"
       | "nextViewSelected"
-      | "needsOpened";
+      | "needsOpened"
+      | "projectsOpened";
   }
 >;
 
@@ -83,6 +84,7 @@ const CLICK_TYPES: ReadonlySet<string> = new Set([
   "viewSelected",
   "nextViewSelected",
   "needsOpened",
+  "projectsOpened",
 ]);
 
 /** Whether a message is one a click sends. */
@@ -119,6 +121,19 @@ function clickCommands(model: ChromeModel, msg: ClickMsg): readonly ChromeComman
           },
         },
       ];
+    case "projectsOpened":
+      return [
+        {
+          type: "openOverlay",
+          spec: {
+            mod: "workspaces",
+            kind: "popup",
+            width: 240,
+            height: 360,
+            props: { role: "menu", tab: PROJECTS_MENU, target: { id: msg.id } },
+          },
+        },
+      ];
     case "needsOpened":
       return [goTo(msg.needs)];
     case "viewSelected":
@@ -128,6 +143,13 @@ function clickCommands(model: ChromeModel, msg: ClickMsg): readonly ChromeComman
       return [selectView(nextSidebarView(model.rail.shown, viewsOf(model.rail, model.focus?.project !== undefined)))];
   }
 }
+
+/** Turns the focus on for the space the window shows, or off. */
+const switchFocus = (on: boolean): ChromeCommand => ({
+  type: "setShared",
+  key: PROJECT_FOCUS_KEY,
+  value: on ? true : null,
+});
 
 /**
  * The model after a value was read, with what the layout still needs when the value is about the layout or the focus. The header
@@ -158,7 +180,9 @@ export function update(model: ChromeModel, msg: ChromeMsg): readonly [ChromeMode
       // The sidebar's views replace the tab bar's Files and Changes buttons, which read this shared list.
       return [model, tabPanelsNeedReset(msg.value) ? [{ type: "setShared", key: PANELS_KEY, value: [] }] : []];
     case "focusLeft":
-      return [model, [{ type: "setShared", key: PROJECT_FOCUS_KEY, value: null }]];
+      return [model, [switchFocus(false)]];
+    case "keyCommand":
+      return [model, msg.name === FOCUS_COMMAND ? [switchFocus(model.focus?.project === undefined)] : []];
     default:
       return isClick(msg) ? [model, clickCommands(model, msg)] : observed(model, msg);
   }

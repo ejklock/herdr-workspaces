@@ -1,7 +1,16 @@
 // The context menus' item lists, pure so Node can test them. An item is [label, command, args, checked, workspace]; `terms`
 // is the live terminal list, `git` the space's checkout kind.
+import { FOCUS_COMMAND, PROJECTS_MENU } from "#kernel/focus.ts";
 import { newSpaceArgs, newSpaceOffersFolder } from "#kernel/new-space.ts";
-import { canMoveSpace, spaceGroup, workspaceGroups, type SpaceRef, type Store, type Workspace } from "#kernel/store.ts";
+import {
+  canMoveSpace,
+  spaceGroup,
+  visibleSpaces,
+  workspaceGroups,
+  type SpaceRef,
+  type Store,
+  type Workspace,
+} from "#kernel/store.ts";
 
 /** What a space's checkout is: a repo's own ("main"), a linked worktree ("linked"), or neither (null). */
 export type Checkout = "main" | "linked" | null;
@@ -38,11 +47,14 @@ export type MenuTerminal = {
   readonly labels?: unknown;
 };
 
+/** A space as the menu reads it: its name too, which the list of projects draws. */
+export type NamedSpace = SpaceRef & { readonly name?: string | undefined };
+
 /** The key bound to one of Herdr's actions. */
 export type Shortcut = { readonly action: string; readonly keys: string };
 
 /** The command of the "Focus on this space" item; the menu handles it itself. */
-export const FOCUS_SPACE = "workspaces.focus";
+export const FOCUS_SPACE = `workspaces.${FOCUS_COMMAND}`;
 
 /** The command of the "New space from folder…" item; the menu handles it itself. */
 export const NEW_SPACE_FROM_FOLDER = "workspaces.new-space-from-folder";
@@ -126,6 +138,20 @@ function tabItems(tg: MenuTarget): MenuItem[] {
   ];
 }
 
+/** The spaces of the active workspace, the one in focus checked: choosing one shows it, and the focus goes with it. */
+const projectItems = (
+  tg: MenuTarget,
+  store: Store,
+  activeId: string | null | undefined,
+  spaces: readonly NamedSpace[],
+) =>
+  visibleSpaces(store, activeId, spaces).map((space): MenuItem => [
+    space.name ?? space.id,
+    "space.select",
+    { id: space.id },
+    space.id === tg.id,
+  ]);
+
 function spaceItems(tg: MenuTarget, git: Checkout, movable: boolean): MenuItem[] {
   return [
     ["Focus on this space", FOCUS_SPACE, { space: tg.id }],
@@ -191,6 +217,7 @@ const SUFFIX_ICONS: readonly (readonly [string, string])[] = [
 export function menuIcon(command: string): string {
   if (command === NEW_SPACE_FROM_FOLDER) return "mods/workspaces/folder-plus.svg";
   if (command === FOCUS_SPACE) return "mods/workspaces/focus.svg";
+  if (command === "space.select") return "mods/workspaces/folder.svg";
   const suffix = SUFFIX_ICONS.find(([end]) => command.endsWith(end));
   return `mods/workspace-chrome/${COMMAND_ICONS[command] ?? suffix?.[1] ?? "terminal"}.svg`;
 }
@@ -203,7 +230,7 @@ export function menuIcon(command: string): string {
  * @param {Store} store - The store the menu lists.
  * @param {string | null | undefined} activeId - The active workspace's id.
  * @param {readonly MenuTerminal[]} terms - The live terminals, for the pane menu.
- * @param {readonly SpaceRef[]} [spaces] - The live space list, which decides whether a space can move.
+ * @param {readonly NamedSpace[]} [spaces] - The live space list, which decides whether a space can move and is the list of projects.
  * @returns {MenuItem[]} The items, in the order they are drawn.
  */
 export function menuItems(
@@ -212,7 +239,7 @@ export function menuItems(
   store: Store,
   activeId: string | null | undefined,
   terms: readonly MenuTerminal[],
-  spaces: readonly SpaceRef[] = [],
+  spaces: readonly NamedSpace[] = [],
 ): MenuItem[] {
   const tg = p?.target ?? {};
   switch (p?.tab) {
@@ -220,6 +247,8 @@ export function menuItems(
       return workspaceMoveItems(tg, store);
     case "group-move":
       return groupMoveItems(tg, store, activeId);
+    case PROJECTS_MENU:
+      return projectItems(tg, store, activeId, spaces);
     case "group":
       return groupItems(tg);
     case "pane":

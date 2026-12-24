@@ -43,6 +43,7 @@ export function initModel(seed: Seed): Step {
     spacePlace: {},
     pressed: null,
     over: null,
+    hovered: null,
     folded: new Set(seed.foldedMachines),
     foldedGroups: new Set(seed.foldedGroups),
     handledFolderSeq: seed.handledFolderSeq,

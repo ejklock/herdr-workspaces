@@ -5,6 +5,15 @@ import type { Agent } from "#kernel/rows.ts";
 export const PROJECT_FOCUS_KEY = "workspaces.project-focus";
 
 /**
+ * The key command that turns the focus on for the shown space, or off, bound in keys.json as `workspaces.focus-space`. Never plain
+ * "focus": Herdr sends that name to a copy the pane keys move onto.
+ */
+export const FOCUS_COMMAND = "focus-space";
+
+/** The menu that lists the projects the focus can move to, by the `tab` its popup is opened with. */
+export const PROJECTS_MENU = "projects";
+
+/**
  * The space in focus. It is always the one the window shows, so the files, the changes and the tabs, which follow that
  * space, never disagree with it.
  *

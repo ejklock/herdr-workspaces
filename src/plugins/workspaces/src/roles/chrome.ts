@@ -63,6 +63,7 @@ const reads: ChromeReads = {
   activeId: () => shared(ACTIVE_KEY),
   openRequest: () => shared(OPEN_REQUEST_KEY),
   panels: () => shared(PANELS_KEY),
+  nextCommand: () => runHost({ verb: "nextCommand" }),
   storeCache: () => shared(STORE_CACHE_KEY),
   homes: () => ({ userHome: home(), appHome: appHome(), sharedHome: shared("workspaces.home") }),
 };

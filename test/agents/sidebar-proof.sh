@@ -24,6 +24,10 @@
 #   focus-needs.png             an agent of the first space needs the person while the second is in focus
 #   focus-needs-there.png       after a click on the notice: the first space in focus
 #   focus-terminals.png         the project's terminals under its agents, after the "+" opened one
+#   focus-card.png              the pointer over a space's card, with its focus button
+#   focus-projects.png          the list of projects the name in the header opens
+#   focus-changed.png           another project in focus, chosen in that list
+#   focus-key-off.png           after the key command: every space again
 # Each of these is a check of the run's report (/out/report.md) that fails with its message and the shot it left; a check that
 # waits on another is skipped when it fails. The run fails when
 #   - the window reports errors at the end,
@@ -48,6 +52,8 @@
 #     not end the focus, or the sidebar after the exits differs from the one before the focus,
 #   - the footer in focus does not go to the agent of another space that needs the person, or "All spaces" does not end it,
 #   - in focus the "+" of the agents does not open Herdr's menu of a new tab, or the one of the terminals opens no tab,
+#   - the button on a space's card does not put it in focus, the list in the header does not move the focus to another
+#     project, or the key command does not end it and start it again,
 # The dark shots are set up by writing settings.json, never by Settings > Look: a Settings dialog opened after an outside
 # write of settings.json took no click and did not close (seen twice on Herdr 0.1.21; the cause is not proven).
 #   - the harness's own setup breaks (no X display, the layout or the agents plugin does not install or load, the app does
@@ -101,6 +107,11 @@ FOCUS_NEEDS=(100 877)
 # The buttons at the end of the headers in focus that start an agent and a terminal; the second is over one terminal's row.
 NEW_AGENT=(245 554)
 NEW_TERMINAL=(245 777)
+# The focus button on the first space's card, shown under the pointer; the project's name in the header; and where the second
+# project of the list it opens is from the pointer.
+FOCUS_BUTTON=(243 165)
+FOCUS_NAME=(60 74)
+SECOND_PROJECT=(60 48)
 PERMISSION_PROMPT=$(node -p 'require("/agents/replies.json").requests.find(r => r.agent === "claude" && r.name === "permission").prompt')
 SIDEBAR_AREA=268x780+0+46
 WINDOW_W=1440
@@ -802,6 +813,41 @@ show_tab "$HOME_TAB"
   return 0
 }
 unit "in focus the project's terminals are listed under its agents, and each list starts a new one" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_focus_terminals
+
+check_focus_change() {
+
+# --- Changing project: the button on a card enters the focus, the name in the header moves it to another project, and the key
+# command ends it and starts it again. The command must arrive with the Spaces view hidden, as it is in focus, and shown.
+point "${FOCUS_BUTTON[@]}"
+sleep 1
+shot focus-card "the pointer over the first space's card, with its focus button"
+click_at "${FOCUS_BUTTON[@]}"
+wait_for "the card's button to turn the focus on" 5 focus_flag_is true || { fails "the button on the card did not turn the focus on"; return 0; }
+wait_for "space $FIRST_SPACE to be shown" 5 status_is "s.space === \"$FIRST_SPACE\"" || fails "the button on the card did not show space $FIRST_SPACE"
+sleep 1
+click_at "${FOCUS_NAME[@]}"
+wait_for "the list of projects" 5 status_is 's.overlays.length > 0' || fails "the project's name opened no list"
+sleep 1
+import -window root "$SHOTS/focus-projects.png"
+click_at $((FOCUS_NAME[0] + SECOND_PROJECT[0])) $((FOCUS_NAME[1] + SECOND_PROJECT[1]))
+wait_for "the other project to be shown" 5 status_is "s.space === \"$OTHER_SPACE\"" || { fails "the second project of the list did not show space $OTHER_SPACE"; xdotool key Escape; }
+focus_flag_is true || fails "changing project ended the focus"
+point "${AWAY_POINT[@]}"
+sleep 1
+shot focus-changed "the second project in focus, chosen in the list"
+app_do workspaces.focus-space > /dev/null
+wait_for "the key command to end the focus" 5 focus_flag_is off || { fails "the key command did not end the focus"; leave_focus; return 0; }
+point "${AWAY_POINT[@]}"
+sleep 1
+shot focus-key-off "after the key command: every space again"
+app_do workspaces.focus-space > /dev/null
+wait_for "the key command to start the focus" 5 focus_flag_is true || fails "the key command did not start the focus"
+leave_focus || fails "the exit in the header did not end the focus"
+app_do space.select "{\"id\":\"$FIRST_SPACE\"}" > /dev/null 2>&1
+show_tab "$HOME_TAB"
+  return 0
+}
+unit "the focus starts from a space's card, moves to another project from its name, and answers its key command" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_focus_change
 
 check_no_errors() {
 

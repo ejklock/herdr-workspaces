@@ -5,6 +5,8 @@
 // | a size a person set     | unit (update)          | the agents block taller than the default               | it stays                                            |
 // | Spaces hidden in focus  | unit (update)          | the Spaces view shown, another view shown              | Files is selected, another view is left alone       |
 // | leaving                 | unit (update)          | the exit of the header and the footer; the switch off  | switch cleared; the header alone selects Spaces     |
+// | the key command         | mounted                | the key out of focus, then in it, and another command  | on, then off, then nothing; the next one is awaited |
+// | changing project        | mounted                | a click on the project's name, wide and rail           | the popup that lists the projects                   |
 // | next view on the rail   | unit (update)          | the last view in focus                                 | wraps to Files, never to Spaces                     |
 // | drawn                   | mounted, scripted host | wide and rail                                          | the project, the exit and the views without Spaces  |
 // | footer                  | mounted                | no agent waiting, one, several, the rail               | All spaces; the notice in place of Settings         |
@@ -139,6 +141,17 @@ describe("the header drawn in focus", () => {
     assert.equal((seen.at(-1) as { type: string }).type, "setShared");
   });
 
+  it("opens the list of projects from the project's name, and from its badge on the rail", () => {
+    for (const px of [268, 44]) {
+      const { host, seen } = mountChrome({ header: true }, inFocus(px));
+      click(byId(host.drawn!, "focus-project"));
+      host.settle();
+      const [{ type, spec }] = seen as [{ type: string; spec: { mod: string; kind: string; props: object } }];
+      assert.deepEqual([type, spec.mod, spec.kind], ["openOverlay", "workspaces", "popup"]);
+      assert.deepEqual(spec.props, { role: "menu", tab: "projects", target: { id: "s1" } });
+    }
+  });
+
   it("goes back to the workspace header when the focus ends", () => {
     const state = inFocus();
     const { host } = mountChrome({ header: true }, state);
@@ -146,6 +159,27 @@ describe("the header drawn in focus", () => {
     host.invalidate();
     host.settle();
     assert.equal(ids(host.drawn!)[0], "workspace-switcher");
+  });
+});
+
+describe("the key command of the focus", () => {
+  const press = async (over: ReturnType<typeof mountChrome>, name: string) => {
+    over.state.press!(name);
+    await over.host.idle();
+    over.host.settle();
+  };
+  const switched = (seen: unknown[]) => seen.map((command) => (command as { value: unknown }).value);
+
+  it("turns the focus on for the shown space, and off for the project in focus, each time it is pressed", async () => {
+    const over = mountChrome({ header: true });
+    await press(over, "focus-space");
+    assert.deepEqual(switched(over.seen), [true]);
+    over.state.focus = { project: PROJECT, headerPx: 88, agentsPx: 300 };
+    over.host.invalidate();
+    over.host.settle();
+    await press(over, "new-space");
+    await press(over, "focus-space");
+    assert.deepEqual(switched(over.seen), [true, null]);
   });
 });
 
