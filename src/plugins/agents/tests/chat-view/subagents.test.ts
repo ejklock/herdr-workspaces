@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { ClaudeCodeConversation } from "@herdr-ade/agent-claude-code";
 import { SubAgentWatch, type SubAgentSource } from "../../src/chat-view/subagents.ts";
 import type { Clock, NextAnswer, OpenAnswer, TranscriptFollower } from "../../src/follow/follow.ts";
-import type { FollowLine, SubAgent, SubAgentIds } from "@herdr-ade/agent-port";
+import type { FollowLine, SubAgent, SubAgentIds, Turn } from "@herdr-ade/agent-port";
 
 // The watch over a conversation's sub-agents: it finds the id of a running one the parent has not named yet, follows
 // each running one's own transcript (and the one the person opened), and says what each did so far. The helper and the
@@ -124,7 +124,7 @@ function watchWith(
     clock,
     changed: () => void (changes += 1),
   });
-  return { watch, asked, clock, changes: () => changes };
+  return { watch, source: made, asked, clock, changes: () => changes };
 }
 
 describe("the watch over a conversation's sub-agents", () => {
@@ -248,6 +248,25 @@ describe("the watch over a conversation's sub-agents", () => {
     await settle();
     assert.equal(h.watch.live("toolu_3")?.toolUses, 1);
     assert.equal(h.watch.live("toolu_3")?.current, undefined);
+  });
+
+  // Herdr stops a draw that takes about 50 ms, and reading a page of a transcript can take longer.
+  it("reads what a sub-agent did as its lines arrive, so that a draw finds it read", async () => {
+    let reads = 0;
+    class CountedConversation extends ClaudeCodeConversation {
+      override turns(): readonly Turn[] {
+        reads += 1;
+        return super.turns();
+      }
+    }
+    const h = watchWith(() => assert.fail("nothing is listed"));
+    h.source.newConversation = () => new CountedConversation({ subAgent: true });
+    h.watch.update([agentOf("toolu_3", { agentId: "b1" })]);
+    await settle();
+    assert.equal(h.changes(), 1);
+    const arrived = reads;
+    assert.equal(h.watch.live("toolu_3")?.loaded, true);
+    assert.equal(reads, arrived);
   });
 
   it("closes every follower and lists no more once closed", async () => {
