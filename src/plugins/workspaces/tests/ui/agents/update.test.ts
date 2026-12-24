@@ -450,6 +450,20 @@ describe("the readings and the tick", () => {
     assert.equal(update(start, { type: "tick", at: 5000, drawn: false })[0], start);
   });
 
+  it("a tick draws nothing while every card's time reads the same", () => {
+    const start = run([...known, read([agent("a", "working"), agent("b", "idle")], 2000)]).model;
+    const at = (model: Model, now: number): Model => update(model, { type: "tick", at: now, drawn: true })[0];
+    const minute = at(start, 2000 + 60_000);
+    assert.equal(minute.now, 62_000);
+    assert.equal(at(minute, 2000 + 119_999), minute, "1m reads the same until the second minute is over");
+    assert.equal(at(minute, 2000 + 120_000).now, 122_000);
+  });
+
+  it("a tick draws nothing while no agent is listed", () => {
+    const start = run([...known, read([], 2000)]).model;
+    assert.equal(update(start, { type: "tick", at: 500_000, drawn: true })[0], start);
+  });
+
   it("learns the stored pins and stamps before it reads the fleet", () => {
     const stored = { pins: ["a"], changed: { a: { s: "working", at: 10 } } };
     const { model } = run([{ type: "storedLoaded", stored, at: 1000 }]);

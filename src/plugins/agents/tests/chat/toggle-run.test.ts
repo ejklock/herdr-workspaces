@@ -382,6 +382,25 @@ describe("what the block shares", () => {
     assert.equal(writes(), settled);
   });
 
+  it("reads the panes twice a second while no toggle runs", async () => {
+    const run = await started({ rows });
+    await run.pass(ENDED_MS);
+    const before = run.paneReads;
+    await run.pass(5000);
+    assert.equal(run.paneReads - before, 10);
+  });
+
+  it("gives the panes a toggle left their buttons as it ends, not at the next look", async () => {
+    const run = await started({ rows });
+    await run.pass(ENDED_MS);
+    run.press();
+    await run.pass(50);
+    while (run.intents() !== "[]") await run.pass(10);
+    await run.pass(50);
+    const buttons = run.shared.get(PANE_BUTTONS_SHARED) as Record<string, { label: string }>;
+    assert.deepEqual([buttons["c1"]?.label, buttons["p1"]], ["Show terminal", undefined]);
+  });
+
   it("forgets no chat pane while the app restores its tabs, and forgets one closed since", async () => {
     const run = await started({ rows });
     run.press();

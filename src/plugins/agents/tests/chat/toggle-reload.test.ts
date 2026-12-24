@@ -317,7 +317,7 @@ describe("a storage that refuses the chat panes", () => {
     run.press();
     await run.pass(2000);
     run.refuses = () => undefined;
-    await run.pass(200);
+    await run.pass(600);
     const stored: unknown = JSON.parse(run.stored.get("chat-panes") ?? "[]");
     assert.deepEqual([stored, run.shared.get("chat.panes")], [PAIRS, PAIRS]);
     await run.pass(60_000);

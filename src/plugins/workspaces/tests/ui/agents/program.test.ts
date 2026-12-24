@@ -352,19 +352,27 @@ describe("the list while one project is in focus", () => {
 });
 
 describe("the cards' clock", () => {
-  it("draws again each second while the cards are drawn", () => {
-    const { host } = start();
-    const before = host.renders;
-    host.advance(1000);
-    assert.equal(host.renders, before + 1);
-    host.advance(2000);
-    assert.equal(host.renders, before + 3);
+  it("draws again when a card's time reads another, and not at the seconds between", () => {
+    const { host, world } = start();
+    const drawsAt = (now: number): number => {
+      const before = host.renders;
+      world.now = now;
+      host.advance(1000);
+      return host.renders - before;
+    };
+    assert.equal(drawsAt(10_000 + 5_000), 1, "5s");
+    assert.equal(drawsAt(10_000 + 6_000), 1, "6s");
+    assert.equal(drawsAt(10_000 + 60_000), 1, "1m");
+    assert.equal(drawsAt(10_000 + 61_000), 0, "still 1m");
+    assert.equal(drawsAt(10_000 + 119_000), 0, "still 1m");
+    assert.equal(drawsAt(10_000 + 120_000), 1, "2m");
   });
 
   it("does not draw again while the window is hidden or the rail is showing", () => {
     const { host, world } = start();
     world.cardsDrawn = false;
     const before = host.renders;
+    world.now = 10_000 + 60_000;
     host.advance(3000);
     assert.equal(host.renders, before);
   });
