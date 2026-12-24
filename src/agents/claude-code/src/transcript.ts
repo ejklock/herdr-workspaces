@@ -6,6 +6,7 @@
 // the branch that ends at the latest user or assistant line. Claude Code writes one assistant line per content block of
 // a message, all with the message's id, and the result of a tool call as a user line of its own.
 import {
+  AnsweredCalls,
   addBlock,
   addValue,
   imageReferenceOf,
@@ -623,7 +624,11 @@ type Standing = Notified | typeof RESUMED;
  * What became known of the calls of a conversation: each call's result, and where each background sub-agent stands,
  * by the id of the Agent call that started it.
  */
-type Outcomes = { results: ReadonlyMap<string, ResultOf>; standing: ReadonlyMap<string, Standing> };
+type Outcomes = {
+  results: ReadonlyMap<string, ResultOf>;
+  standing: ReadonlyMap<string, Standing>;
+  calls: AnsweredCalls<ResultOf>;
+};
 
 /**
  * A sub-agent that ran on in the background, as its last notification says it ended, or running again when a
@@ -641,10 +646,17 @@ function standingView(view: ToolCallItem["view"], standing: Standing | undefined
   };
 }
 
-/** A call with its result, and its view read anew from the result and Claude Code's record of it. */
+/** A call with its result, and its view read from the result and Claude Code's record of it. */
+const readAnswer = (call: ToolCallItem, answer: ResultOf): ToolCallItem => ({
+  ...call,
+  result: answer.result,
+  view: toolViewOf(call, answer),
+});
+
+/** A call as the conversation shows it now: with its result once it has one, and where its background sub-agent stands. */
 function answered(call: ToolCallItem, outcomes: Outcomes): ToolCallItem {
   const answer = outcomes.results.get(call.callId);
-  const read = answer === undefined ? call : { ...call, result: answer.result, view: toolViewOf(call, answer) };
+  const read = answer === undefined ? call : outcomes.calls.of(call, answer);
   const view = standingView(read.view, outcomes.standing.get(call.callId));
   return view === read.view ? read : { ...read, view };
 }
@@ -742,7 +754,7 @@ function pushTo(lists: Map<string, Node[]>, key: string, node: Node): void {
  * Claude Code's conversation: holds what each transcript line adds and draws the chain that ends at the latest line.
  *
  * Each line is read once, when it first arrives; a line held already (by its place in the file, or by its `uuid`) is
- * skipped without being read. Drawing walks what is held, never the text.
+ * skipped without being read. Drawing walks what is held, never the text, and reads a call's output once.
  */
 export class ClaudeCodeConversation implements ConversationSource {
   private readonly parse: (text: string) => unknown;
@@ -755,6 +767,7 @@ export class ClaudeCodeConversation implements ConversationSource {
   private named = new Set<string>();
   private latest: Node | undefined;
   private drawn: readonly Turn[] | undefined;
+  private readonly calls = new AnsweredCalls(readAnswer);
   /** The permission mode of the line written last among those that carry one, with where that line starts. */
   private mode: { name: string; start: number } | undefined;
   /** Claude Code runs a line that starts with an exclamation mark as a shell command. */
@@ -907,7 +920,7 @@ export class ClaudeCodeConversation implements ConversationSource {
     const { standing } = new Standings(nodes, results);
     const drafts: Draft[] = [];
     for (const node of nodes) {
-      for (const item of node.items) place(drafts, node, item, { results, standing });
+      for (const item of node.items) place(drafts, node, item, { results, standing, calls: this.calls });
       const open = drafts.at(-1);
       if (open !== undefined) touch(open, node);
     }

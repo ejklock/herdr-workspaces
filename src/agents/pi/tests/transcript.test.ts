@@ -1026,6 +1026,22 @@ describe("what a change costs", () => {
     assert.notEqual(source.turns(), first);
     assert.deepEqual(outline(source.turns()), [["person: q", "agent: one"]]);
   });
+
+  it("reads a call's output once, however many entries arrive after its result", () => {
+    const lines = linesOf([
+      person("u1", null, 0, "q"),
+      agent("a1", "u1", 1, [call("c1")], "toolUse"),
+      result("r1", "a1", 2, "c1", textBlock("hi")),
+      agent("a2", "r1", 3, [said("done")]),
+    ]);
+    const source = new PiConversation();
+    source.reset(lines.slice(0, 3));
+    const [read] = callsOf(source.turns());
+    assert.ok(read !== undefined && read.result !== null);
+    source.append(lines.slice(3));
+    assert.deepEqual(outline(source.turns()).at(-1)?.at(-1), "agent: done");
+    assert.equal(callsOf(source.turns())[0], read);
+  });
 });
 
 describe("the shell prefix and the permission label of Pi", () => {

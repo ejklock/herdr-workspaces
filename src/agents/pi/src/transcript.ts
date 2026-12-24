@@ -10,6 +10,7 @@
 // UUID, and no parent, so it is a root of its own that the chain never reaches. It and the entries that carry no message
 // (model and thinking changes, labels, names, extension data) add nothing to the conversation.
 import {
+  AnsweredCalls,
   addBlock,
   addValue,
   elidedOf,
@@ -214,8 +215,8 @@ function readNode(line: Fields, start: number): Node | undefined {
   };
 }
 
-/** A call with its result, and its view read anew from the result and the diff Pi recorded. */
-function answered(call: ToolCallItem, { result, diff }: ResultOf): ToolCallItem {
+/** A call with its result, and its view read from the result and the diff Pi recorded. */
+function readAnswer(call: ToolCallItem, { result, diff }: ResultOf): ToolCallItem {
   return { ...call, result, view: toolViewOf(call, { result, diff }) };
 }
 
@@ -231,12 +232,12 @@ function place(drafts: Draft[], node: Node, item: TurnItem, waiting: Map<string,
 }
 
 /** Gives the oldest call still waiting under the result's id its result; a result that answers no call held is left out. */
-function settle(waiting: Map<string, Waiting>, answer: ResultOf): void {
+function settle(waiting: Map<string, Waiting>, answer: ResultOf, calls: AnsweredCalls<ResultOf>): void {
   const held = waiting.get(answer.callId);
   if (held === undefined) return;
   waiting.delete(answer.callId);
   const call = held.draft.items[held.index];
-  if (call?.kind === "tool-call") held.draft.items[held.index] = answered(call, answer);
+  if (call?.kind === "tool-call") held.draft.items[held.index] = calls.of(call, answer);
 }
 
 /**
@@ -255,7 +256,7 @@ const hasPendingCall = (items: readonly TurnItem[]): boolean =>
  * Pi's conversation: holds what each session line adds and draws the chain that ends at the latest entry.
  *
  * Each line is read once, when it first arrives; a line held already (by its place in the file, or by its `id`) is
- * skipped without being read. Drawing walks what is held, never the text.
+ * skipped without being read. Drawing walks what is held, never the text, and reads a call's output once.
  */
 export class PiConversation implements ConversationSource {
   private readonly parse: (text: string) => unknown;
@@ -265,6 +266,7 @@ export class PiConversation implements ConversationSource {
   private named = new Set<string>();
   private latest: Node | undefined;
   private drawn: readonly Turn[] | undefined;
+  private readonly calls = new AnsweredCalls(readAnswer);
   /** Pi runs a line the person starts with an exclamation mark as a shell command (two marks keep its output from the model). */
   readonly shellPrefix = "!";
 
@@ -364,7 +366,7 @@ export class PiConversation implements ConversationSource {
     const waiting = new Map<string, Waiting>();
     for (const node of this.chain()) {
       for (const item of node.items) place(drafts, node, item, waiting);
-      for (const answer of node.results) settle(waiting, answer);
+      for (const answer of node.results) settle(waiting, answer, this.calls);
       const open = drafts.at(-1);
       if (open !== undefined && (node.items.length > 0 || node.results.length > 0 || node.isAssistant))
         touch(open, node);

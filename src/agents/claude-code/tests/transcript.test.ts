@@ -1112,6 +1112,22 @@ describe("what a change costs", () => {
     assert.notEqual(source.turns(), first);
     assert.equal(source.turns().length, 3);
   });
+
+  it("reads a call's output once, however many lines arrive after its result", () => {
+    const lines = fixtureLines("harness-turn.jsonl");
+    const answeredAt = lines.findIndex((line) => line.text.includes('"tool_result"')) + 1;
+    const source = new ClaudeCodeConversation();
+    source.reset(lines.slice(0, answeredAt - 1));
+    const waiting = toolCall(source.turns(), "toolu_mock_1");
+    assert.equal(waiting?.result, null);
+    source.append(lines.slice(answeredAt - 1, answeredAt));
+    const read = toolCall(source.turns(), "toolu_mock_1");
+    assert.notEqual(read?.result, null);
+    const before = source.turns();
+    source.append(lines.slice(answeredAt));
+    assert.notEqual(source.turns(), before);
+    assert.equal(toolCall(source.turns(), "toolu_mock_1"), read);
+  });
 });
 
 describe("the permission label Claude Code's mode shows and the prefix of a shell command", () => {

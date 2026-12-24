@@ -76,21 +76,21 @@ type Followed = {
   follower: TranscriptFollower | undefined;
   conversation: ConversationSource;
   loaded: boolean;
-  live: SubAgentLive | undefined;
+  live: SubAgentLive;
 };
 
-/** What a sub-agent's turns say it did. */
-function liveOf(entry: Followed): SubAgentLive {
-  const turns = entry.loaded ? entry.conversation.turns() : [];
+/** What the turns of a sub-agent whose transcript was read say it did. */
+function liveOf({ conversation, source }: Followed): SubAgentLive {
+  const turns = conversation.turns();
   const calls = turns.flatMap((turn) => turn.items.filter((item): item is ToolCallItem => item.kind === "tool-call"));
   const current = [...calls].reverse().find((call) => call.result === null);
   return {
     turns,
-    loaded: entry.loaded,
+    loaded: true,
     toolUses: calls.length,
     current,
     startedAt: turns[0]?.startedAt ?? null,
-    source: entry.source,
+    source,
   };
 }
 
@@ -153,10 +153,7 @@ export class SubAgentWatch {
    * @returns {SubAgentLive | undefined} What it did so far; undefined while its transcript was never followed.
    */
   live(callId: string): SubAgentLive | undefined {
-    const entry = this.followed.get(callId);
-    if (entry === undefined) return undefined;
-    entry.live ??= liveOf(entry);
-    return entry.live;
+    return this.followed.get(callId)?.live;
   }
 
   /** Stops every follower and every listing. */
@@ -197,7 +194,7 @@ export class SubAgentWatch {
             follower,
             conversation: this.deps.source.newConversation(),
             loaded: false,
-            live: undefined,
+            live: { turns: [], loaded: false, toolUses: 0, current: undefined, startedAt: null, source },
           };
     this.followed.set(callId, entry);
     if (follower !== undefined) void this.read(entry, follower);
@@ -239,7 +236,8 @@ export class SubAgentWatch {
     if (reset) entry.conversation.reset(lines);
     else entry.conversation.append(lines);
     entry.loaded = true;
-    entry.live = undefined;
+    // Read here and not when a draw asks: Herdr stops a draw that takes about 50 ms.
+    entry.live = liveOf(entry);
     this.deps.changed();
   }
 
