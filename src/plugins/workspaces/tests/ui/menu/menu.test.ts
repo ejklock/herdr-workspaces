@@ -3,7 +3,7 @@
 // | Case                    | Level                  | Scenario                                          | Asserts                                                       |
 // | space items             | mounted, scripted host | remote space, local space, a core's, an unlisted  | Move to workspace… only for a space on an unnamed machine     |
 // | separators              | mounted                | the space menu                                    | a rule above Close only                                       |
-// | focus                   | mounted                | click Focus on this space                         | the switch goes on first; then the menu closes and the space shows |
+// | focus                   | mounted                | click Focus on this space                         | one command closes the menu and puts the space in focus        |
 // | projects                | mounted                | the active workspace's spaces; click one           | only they, the one in focus checked; the click shows it       |
 // | checkout                | mounted                | a folder read; main, linked, refused, unreachable | one look at git; worktree items follow its answer             |
 // | group of the space      | mounted                | a worktree drawn in its main space's group        | Move to group… names the space the group is drawn on         |
@@ -26,7 +26,7 @@ import { mountOnScriptedHost } from "@herdr-ade/view-program/testing";
 import { THEME, noFailureExpected } from "../switcher/rig.ts";
 import { byId, callArgs, click, hoverStyle, ids, texts, type ElementNode } from "../switcher/tree.ts";
 import { core, groupedStore, grp, space, storeOf, term, workspace } from "../../kernel/fixtures.ts";
-import { PROJECTS_MENU, PROJECT_FOCUS_KEY } from "#kernel/focus.ts";
+import { PROJECTS_MENU } from "#kernel/focus.ts";
 import { FOLDER_SPACE_REQUEST_KEY } from "#kernel/new-space.ts";
 
 const { menuProgram } = await import("#ui/menu/index.ts");
@@ -251,14 +251,11 @@ describe("the items of a space's menu", () => {
 });
 
 describe("focusing on a space", () => {
-  it("turns the window's focus on before it closes the menu and shows the space", () => {
+  it("closes the menu and puts the space in focus in one command", () => {
     const { host, seen } = mountMenu(spaceMenu);
     click(rowOf(host, "Focus on this space"));
     host.settle();
-    assert.deepEqual(seen, [
-      { type: "setShared", key: PROJECT_FOCUS_KEY, value: true },
-      closeThen({ type: "run", name: "space.select", args: { id: "s1" } }),
-    ]);
+    assert.deepEqual(seen, [closeThen({ type: "focusSpace", space: "s1" })]);
   });
 
   it("lists the active workspace's spaces by name with the shown one checked, and a click shows another", () => {

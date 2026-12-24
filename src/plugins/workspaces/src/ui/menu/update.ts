@@ -1,5 +1,4 @@
 // What a message does to the menu's model, and the commands it asks for. Pure: no Herdr, no kit.
-import { PROJECT_FOCUS_KEY } from "#kernel/focus.ts";
 import { FOLDER_SPACE_REQUEST_KEY, newSpaceStep } from "#kernel/new-space.ts";
 import type { Store } from "#kernel/store.ts";
 import { nextWindowRequestSeq } from "#kernel/window.ts";
@@ -79,12 +78,6 @@ const closingThen = (model: MenuModel, action: CloseThenCommand["action"]): Menu
   action,
 });
 
-/** Puts a space in focus: the window's switch goes on, and the window shows the space. */
-const focusOn = (model: MenuModel, space: string): readonly MenuCommand[] => [
-  { type: "setShared", key: PROJECT_FOCUS_KEY, value: true },
-  closingThen(model, { type: "run", name: "space.select", args: { id: space } }),
-];
-
 /**
  * What choosing an item does. A change of the store, and the removal of a terminal's label, keep the menu open until they
  * settle, because Herdr cancels an overlay's unfinished tasks once it closes; every other item closes the menu and then acts, in one command.
@@ -105,7 +98,7 @@ function choose(model: MenuModel, index: number): Step {
   }
   if (command === FOCUS_SPACE) {
     const space = argText(args, "space");
-    return [model, space === undefined ? [] : focusOn(model, space)];
+    return [model, space === undefined ? [] : [closingThen(model, { type: "focusSpace", space })]];
   }
   if (command === "workspaces.unplace") {
     const terminal = argText(args, "terminal");

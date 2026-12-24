@@ -5,6 +5,7 @@ import { appHome, machines, panes, shared, spaces, terminals, theme, window } fr
 import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import type { Adapters } from "@herdr-ade/view-program";
 import { runHost } from "#adapters/host.ts";
+import { focusSpaceAdapter } from "#adapters/project-focus.ts";
 import { changeStoreFile } from "#adapters/store-file.ts";
 import { followWorkspaceStore } from "#adapters/store-source.ts";
 import { FOLDER_PICKER_BUTTON } from "#kernel/folders.ts";
@@ -210,6 +211,7 @@ export const spacesAdapters: Adapters<Command, Msg> = {
   openWorkspaceDialog: (cmd) => {
     runHost({ verb: "openOverlay", spec: workspaceDialogSpec(cmd.workspace) });
   },
+  focusSpace: focusSpaceAdapter,
   listMachines: async () => ({ type: "machinesListed", machines: await listMachines() }),
   awaitKeyCommand: async () => ({ type: "keyCommand", name: await runHost({ verb: "nextCommand" }) }),
   settleStore: async (cmd) => ({

@@ -18,6 +18,7 @@ import {
 import { roleWarning, runHost, startWarningLog } from "#adapters/host.ts";
 import { failTheTask, hostAdapters, toggleSidebarAdapter } from "#adapters/host-adapters.ts";
 import { ACTIVE_KEY, OPEN_REQUEST_KEY, STORE_CACHE_KEY } from "#ui/switcher/keys.ts";
+import { focusSpaceAdapter } from "#adapters/project-focus.ts";
 import { followStoreFile } from "#adapters/store-source.ts";
 import type { Theme } from "#ui/switcher/workspace-look.ts";
 import { openWorkspaceWindow } from "#adapters/open-window.ts";
@@ -80,6 +81,7 @@ export default programDelegate("the chrome", (props, cx) =>
       adapters: {
         ...hostAdapters,
         toggleSidebar: toggleSidebarAdapter,
+        focusSpace: focusSpaceAdapter,
         openWindow: (command) => openWorkspaceWindow(command, runHost, chromeSleep),
       },
       commandFailed: failTheTask,

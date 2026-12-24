@@ -264,6 +264,7 @@ describe("a load answers", () => {
     });
     assert.deepEqual(ofType(loaded.commands, "openField"), []);
     assert.deepEqual(loaded.model.doc.status, { kind: "unavailable", message: "File not found" });
+    assert.deepEqual(ofType(loaded.commands, "forgetFile"), [{ type: "forgetFile", path: PATH, on: null }]);
   });
 
   it("shows an image's copy, or why it could not be copied", () => {
@@ -368,7 +369,7 @@ describe("typing", () => {
 
 describe("the pane it owns", () => {
   const start = init({ path: PATH, on: null }, TOKEN)[0];
-  const claim = (pane: string) => ({ type: "claimPane", pane, token: TOKEN, path: PATH });
+  const claim = (pane: string) => ({ type: "claimPane", pane, token: TOKEN, path: PATH, on: null });
 
   it("takes the one pane no other copy holds and writes its claim", () => {
     const around = placement({

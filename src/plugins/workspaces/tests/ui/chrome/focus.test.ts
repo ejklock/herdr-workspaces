@@ -168,18 +168,19 @@ describe("the key command of the focus", () => {
     await over.host.idle();
     over.host.settle();
   };
-  const switched = (seen: unknown[]) => seen.map((command) => (command as { value: unknown }).value);
+  const types = (seen: unknown[]) => seen.map((command) => (command as { type: string }).type);
 
   it("turns the focus on for the shown space, and off for the project in focus, each time it is pressed", async () => {
     const over = mountChrome({ header: true });
     await press(over, "focus-space");
-    assert.deepEqual(switched(over.seen), [true]);
+    assert.deepEqual(over.seen, [{ type: "focusSpace" }]);
     over.state.focus = { project: PROJECT, headerPx: 88, agentsPx: 300 };
     over.host.invalidate();
     over.host.settle();
     await press(over, "new-space");
     await press(over, "focus-space");
-    assert.deepEqual(switched(over.seen), [true, null]);
+    assert.deepEqual(types(over.seen), ["focusSpace", "setShared"]);
+    assert.equal((over.seen.at(-1) as { value: unknown }).value, null);
   });
 });
 

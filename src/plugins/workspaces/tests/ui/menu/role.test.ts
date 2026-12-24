@@ -13,6 +13,7 @@
 // | unplace             | a placed terminal; one that went; hc failing          | hc label; a toast for a failure; the close                    |
 // | folder request      | New space from folder…                                | the shared request counts up; the overlay closes              |
 // | shortcuts           | a global binding                                      | the hint is drawn                                             |
+// | focus               | a space with a last file, and one with none           | the switch, the space, then the file; the close first         |
 // | closed at once      | closing the overlay ends the view inside the call     | the action, the overlay or the new space still follows the close |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -24,6 +25,7 @@ register("./herdr-state-hooks.mjs", import.meta.url);
 const stub = await import("./herdr-state-stub.ts");
 const { default: Menu } = await import("#roles/menu.ts");
 const { FOLDER_SPACE_REQUEST_KEY } = await import("#kernel/new-space.ts");
+const { PROJECT_FOCUS_KEY } = await import("#kernel/focus.ts");
 
 const STORE_FILE = "/users/me/.config/herdr-app/workspaces/workspaces.json";
 
@@ -408,5 +410,36 @@ describe("the menu role's commands", () => {
     await host.idle();
     host.close();
     assert.equal(stub.state.watchers[0]?.cancelled, true);
+  });
+});
+
+describe("Focus on this space through the real adapters", () => {
+  const done = () =>
+    stub.calls
+      .filter((call) => ["closeOverlay", "setShared", "run"].includes(call.verb))
+      .map((call) => [call.verb, ...call.args]);
+  const entered = [
+    ["closeOverlay", "ov1"],
+    ["setShared", PROJECT_FOCUS_KEY, true],
+    ["run", "space.select", { id: "sp1" }],
+  ];
+
+  it("closes the menu, turns the switch on, shows the space, then opens the file last open in it", () => {
+    stub.state.spaces = [hostSpace("sp1", null, "/work", ["t1"])];
+    stub.state.shared["editor.last-files"] = { sp1: { path: "/work/a.ts", on: null, pane: "gone" } };
+    clickLabel(mountMenu({ tab: "space", target: { id: "sp1" } }), "Focus on this space");
+    assert.deepEqual(done(), [
+      ...entered,
+      ["run", "tab.new", { name: "a.ts", space: "sp1", mod: "editor", props: { path: "/work/a.ts", on: null } }],
+    ]);
+  });
+
+  it("only shows the space when it opened no file, and does nothing for a space Herdr no longer lists", () => {
+    stub.state.spaces = [hostSpace("sp1", null, "/work", ["t1"])];
+    clickLabel(mountMenu({ tab: "space", target: { id: "sp1" } }), "Focus on this space");
+    assert.deepEqual(done(), entered);
+    stub.calls.length = 0;
+    clickLabel(mountMenu({ tab: "space", target: { id: "sp9" } }), "Focus on this space");
+    assert.deepEqual(done(), [["closeOverlay", "ov1"]]);
   });
 });

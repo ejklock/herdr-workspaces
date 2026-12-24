@@ -1,4 +1,5 @@
 // The project in focus: one switch per window, and the space the window shows. Pure: it imports no Herdr.
+import { lastFileOf } from "@herdr-ade/kernel";
 import type { Agent } from "#kernel/rows.ts";
 
 /** The shared key of a window's focus switch: true while the window shows one project at a time, null otherwise. */
@@ -26,6 +27,28 @@ export function focusedSpace<S extends { readonly active?: boolean }>(
   spaces: readonly S[],
 ): S | undefined {
   return flag === true ? spaces.find((space) => space.active === true) : undefined;
+}
+
+/**
+ * What brings back the file last open in a space: the pane it opened in while the space still holds it, else a tab of its own, named after the file.
+ *
+ * @param {{ readonly id: string, readonly tabs: readonly { readonly id: string }[] }} space - The space.
+ * @param {unknown} lastFiles - What the shared state holds for the last files.
+ * @param {readonly { readonly pane: string, readonly tab: string }[]} panes - The panes Herdr lists.
+ * @returns {{ readonly name: string, readonly args: Record<string, unknown> } | undefined} Herdr's action; undefined when the space opened no file.
+ */
+export function lastFileAction(
+  space: { readonly id: string; readonly tabs: readonly { readonly id: string }[] },
+  lastFiles: unknown,
+  panes: readonly { readonly pane: string; readonly tab: string }[],
+): { readonly name: string; readonly args: Record<string, unknown> } | undefined {
+  const file = lastFileOf(lastFiles, space.id);
+  if (file === undefined) return undefined;
+  const tab = panes.find((pane) => pane.pane === file.pane)?.tab;
+  if (space.tabs.some((held) => held.id === tab)) return { name: "pane.focus", args: { pane: file.pane } };
+  // Herdr names a tab with no name "Terminal", which a file is not.
+  const name = file.path.split(/[\\/]/).pop();
+  return { name: "tab.new", args: { name, space: space.id, mod: "editor", props: { path: file.path, on: file.on } } };
 }
 
 /** The agents of the projects out of focus that wait for the person. */

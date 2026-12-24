@@ -5,6 +5,7 @@ import { appHome, home, keys, panes, shared, spaces, terminals, theme } from "he
 import { programDelegate, startProgram, type Adapters } from "@herdr-ade/view-program";
 import { roleWarning, runHost } from "#adapters/host.ts";
 import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
+import { focusSpaceAdapter } from "#adapters/project-focus.ts";
 import { changeStoreFile, storeFile } from "#adapters/store-file.ts";
 import { followStoreFile } from "#adapters/store-source.ts";
 import { FOLDER_SPACE_REQUEST_KEY } from "#kernel/new-space.ts";
@@ -111,8 +112,10 @@ const adapters: Adapters<MenuCommand, MenuMsg> = {
   // Herdr may end the view inside the close, so the action follows it in the same call, not as a command of its own.
   closeThen: (command) => {
     hostAdapters.closeOverlay({ type: "closeOverlay", id: command.id });
-    if (command.action.type === "run") hostAdapters.run(command.action);
-    else hostAdapters.openOverlay(command.action);
+    const { action } = command;
+    if (action.type === "run") hostAdapters.run(action);
+    else if (action.type === "openOverlay") hostAdapters.openOverlay(action);
+    else focusSpaceAdapter(action);
   },
   notifyError: (command) => {
     runHost({ verb: "notify", notice: { title: command.title, body: command.body, level: "error" } });

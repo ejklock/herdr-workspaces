@@ -18,3 +18,62 @@ export function parseChatPanePairs(value: unknown): ChatPanePair[] {
       : [],
   );
 }
+
+/** The shared key that holds the file each space last opened in the editor; the editor writes it and the workspaces sidebar reads it. */
+export const LAST_FILES_SHARED = "editor.last-files";
+
+/** A file opened in the editor: its path, the machine it is on (null for this computer) and the pane it opened in, which may be gone since. */
+export type LastFile = { readonly path: string; readonly on: string | null; readonly pane: string };
+
+/** How many spaces the shared value remembers; the ones that opened a file longest ago are forgotten first. */
+const MOST_LAST_FILES = 100;
+
+/** The entries of a read of `LAST_FILES_SHARED` that are a file, by space. */
+function lastFiles(value: unknown): [string, LastFile][] {
+  if (typeof value !== "object" || value === null) return [];
+  return Object.entries(value).flatMap(([space, entry]: [string, unknown]): [string, LastFile][] => {
+    const { path, on, pane } = (entry ?? {}) as Partial<Record<keyof LastFile, unknown>>;
+    if (typeof path !== "string" || typeof pane !== "string") return [];
+    return [[space, { path, on: typeof on === "string" ? on : null, pane }]];
+  });
+}
+
+/**
+ * The file a space last opened in the editor.
+ *
+ * @param {unknown} value - What `shared(LAST_FILES_SHARED)` returned.
+ * @param {string} space - The space's id.
+ * @returns {LastFile | undefined} The file; undefined when the space opened none or the value holds none for it.
+ */
+export function lastFileOf(value: unknown, space: string): LastFile | undefined {
+  return lastFiles(value).find(([id]) => id === space)?.[1];
+}
+
+/**
+ * The shared value after a space opened a file.
+ *
+ * @param {unknown} value - What `shared(LAST_FILES_SHARED)` returned.
+ * @param {string} space - The space's id.
+ * @param {LastFile} file - The file it opened.
+ * @returns {Record<string, LastFile>} The value to share, with the spaces that opened a file longest ago left out past the limit.
+ */
+export function withLastFile(value: unknown, space: string, file: LastFile): Record<string, LastFile> {
+  const others = lastFiles(value).filter(([id]) => id !== space);
+  return Object.fromEntries([...others, [space, file] as const].slice(-MOST_LAST_FILES));
+}
+
+/**
+ * The shared value once a file could not be opened, so that no space brings it back.
+ *
+ * @param {unknown} value - What `shared(LAST_FILES_SHARED)` returned.
+ * @param {Pick<LastFile, "path" | "on">} file - The file that did not open.
+ * @returns {Record<string, LastFile> | undefined} The value to share; undefined when no space holds the file.
+ */
+export function withoutLastFile(
+  value: unknown,
+  file: Pick<LastFile, "path" | "on">,
+): Record<string, LastFile> | undefined {
+  const held = lastFiles(value);
+  const kept = held.filter(([, entry]) => entry.path !== file.path || entry.on !== file.on);
+  return kept.length === held.length ? undefined : Object.fromEntries(kept);
+}
