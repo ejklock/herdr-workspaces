@@ -61,6 +61,7 @@ function made() {
     button: "send" as Button,
     text: "hello",
     field: "field",
+    own: { text: "", caret: 0 },
     state: conversation([TURN]),
     stopWaits: false,
     at: 100,
@@ -88,7 +89,12 @@ function made() {
           };
         },
       },
-      ownField: { focus: () => void happened.push("focus own") },
+      ownField: {
+        value: () => now.own.text,
+        selected_range: () => ({ start: now.own.caret, end: now.own.caret }),
+        set_selected_range: ({ start }) => void happened.push(["caret", start]),
+        focus: () => void happened.push("focus own"),
+      },
     },
     asks: { pressed: () => void happened.push("asks over") },
     session: { state: () => now.state },
@@ -301,10 +307,10 @@ describe("a press of the request card", () => {
     const { presses, draw, now, happened } = made();
     draw(asking());
     now.at = 300;
-    presses.requestKey("down");
+    presses.requestKey("right");
     presses.requestOption(1);
     assert.deepEqual(happened, [
-      request({ type: "key", key: "down", turns: [TURN], at: 300 }),
+      request({ type: "key", key: "right", turns: [TURN], at: 300 }),
       request({ type: "click", option: 1, turns: [TURN] }),
     ]);
   });
@@ -314,6 +320,25 @@ describe("a press of the request card", () => {
     draw(asking());
     presses.requestKey("2");
     assert.deepEqual(happened, ["focus own", "asks over", request({ type: "key", key: "2", turns: [TURN], at: 100 })]);
+  });
+
+  it("tells of a click in the field for the person's own words", () => {
+    const { presses, draw, happened } = made();
+    draw(asking());
+    presses.requestOwn();
+    assert.deepEqual(happened, [request({ type: "clickOwn" })]);
+  });
+
+  it("on ↑ in that field moves a line up in the words, and from their first line tells the card of the key", () => {
+    const { presses, draw, now, happened } = made();
+    draw(asking());
+    now.own = { text: "one\ntwo", caret: 6 };
+    presses.requestOwnUp();
+    assert.deepEqual(happened, [["caret", 2]]);
+    now.own.caret = 2;
+    presses.requestOwnUp();
+    const [, sent] = happened as [unknown, { msg: { type: string; key: string } }];
+    assert.deepEqual([sent.msg.type, sent.msg.key], ["key", "up"]);
   });
 
   for (const [when, model] of [

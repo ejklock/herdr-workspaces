@@ -227,7 +227,7 @@ describe("two copies of the chat in one process", () => {
       "chat-card": 2,
       "chat-completion-menu": 5,
       "chat-input-history": 2,
-      "chat-request-card": 17,
+      "chat-request-card": 18,
       "chat-sub-agent-list": 8,
     });
   });

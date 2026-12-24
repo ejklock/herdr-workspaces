@@ -4,7 +4,7 @@
 // or a click answers is `request-card.ts`'s. A message that changes nothing drawn gives back the same model, so nothing
 // is drawn for it. Pure: it imports no Herdr and no kit.
 import type { AgentRequest, RequestAnswer, Turn } from "@herdr-ade/agent-port";
-import { choiceFor, clickOption, pressCardKey, type CardPress } from "#chat-view/request-card.ts";
+import { choiceFor, clickOption, clickOwnWords, pressCardKey, type CardPress } from "#chat-view/request-card.ts";
 import type { AnswerOutcome } from "#chat-view/requests.ts";
 import type {
   RequestCommand,
@@ -102,6 +102,13 @@ function onPress(model: RequestModel, msg: Extract<RequestMsg, { type: "key" | "
     : [next, commands];
 }
 
+/** The person goes to their own words; nothing while no card shows or an answer is on its way. */
+function ownClicked(model: RequestModel): RequestStep {
+  const { shown } = model;
+  if (shown === undefined || model.sending) return unmoved(model);
+  return pressed(model, shown, clickOwnWords(shown.request, shown.choice), undefined);
+}
+
 /** The person's own words as the answer; words that are only space answer nothing. */
 function worded(model: RequestModel, text: string, turns: readonly Turn[] | undefined): RequestStep {
   const words = text.trim();
@@ -126,6 +133,8 @@ export function updateRequest(model: RequestModel, msg: RequestMsg): RequestStep
     case "key":
     case "click":
       return onPress(model, msg);
+    case "clickOwn":
+      return ownClicked(model);
     case "words":
       return worded(model, msg.text, msg.turns);
     case "answered":

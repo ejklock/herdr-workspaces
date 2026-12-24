@@ -57,6 +57,8 @@ export type RequestMsg =
       readonly at: number;
     }
   | { readonly type: "click"; readonly option: number; readonly turns: readonly Turn[] | undefined }
+  /** The mouse went down in the field for the person's own words. */
+  | { readonly type: "clickOwn" }
   | { readonly type: "words"; readonly text: string; readonly turns: readonly Turn[] | undefined }
   | { readonly type: "answered"; readonly outcome: AnswerOutcome };
 

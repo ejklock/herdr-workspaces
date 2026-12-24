@@ -87,6 +87,17 @@ function lineStart(text: string, at: number): number {
   return at <= 0 ? 0 : text.lastIndexOf("\n", at - 1) + 1;
 }
 
+/**
+ * Whether the caret is on the text's first line, which ↑ leaves.
+ *
+ * @param {string} text - The field's text.
+ * @param {number} caret - The caret's UTF-16 offset in it.
+ * @returns {boolean} True when no line break comes before the caret.
+ */
+export function onFirstLine(text: string, caret: number): boolean {
+  return lineStart(text, caret) === 0;
+}
+
 /** The end of a text's first line, where ↑ leaves the caret so the next ↑ goes on. */
 function firstLineEnd(text: string): number {
   const end = text.indexOf("\n");

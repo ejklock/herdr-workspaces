@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import type { AgentRequest, RequestAdapter, RequestAnswer } from "@herdr-ade/agent-port";
 import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import type { RecordedField } from "./bench-base.ts";
+import { takeKeyboard } from "./bench-events.ts";
 import {
   drawn,
   drawnFor,
@@ -169,6 +170,26 @@ function answerInOwnWords(chat: Chat, words: string): void {
   field.handlers.get("submit")?.({ shift: false }, chat.cx);
 }
 
+/** The mouse going down in the field for the person's own words: its wrapper hears it, and then the chat's root does. */
+function pressOwnField(chat: Chat): void {
+  const frame = drawn(chat.view, chat.cx);
+  takeKeyboard(holderOf(ownFieldOf(chat)));
+  for (const id of ["chat-request-own", "chat-root"]) {
+    const node = findNode(frame, (candidate) => idOf(candidate) === id);
+    if (node?.calls.some((call) => call.name === "on_mouse_down") === true)
+      handlerOf(node, "on_mouse_down")({}, chat.cx);
+  }
+}
+
+/** ↑ in the field for the person's own words, as its wrapper hears it. */
+function upInOwnField(chat: Chat): void {
+  const call = nodeWithId(chat, "chat-request-own")?.calls.find(
+    (candidate) => candidate.name === "on_action" && candidate.args[0] === "chat-request-card.up",
+  );
+  assert.ok(call !== undefined, "the own field listens to no ↑");
+  handlerOf({ tag: "div", calls: [call], children: [] }, "on_action")({}, chat.cx);
+}
+
 /** Esc in the field for the person's own words, which that field's wrapper hears as the card's Esc. */
 function escapeInOwnField(chat: Chat): void {
   const wrapper = nodeWithId(chat, "chat-request-own");
@@ -288,6 +309,37 @@ describe("the request card of a blocked agent", () => {
     await drawnUntil(chat.view, chat.cx, () => keysSent().length > 0 && !shows(chat, "Sending…"));
     assert.deepEqual(keysSent(), [["keys", chat.terminal, "own-a third way"]]);
     assert.deepEqual(ownFieldOf(chat).sets.slice(setsBefore), [""]);
+  });
+
+  it("keeps the keyboard in its field at a click there, with no option highlighted, and Enter sends the words", async () => {
+    const chat = await asked(question({ ownAnswer: true }));
+    pressOwnField(chat);
+    await quiet(chat);
+    assert.equal(keyboard.holder, holderOf(ownFieldOf(chat)));
+    assert.deepEqual(highlighted(chat), []);
+    answerInOwnWords(chat, "a third way");
+    await drawnUntil(chat.view, chat.cx, () => keysSent().length > 0 && !shows(chat, "Sending…"));
+    assert.deepEqual(keysSent(), [["keys", chat.terminal, "own-a third way"]]);
+  });
+
+  it("stays on its field while the same question is read again", async () => {
+    const chat = await asked(question({ ownAnswer: true }));
+    pressOwnField(chat);
+    const { reads } = await overTwoReads(chat);
+    assert.ok(reads >= 2, `the screen was read ${reads} times`);
+    assert.equal(keyboard.holder, holderOf(ownFieldOf(chat)));
+    assert.deepEqual(highlighted(chat), []);
+  });
+
+  it("goes back to the options with ↑ from its field, which keeps the words", async () => {
+    const chat = await asked(question({ ownAnswer: true }));
+    for (let step = 0; step < 3; step += 1) press(chat, "down");
+    assert.equal(keyboard.holder, holderOf(ownFieldOf(chat)));
+    ownFieldOf(chat).text = "half typed";
+    upInOwnField(chat);
+    await drawnUntil(chat.view, chat.cx, () => cardHoldsKeyboard(chat));
+    assert.deepEqual(highlighted(chat), ["Gamma"]);
+    assert.equal(ownFieldOf(chat).text, "half typed");
   });
 
   it("starts over for another request: first option, no tick, empty field, the keyboard back on the card", async () => {

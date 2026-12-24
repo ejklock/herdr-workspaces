@@ -240,8 +240,22 @@ describe("a key or a click on the card", () => {
   it("gives the own field the keyboard for the number after the last option", () => {
     const request = question({ ownAnswer: true });
     const [model, commands] = updateRequest(showing(request), key("4"));
-    assert.deepEqual(model, showing(request));
+    assert.deepEqual(model, showing(request, {}, choice({ highlighted: 3 })));
     assert.deepEqual(commands, [{ type: "request.focusOwn" }]);
+  });
+
+  it("puts the person on their own words at a click on the own field, with no option highlighted", () => {
+    const request = question({ ownAnswer: true });
+    const [model, commands] = updateRequest(showing(request), { type: "clickOwn" });
+    assert.deepEqual(model, showing(request, {}, choice({ highlighted: 3 })));
+    assert.deepEqual(commands, [{ type: "request.focusOwn" }]);
+  });
+
+  it("does nothing at a click on the own field while an answer is on its way", () => {
+    const before = showing(question({ ownAnswer: true }), { sending: true });
+    const [model, commands] = updateRequest(before, { type: "clickOwn" });
+    assert.strictEqual(model, before);
+    assert.deepEqual(commands, []);
   });
 
   it("sends nothing while the chat has no conversation", () => {
