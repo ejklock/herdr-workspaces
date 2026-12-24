@@ -17,6 +17,7 @@
 import { subAgentsOf } from "@herdr-ade/agent-port";
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
 import { statusOfTerminal, type TerminalProgram } from "#chat-view/state.ts";
+import { withoutHighlight } from "#ui/composer/list-update.ts";
 import type { ComposerMsg } from "#ui/composer/model.ts";
 import { updateComposer } from "#ui/composer/update.ts";
 import { keyboardHolder } from "#ui/conversation/keyboard.ts";
@@ -374,6 +375,12 @@ function unnamedSubAgentStep(model: Model): Step {
   return subAgentStep(model, { type: "choose", callId: undefined });
 }
 
+/** No entry of the list is highlighted, so a list the person folds is not shown for one. */
+function unhighlighted(model: Model): Model {
+  const composer = withoutHighlight(model.composer);
+  return composer === model.composer ? model : { ...model, composer };
+}
+
 /**
  * What is sent to the sub-agent's part. A choice that changes it is a press, which gives the keyboard to what holds it
  * then. One chosen that the conversation does not name, such as one another sub-agent started, has no view to draw, so
@@ -381,6 +388,7 @@ function unnamedSubAgentStep(model: Model): Step {
  */
 function namedSubAgentStep(model: Model, msg: SubAgentMsg | undefined): Step {
   const [moved, commands] = subAgentStep(model, msg);
+  if (msg?.type === "list" && !msg.open) return [unhighlighted(moved), commands];
   if (msg?.type !== "choose") return [moved, commands];
   const given = moved === model ? moved : keyboardGiven(moved);
   const [next, left] = withKeyboardFrom(given, unnamedSubAgentStep(given));

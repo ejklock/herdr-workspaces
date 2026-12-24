@@ -5,9 +5,6 @@ import { subAgentsOf, type SubAgent, type ToolCallItem, type ToolView, type Turn
 import { formatDuration, type ChatRows } from "./rows.ts";
 import type { SubAgentLive } from "./subagents.ts";
 
-/** How many sub-agents the list under the card shows at most: the newest. */
-export const LISTED_MOST = 8;
-
 /**
  * The line naming a call, as the row of a running sub-agent shows the call it runs now.
  *
@@ -108,14 +105,30 @@ export function statsOf(
  * running from earlier turns, in the order they were started.
  *
  * @param {readonly Turn[]} turns - The main conversation's turns.
- * @param {number} most - How many the list holds; the newest are kept.
+ * @returns {SubAgent[]} Every one of them; none while no turn started any.
  */
-export function listedSubAgents(turns: readonly Turn[], most = LISTED_MOST): SubAgent[] {
+export function listedSubAgents(turns: readonly Turn[]): SubAgent[] {
   let last = turns.length - 1;
   while (last >= 0 && subAgentsOf([turns[last] as Turn]).length === 0) last -= 1;
   if (last < 0) return [];
   const earlier = subAgentsOf(turns.slice(0, last)).filter((agent) => agent.state === "running");
-  return [...earlier, ...subAgentsOf([turns[last] as Turn])].slice(-most);
+  return [...earlier, ...subAgentsOf([turns[last] as Turn])];
+}
+
+/** The states a sub-agent can be in, as the folded list writes them: those that run first. */
+const STATES = ["running", "done", "failed"] as const;
+
+/**
+ * How many sub-agents are in each state, as the folded list says it.
+ *
+ * @param {readonly Pick<SubAgent, "state">[]} agents - The sub-agents the list holds.
+ * @returns {string} "1 running · 3 done · 2 failed", without a state none is in; empty for no sub-agent.
+ */
+export function statesLabel(agents: readonly Pick<SubAgent, "state">[]): string {
+  return STATES.map((state) => ({ state, count: agents.filter((agent) => agent.state === state).length }))
+    .filter(({ count }) => count > 0)
+    .map(({ state, count }) => `${count} ${state}`)
+    .join(" · ");
 }
 
 /**
