@@ -211,6 +211,20 @@
           }
         },
         {
+          "id": "focus-agents",
+          "type": "block",
+          "content": {
+            "mod": "workspaces",
+            "props": {
+              "role": "agents",
+              "focus": true
+            }
+          },
+          "size": {
+            "px": 0
+          }
+        },
+        {
           "id": "sidebar-footer",
           "type": "block",
           "content": {

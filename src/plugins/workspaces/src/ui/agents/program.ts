@@ -4,6 +4,7 @@
 import { reading, type Program, type SourceHost, type Sub } from "@herdr-ade/view-program";
 import type { Store } from "#kernel/store.ts";
 import {
+  inUse,
   initialModel,
   type Command,
   type Fleet,
@@ -23,6 +24,8 @@ export const TICK_MS = 1000;
 export type AgentsHost = {
   /** The time now, in milliseconds. */
   now(): number;
+  /** The id of the space in focus; none while the window shows every space. */
+  project(): string | undefined;
   look(): Look;
   layout(): Layout;
   /** The shared value that holds the sort. */
@@ -55,8 +58,14 @@ function storeSubscriptions(host: AgentsHost, model: Model): readonly Sub<Msg>[]
   return [reading("store-copy", host.store, (store): Msg => ({ type: "storeRead", store })), file];
 }
 
-/** The readings of the list: the pins and stamps first, and once they are known, everything else the cards draw from. */
+/** The readings of the list: whether it is in use, and then what it draws from. */
 function listReadings(host: AgentsHost, model: Model): readonly Sub<Msg>[] {
+  const project = reading("project", host.project, (id): Msg => ({ type: "projectRead", project: id }));
+  return inUse(model) ? [project, ...cardReadings(host, model)] : [project];
+}
+
+/** The readings of the cards: the pins and stamps first, and once they are known, everything else the cards draw from. */
+function cardReadings(host: AgentsHost, model: Model): readonly Sub<Msg>[] {
   if (!model.loaded)
     return [reading("stored", host.stored, (stored): Msg => ({ type: "storedLoaded", stored, at: host.now() }))];
   return [

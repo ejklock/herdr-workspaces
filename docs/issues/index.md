@@ -24,6 +24,7 @@
 * [0065 — The chat holds up while the agent works](0065-the-chat-holds-up-while-the-agent-works.md) - open
 * [0066 — Agents shown as chats keep their space when the app restarts](0066-agents-shown-as-chats-keep-their-space-when-the-app-restarts.md) - open
 * [0067 — Remove from space takes a terminal out of its tab, and an agent card's time stays on one line](0067-remove-from-space-takes-a-terminal-out-of-its-tab-and-an-agent-card-s-time-stays-on-one-line.md) - open
+* [0068 — The sidebar can show one project at a time](0068-the-sidebar-can-show-one-project-at-a-time.md) - open
 
 ## Closed
 

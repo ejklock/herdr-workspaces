@@ -17,86 +17,10 @@
 // | hover and branches            | mounted                | buttons, the chip, footer rows, the shown view        | the hover colours; the selected view; the tooltips   |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { driveUpdate, mountOnScriptedHost } from "@herdr-ade/view-program/testing";
-import { THEME, noFailureExpected, recordingAdapters } from "../switcher/rig.ts";
+import { driveUpdate } from "@herdr-ade/view-program/testing";
+import { THEME } from "../switcher/rig.ts";
 import { byId, callArgs, click, clickContext, hoverStyle, ids, texts, type ElementNode } from "../switcher/tree.ts";
-
-const { chromeProgram } = await import("#ui/chrome/index.ts");
-
-const RAIL = {
-  views: [
-    { id: "sidebar-spaces", label: "Spaces", icon: "layers" },
-    { id: "files", label: "Files", icon: "files" },
-    { id: "changes", label: "Changes", icon: "git-compare" },
-  ],
-  shown: "files",
-};
-
-const workspace = (id: string, name: string, color = "ansi2") => ({ id, name, icon: "folder", color });
-const storeOf = (...workspaces: object[]) => ({ version: 1, workspaces, assign: {} });
-
-const HOMES = { userHome: "/users/me", appHome: "/users/me/.config/herdr-app", sharedHome: undefined };
-
-/** What the host holds, as the program's readings see it. */
-function hostState() {
-  return {
-    theme: THEME as Record<string, string>,
-    platform: "linux" as string | null,
-    layout: { sidebarPx: 268 as number | undefined, rail: RAIL },
-    updateReady: false,
-    activeId: undefined as unknown,
-    openRequest: undefined as unknown,
-    panels: [] as unknown,
-    storeCache: undefined as unknown,
-    homes: HOMES as typeof HOMES & { sharedHome: unknown },
-  };
-}
-
-type Followed = { paths: { dir: string; file: string }; previous: unknown; onStore: (store: unknown) => void };
-
-/** A chrome program over a scripted host state and a file follower that records how it was started and stopped. */
-function chromeOver(state = hostState()) {
-  const followed: Followed[] = [];
-  const stopped: number[] = [];
-  const reads = {
-    theme: () => state.theme,
-    platform: () => state.platform,
-    layout: () => state.layout,
-    updateReady: () => state.updateReady,
-    activeId: () => state.activeId,
-    openRequest: () => state.openRequest,
-    panels: () => state.panels,
-    storeCache: () => state.storeCache,
-    homes: () => state.homes,
-  };
-  const source = (paths: Followed["paths"], previous: unknown, onStore: Followed["onStore"]) => {
-    followed.push({ paths, previous, onStore });
-    return () => {
-      stopped.push(followed.length);
-    };
-  };
-  return { state, followed, stopped, program: chromeProgram(reads as never, source as never) };
-}
-
-function mountChrome(props: object, state = hostState()) {
-  const over = chromeOver(state);
-  const seen: unknown[] = [];
-  const host = mountOnScriptedHost(
-    over.program,
-    { adapters: recordingAdapters(seen), commandFailed: noFailureExpected },
-    {},
-    props,
-  );
-  host.settle();
-  return { ...over, seen, host };
-}
-
-/** The commands a list of messages asked for, from a chrome model that read the given host state first. */
-function commandsOf(props: object, msgs: object[]) {
-  const { program } = chromeOver();
-  const [model] = program.init(props);
-  return driveUpdate(program.update as never, model, msgs).commands;
-}
+import { HOMES, RAIL, chromeOver, commandsOf, hostState, mountChrome, storeOf, workspace } from "./rig.ts";
 
 const widthRead = (sidebarPx: number | undefined) => ({ type: "layoutRead", sidebarPx, rail: RAIL });
 

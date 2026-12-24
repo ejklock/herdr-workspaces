@@ -231,6 +231,8 @@ function groupsOf(
 export type Inputs = {
   fleet: Fleet;
   store: Store;
+  /** The space whose agents alone are listed; none for the agents of every listed space. */
+  project: string | undefined;
   sort: SortId;
   pins: readonly string[];
   changed: Readonly<Record<string, Mark>>;
@@ -251,15 +253,18 @@ export function everyAgent(fleet: Fleet): { every: readonly AgentFact[]; listed:
 }
 
 /**
- * Works out what the list shows: the visible agents of the workspace in their order (by priority, or as Herdr lists them),
+ * Works out what the list shows: the agents of the project in focus, or the visible ones of the workspace, in their order (by priority, or as Herdr lists them),
  * the pinned ones first, their groups, and the wording each card needs.
  *
  * @param {Inputs} inputs - What Herdr lists and what the list keeps.
  * @returns {Derived} The rows of the list.
  */
-export function derive({ fleet, store, sort, pins, changed, held }: Inputs): Derived {
+export function derive({ fleet, store, project, sort, pins, changed, held }: Inputs): Derived {
   const { every, listed } = everyAgent(fleet);
-  const visible = visibleAgents(store, fleet.active, every, fleet.spaces);
+  const visible =
+    project === undefined
+      ? visibleAgents(store, fleet.active, every, fleet.spaces)
+      : every.filter((agent) => agent.space === project);
   const subs = new Map(visible.map((a) => [a.address, tree(fleet.terminals, a.address)]));
   const urgency = new Map(
     visible.map((a) => [

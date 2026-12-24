@@ -5,6 +5,7 @@ import { reading, type Program, type Sub } from "@herdr-ade/view-program";
 import { followSubscriptions, type StoreSource } from "#ui/store-follow/program.ts";
 import type { FollowReads } from "#ui/switcher/store-follow.ts";
 import type { Theme } from "#ui/switcher/workspace-look.ts";
+import type { FocusFacts } from "./focus.ts";
 import { init, type ChromeCommand, type ChromeModel, type ChromeMsg } from "./model.ts";
 import type { LayoutFacts } from "./rail.ts";
 import { update } from "./update.ts";
@@ -17,6 +18,8 @@ export type ChromeReads = FollowReads & {
   readonly platform: () => string | null;
   /** The sidebar's width and its views, from the shown layout. */
   readonly layout: () => LayoutFacts;
+  /** The project in focus, and the height of the blocks that follow it. */
+  readonly focus: () => FocusFacts;
   /** Whether Herdr has an update staged for restart. */
   readonly updateReady: () => boolean;
   /** What the shared state holds for the active workspace. */
@@ -44,6 +47,7 @@ function subscriptionsOf(reads: ChromeReads, source: StoreSource): (model: Chrom
       case "header":
         return [
           ...shared,
+          reading("focus", reads.focus, (focus): ChromeMsg => ({ type: "focusRead", focus })),
           reading("active", reads.activeId, (id): ChromeMsg => ({ type: "activeRead", id })),
           reading("open-request", reads.openRequest, (request): ChromeMsg => ({ type: "openRequestRead", request })),
           reading("panels", reads.panels, (value): ChromeMsg => ({ type: "panelsRead", value })),

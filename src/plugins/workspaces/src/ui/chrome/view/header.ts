@@ -7,6 +7,7 @@ import { iconPath, workspaceColor, type Theme } from "#ui/switcher/workspace-loo
 import type { ChromeModel, ChromeMsg } from "../model.ts";
 import { isRail } from "../rail.ts";
 import { button } from "./button.ts";
+import { focusHeader } from "./focus-header.ts";
 
 type Send = (msg: ChromeMsg) => void;
 
@@ -36,6 +37,12 @@ function viewButtons(t: Theme, model: ChromeModel, collapsed: boolean, send: Sen
  * @returns {ReturnType<typeof h_flex>} The header's element.
  */
 export function header(model: ChromeModel, send: Send) {
+  const project = model.focus?.project;
+  return project === undefined ? workspaceHeader(model, send) : focusHeader(model, project, send);
+}
+
+/** The header of a window that shows every space of its workspace. */
+function workspaceHeader(model: ChromeModel, send: Send) {
   const t = model.theme;
   const collapsed = isRail(model.sidebarPx);
   const active = activeWorkspace(model.store, model.activeId);

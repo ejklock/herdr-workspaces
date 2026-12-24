@@ -10,7 +10,9 @@ import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import { programDelegate, startProgram } from "@herdr-ade/view-program";
 import { agentsAdapters } from "#adapters/agents.ts";
 import { roleWarning, runHost, startWarningLog } from "#adapters/host.ts";
+import { spaceColors } from "#adapters/space-colors.ts";
 import { followWorkspaceStore } from "#adapters/store-source.ts";
+import { PROJECT_FOCUS_KEY, focusedSpace } from "#kernel/focus.ts";
 import { cardStyleFromLayout } from "#kernel/card.ts";
 import { STORE_CACHE_KEY } from "#ui/switcher/keys.ts";
 import { storeFromShared } from "#kernel/store.ts";
@@ -21,16 +23,12 @@ import { find, narrow, toggleSidebar } from "#adapters/sidebar.ts";
 /** The sidebar's width when the window shares none, as a number when the shared value is one. */
 const asWidth = (value: unknown): number | undefined => (typeof value === "number" ? value : undefined);
 
-const isRecord = (value: unknown): value is Record<string, string> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 function readLook(): Look {
   // The app names the theme's colors, each a #rrggbb.
   return { theme: theme() as Theme, fontFamily: String(settings()?.["font_family"] ?? "") };
 }
 
 function readLayout(): Layout {
-  const colors = shared("space.colors");
   return {
     collapsed: narrow(),
     // The chat toggle's block is in the layout only where the agents plugin is installed.
@@ -38,7 +36,7 @@ function readLayout(): Layout {
     sidebarWidth: asWidth(shared("sidebar.width")),
     // The style is chosen in Settings > Look; the cards' 1 s tick draws a new choice within a second.
     cardStyle: cardStyleFromLayout(herdr.layoutOptions),
-    spaceColors: isRecord(colors) ? colors : {},
+    spaceColors: spaceColors(),
   };
 }
 
@@ -90,6 +88,7 @@ const host: AgentsHost = {
   now: () => Date.now(),
   look: readLook,
   layout: readLayout,
+  project: () => focusedSpace(shared(PROJECT_FOCUS_KEY), spaces())?.id,
   sort: () => shared("agents.sort"),
   fleet: readFleet,
   store: () => storeFromShared(shared(STORE_CACHE_KEY)),

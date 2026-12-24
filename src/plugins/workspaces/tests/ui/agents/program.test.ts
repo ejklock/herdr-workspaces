@@ -17,6 +17,8 @@ type World = {
   stored: Stored;
   now: number;
   cardsDrawn: boolean;
+  /** The id of the space in focus. */
+  project: string | undefined;
   /** The shared copy of the store, which seeds the list until the file is read. */
   storeCache: Store;
 };
@@ -57,6 +59,7 @@ function start(props: unknown = {}, change: (world: World) => void = () => {}) {
     stored: noStored,
     now: 10_000,
     cardsDrawn: true,
+    project: undefined,
     storeCache: emptyStore,
   };
   change(world);
@@ -64,6 +67,7 @@ function start(props: unknown = {}, change: (world: World) => void = () => {}) {
   let stops = 0;
   const host: AgentsHost = {
     now: () => world.now,
+    project: () => world.project,
     look: () => look,
     layout: () => world.layout,
     sort: () => world.sort,
@@ -226,6 +230,76 @@ describe("the agents list on the loop", () => {
       type: "saveChanged",
       changed: { a: { s: "blocked", at: 10_000 }, b: { s: "working", at: 10_000 }, c: { s: "idle", at: 10_000 } },
     });
+  });
+});
+
+describe("the list while one project is in focus", () => {
+  const twoSpaces = (project: string | undefined) => (world: World) => {
+    world.project = project;
+    world.fleet = fleet(
+      [
+        agent("a", "blocked", { tab: "tab-a" }),
+        agent("x", "working", { space: "s2", space_name: "Two" }),
+        agent("y", "idle", { space: "s2", space_name: "Two" }),
+      ],
+      {
+        spaces: [
+          { id: "s1", name: "One", tabs },
+          { id: "s2", name: "Two", tabs: [] },
+        ],
+      },
+    );
+  };
+  const focusCopy = (project: string | undefined) => start({ role: "agents", focus: true }, twoSpaces(project));
+  const redraw = async ({ host }: { host: ScriptedHost }) => {
+    host.invalidate();
+    host.settle();
+    await host.idle();
+  };
+
+  it("lists only the project's agents, with how many there are", () => {
+    const { host } = focusCopy("s2");
+    assert.deepEqual(listIds(host), ["sec-2", "ag-x", "sec-1", "ag-y"]);
+    assert.deepEqual(texts(root(host)).slice(0, 2), ["Agents", "2"]);
+  });
+
+  it("says so when the project has no agent", () => {
+    const { host } = focusCopy("s3");
+    assert.ok(texts(root(host)).includes("No agents in this project."));
+  });
+
+  it("lists another project's agents when the project changes", async () => {
+    const list = focusCopy("s2");
+    list.world.project = "s1";
+    await redraw(list);
+    assert.deepEqual(listIds(list.host), ["sec-4", "ag-a"]);
+    assert.deepEqual(list.commands.at(-1), { type: "setAgentOrder", addresses: ["a"] });
+  });
+
+  it("draws nothing and asks for nothing in the copy that is not in use", async () => {
+    for (const list of [focusCopy(undefined), start({ role: "agents" }, twoSpaces("s2"))]) {
+      await list.host.idle();
+      assert.equal(typeof list.host.drawn, "string");
+      assert.deepEqual(list.commands, []);
+      assert.equal(list.followers.length, 0);
+    }
+  });
+
+  it("reads the pins again when it comes back into use, so a pin the other copy made is kept", async () => {
+    const list = start({ role: "agents" }, twoSpaces(undefined));
+    list.world.project = "s2";
+    await redraw(list);
+    assert.equal(typeof list.host.drawn, "string");
+    assert.equal(list.stops(), 1);
+    list.world.stored = { pins: ["y"], changed: {} };
+    list.world.project = undefined;
+    const before = list.commands.length;
+    await redraw(list);
+    assert.deepEqual(listIds(list.host).slice(0, 2), ["pinned", "ag-y"]);
+    assert.deepEqual(
+      list.commands.slice(before).find((command) => command.type === "setAgentOrder"),
+      { type: "setAgentOrder", addresses: ["y", "a", "x"] },
+    );
   });
 });
 

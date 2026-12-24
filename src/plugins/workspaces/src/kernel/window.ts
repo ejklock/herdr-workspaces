@@ -271,9 +271,12 @@ export type SidebarView = { id: string; label: string; icon: string };
 /** The views of the rail, with at least one. */
 export type SidebarViews = readonly [SidebarView, ...SidebarView[]];
 
+/** The view that lists the spaces and every agent: the one a window shows when no project is in focus. */
+export const SPACES_VIEW = "sidebar-spaces";
+
 /** The views stacked in the left sidebar, in the order the rail lists them; icons are the shipped mods/workspaces/<icon>.svg files. */
 export const SIDEBAR_VIEWS: SidebarViews = [
-  { id: "sidebar-spaces", label: "Spaces", icon: "layers" },
+  { id: SPACES_VIEW, label: "Spaces", icon: "layers" },
   { id: "files", label: "Files", icon: "files" },
   { id: "changes", label: "Changes", icon: "git-compare" },
 ];

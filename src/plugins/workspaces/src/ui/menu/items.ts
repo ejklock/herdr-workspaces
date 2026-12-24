@@ -41,6 +41,9 @@ export type MenuTerminal = {
 /** The key bound to one of Herdr's actions. */
 export type Shortcut = { readonly action: string; readonly keys: string };
 
+/** The command of the "Focus on this space" item; the menu handles it itself. */
+export const FOCUS_SPACE = "workspaces.focus";
+
 /** The command of the "New space from folder…" item; the menu handles it itself. */
 export const NEW_SPACE_FROM_FOLDER = "workspaces.new-space-from-folder";
 
@@ -125,6 +128,7 @@ function tabItems(tg: MenuTarget): MenuItem[] {
 
 function spaceItems(tg: MenuTarget, git: Checkout, movable: boolean): MenuItem[] {
   return [
+    ["Focus on this space", FOCUS_SPACE, { space: tg.id }],
     ["Rename", "space.rename", { id: tg.id }],
     ...(movable ? [["Move to workspace…", "workspaces.move", { space: tg.id }] as MenuItem] : []),
     ["Move to group…", "workspaces.group-move", { space: tg.groupSpace ?? tg.id }],
@@ -186,6 +190,7 @@ const SUFFIX_ICONS: readonly (readonly [string, string])[] = [
  */
 export function menuIcon(command: string): string {
   if (command === NEW_SPACE_FROM_FOLDER) return "mods/workspaces/folder-plus.svg";
+  if (command === FOCUS_SPACE) return "mods/workspaces/focus.svg";
   const suffix = SUFFIX_ICONS.find(([end]) => command.endsWith(end));
   return `mods/workspace-chrome/${COMMAND_ICONS[command] ?? suffix?.[1] ?? "terminal"}.svg`;
 }
