@@ -78,5 +78,6 @@
 * [0071 — The request card's own-answer field takes text at a click](0071-the-request-card-s-own-answer-field-takes-text-at-a-click.md) - closed
 * [0072 — The list of sub-agents under the card folds and scrolls](0072-the-list-of-sub-agents-under-the-card-folds-and-scrolls.md) - closed
 * [0073 — The chat reads a tool's output once and never inside a draw](0073-the-chat-reads-a-tool-s-output-once-and-never-inside-a-draw.md) - closed
+* [0074 — A long output in the chat scrolls to its end](0074-a-long-output-in-the-chat-scrolls-to-its-end.md) - closed
 * [0075 — Files and Git follow the space of the chat in focus](0075-files-and-git-follow-the-space-of-the-chat-in-focus.md) - closed
 * [0076 — The Git tab shows its files at once](0076-the-git-tab-shows-its-files-at-once.md) - closed

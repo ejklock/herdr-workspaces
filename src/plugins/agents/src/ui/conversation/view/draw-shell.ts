@@ -24,6 +24,8 @@ import {
   type ShellToken,
   type ShellTokenKind,
 } from "#chat-view/shell-syntax.ts";
+import { scrollBox } from "#ui/conversation/view/scroll-box.ts";
+import type { BlockScrolls } from "#ui/blocks/view/block-view.ts";
 
 /** The prompt, the comments and the "…": the text at half strength. */
 const SHELL_DIM: Color = legibleOn(SHELL_BLACK, SHELL_DIM_BASE);
@@ -53,6 +55,8 @@ export type ShellDrawEnv = {
   /** The conversation column's width, in pixels. */
   column: number;
   disclosure: Disclosure;
+  /** Where the call's input and output are scrolled, which its own view keeps; none for a call drawn in place. */
+  scrolls?: BlockScrolls | undefined;
   toggle(row: { id: string; defaultOpen: boolean }): void;
 };
 
@@ -200,13 +204,13 @@ function shellMore(env: ShellDrawEnv, output: ShellOutput): Element[] {
 /** What the command printed, wrapped, scrolling past a height, and the toggle that shows the rest. */
 function outputLines(env: ShellDrawEnv, id: string, output: ShellOutput): Element[] {
   const color = output.failed ? onBlack(env.palette, "blocked") : SHELL_TEXT;
-  const lines = v_flex()
-    .id(`${id}-output`)
-    .w_full()
-    .max_h(OUTPUT_MAX_HEIGHT)
-    .overflow_y_scrollbar()
-    .gap(0)
-    .children(output.lines.map((line) => code(env, line, color).whitespace_normal()));
+  const lines = scrollBox(
+    `${id}-output`,
+    v_flex()
+      .gap(0)
+      .children(output.lines.map((line) => code(env, line, color).whitespace_normal())),
+    { most: OUTPUT_MAX_HEIGHT, scroll: env.scrolls?.output },
+  );
   return [...(output.lines.length === 0 ? [] : [lines]), ...shellMore(env, output)];
 }
 
