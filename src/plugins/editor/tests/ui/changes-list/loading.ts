@@ -56,6 +56,7 @@ export function read(found: Found = {}): ChangesMsg[] {
       : {
           kind: "ok",
           root,
+          gitInside: true,
           staged: [...(found.staged ?? [])],
           changes: [...(found.changes ?? [])],
           conflicts: [...(found.conflicts ?? [])],
@@ -89,7 +90,7 @@ export const reading = (found: Found = {}): ChangesModel => after(START, read(fo
 
 /** The model with a read running: the places are read again, and the answer has not come. */
 export const loadingOf = (model: ChangesModel): ChangesModel =>
-  after(model, { type: "refreshAsked", place: model.place ?? HERE }).model;
+  after(model, { type: "refreshAsked", place: model.place ?? HERE, shown: true }).model;
 
 /** The command that stands for any change that holds the list. */
 export const HOLDER: ChangesCommand = { type: "change", op: { kind: "stage", paths: ["held.ts"] }, at: AT };

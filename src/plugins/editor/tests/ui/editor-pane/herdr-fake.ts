@@ -106,6 +106,7 @@ export const terminals = (): unknown[] => [];
 export const theme = () => world.theme;
 export const settings = () => world.settings;
 export const window = () => ({ platform: "linux" });
+export const layout = (): unknown => undefined;
 export const shared = (key: string): unknown => world.shared[key];
 export const setShared = (key: string, value: unknown): null => {
   setShares.push({ key, value });

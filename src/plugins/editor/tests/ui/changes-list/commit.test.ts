@@ -5,7 +5,7 @@
 // | Case                    | Level                  | Scenario                                              | Asserts                                                            |
 // | a commit                | mounted, scripted host | a staged file and a typed message, by button and by Enter | one commit with the message; the box emptied; the lists read again |
 // | the button              | mounted                | no message, a message of spaces, a message           | drawn as pressable only with a text; a press with none commits nothing |
-// | a commit that runs      | mounted                | a second press and the 10 s tick while it runs        | no second commit, no read, and the label reads Committing…         |
+// | a commit that runs      | mounted                | a second press and the tick while it runs        | no second commit, no read, and the label reads Committing…         |
 // | a refused commit        | mounted                | git refuses                                           | the note "Commit failed: …", the message kept, the files kept      |
 // | nothing staged          | mounted                | changed files only; the dialog asked; Stage all; Always; a cut list | the dialog's props and no git write; stage then commit by paths; at once; stage everything |
 // | nothing to commit       | mounted                | a clean repository                                    | the note "No changes to commit", no write, no dialog              |
@@ -153,13 +153,13 @@ describe("a commit that is running", () => {
     assert.equal(commitLabel(host), "Commit");
   });
 
-  it("reads the repository again only once the commit ends, whatever the ten-second tick does meanwhile", async () => {
+  it("reads the repository again only once the commit ends, whatever the tick does meanwhile", async () => {
     const host = await mountChanges();
     await type(host, "fix the parser");
     const release = repo.holdCommit();
     await click(host, "commit");
     const reads = repo.reads;
-    host.advance(10000);
+    host.advance(30000);
     await work(host);
     assert.equal(repo.reads, reads);
     release();
@@ -275,7 +275,7 @@ describe("a commit with nothing staged", () => {
     await confirm(host, "extra");
     assert.deepEqual(repo.commits, ["first"]);
     repo.entries = [{ xy: " M", path: "c.ts", add: 1, del: 0 }];
-    host.advance(10000);
+    host.advance(30000);
     await work(host);
     await type(host, "second");
     await click(host, "commit");
@@ -289,7 +289,7 @@ describe("a commit with nothing staged", () => {
     await type(host, "fix the parser");
     await click(host, "commit");
     repo.entries = [];
-    host.advance(10000);
+    host.advance(30000);
     await work(host);
     await confirm(host, "confirm");
     assert.deepEqual(repo.writes, []);

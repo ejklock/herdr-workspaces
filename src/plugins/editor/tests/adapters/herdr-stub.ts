@@ -41,6 +41,10 @@ export const window = (): { platform: string } => {
   record("window", []);
   return { platform: "linux" };
 };
+export const layout = (): unknown => {
+  record("layout", []);
+  return { id: "root" };
+};
 export const shared = (key: string): unknown => {
   record("shared", [key]);
   return key === "absent" ? undefined : { key };

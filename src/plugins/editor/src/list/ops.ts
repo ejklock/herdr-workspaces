@@ -1,6 +1,6 @@
 // The Changes list's git operations over the injected `Exec` port: no host import, so each runs under node and its guards are testable against a fake.
 import type { Exec } from "@herdr-ade/kernel";
-import { gitAt } from "#kernel/git.ts";
+import { gitAt, liesInside } from "#kernel/git.ts";
 import { untrackedAdds, type StageAllPlan } from "./target.ts";
 import { PROGRESS_ARGS, progressOf, progressPaths, type Progress } from "./progress.ts";
 import {
@@ -108,6 +108,8 @@ export type Loaded =
   | {
       kind: "ok";
       root: string;
+      /** Whether the repository's git folder lies inside `root`; a linked worktree's does not. */
+      gitInside: boolean;
       staged: FileChange[];
       changes: FileChange[];
       conflicts: FileChange[];
@@ -216,6 +218,18 @@ function logPages(
   return known === fingerprint ? [0, 0] : [graphPages, commitPages];
 }
 
+/**
+ * Whether a folder is in a repository, asked of git alone.
+ *
+ * @param {Exec} exec - Runs a program on the machine.
+ * @param {string} cwd - The folder.
+ * @param {string | null} on - The machine; null for this computer.
+ * @returns {Promise<boolean>} True when git finds the repository's top folder.
+ */
+export async function inRepository(exec: Exec, cwd: string, on: string | null): Promise<boolean> {
+  return (await gitAt(exec, cwd, on).read(["rev-parse", "--show-toplevel"])).code === 0;
+}
+
 /** The first wave of a load: every command that needs no other's answer, run in the caller's folder. */
 async function readFirst(here: (args: string[]) => Promise<GitResult>) {
   const [top, status, head, staged, refs, trees, stashed, objects, where] = await Promise.all([
@@ -284,6 +298,7 @@ export async function loadChanges(
   return {
     kind: "ok",
     root,
+    gitInside: liesInside(first.where?.code === 0 ? first.where.stdout : "", root),
     progress,
     fingerprint,
     branches,

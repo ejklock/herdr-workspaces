@@ -4,6 +4,7 @@ import { LogWriter } from "@herdr-ade/kernel";
 import { mount } from "@herdr-ade/view-program";
 import { readFocusedPlace } from "#adapters/focused-place.ts";
 import { hostExec, runHost } from "#adapters/host.ts";
+import { readShown } from "#adapters/shown.ts";
 import type { TreeClaims } from "#files/tree.ts";
 import { commandFailed, fileTree } from "#ui/file-tree/index.ts";
 import { HostView } from "#ui/file-tree/view/host-view.ts";
@@ -31,6 +32,8 @@ const { program, adapters } = fileTree({
     const watch = runHost({ verb: "watchFolder", path: root });
     return { wake: watch, cancel: () => watch.cancel() };
   },
+  watchesGitOutside: () => runHost({ verb: "window" })?.platform === "linux",
+  readShown: () => readShown("editor-files"),
   exec: hostExec,
   isWindows: () => runHost({ verb: "window" })?.platform === "windows",
   readPlacement: () => {

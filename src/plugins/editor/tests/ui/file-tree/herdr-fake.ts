@@ -38,6 +38,9 @@ export const world = {
     blocked: "#ffaa00",
   } as Record<string, string>,
   settings: { dark: true } as Record<string, unknown>,
+  window: { platform: "linux", visible: true },
+  /** The shown layout; none counts every view as on screen. */
+  layout: undefined as unknown,
   /** Answers one `exec`; the default answers every command with an empty success. */
   exec: (_call: ExecCall): Promise<ExecReply> | ExecReply => ({ code: 0, stdout: "", stderr: "" }),
   /** Throws from `run` when set. */
@@ -59,6 +62,8 @@ export function resetWorld(): void {
   world.chatPanes = undefined;
   world.claims = undefined;
   world.settings = { dark: true };
+  world.window = { platform: "linux", visible: true };
+  world.layout = undefined;
   world.exec = () => ({ code: 0, stdout: "", stderr: "" });
   world.failRun = undefined;
   world.failWatch = undefined;
@@ -73,7 +78,8 @@ export const spaces = () => world.spaces;
 export const terminals = () => world.terminals;
 export const theme = () => world.theme;
 export const settings = () => world.settings;
-export const window = () => ({ platform: "linux" });
+export const window = () => world.window;
+export const layout = () => world.layout;
 export const shared = (key: string): unknown => (key === "chat.panes" ? world.chatPanes : world.claims);
 export const setShared = (): null => null;
 export const run = (name: string, args?: Record<string, unknown>): null => {

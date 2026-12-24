@@ -4,7 +4,7 @@ import {
   openTarget,
   treeLocation,
   gitMarks,
-  parseDirectory,
+  parseListings,
   limitEntries,
   type TreeClaims,
 } from "../../src/files/tree.ts";
@@ -171,13 +171,22 @@ describe("tree location", () => {
     assert.deepEqual(gitMarks("/repo", status), { "/repo/au.txt": "A", "/repo/ua.txt": "A" });
   });
 
-  it("parses directory output with spaces, a newline and non-ASCII letters exactly", () => {
-    const out = "d\0ação dir\0f\0a b.ts\0f\0line\nbreak\0";
-    assert.deepEqual(parseDirectory(out), [
-      { name: "ação dir", dir: true },
-      { name: "a b.ts", dir: false },
-      { name: "line\nbreak", dir: false },
+  it("parses the listing of several folders, names with spaces, a newline and non-ASCII letters exactly", () => {
+    const out = "d\0ação dir\0f\0a b.ts\0f\0line\nbreak\0=\0ok\0=\0gone\0=\0ok\0f\0=\0=\0ok\0";
+    assert.deepEqual(parseListings(out), [
+      [
+        { name: "ação dir", dir: true },
+        { name: "a b.ts", dir: false },
+        { name: "line\nbreak", dir: false },
+      ],
+      undefined,
+      [],
+      [{ name: "=", dir: false }],
     ]);
+  });
+
+  it("leaves out a folder the listing did not end", () => {
+    assert.deepEqual(parseListings("f\0a.ts\0=\0ok\0f\0b.ts\0"), [[{ name: "a.ts", dir: false }]]);
   });
 
   it("sorts folders first then by name and keeps every entry when within the limits", () => {

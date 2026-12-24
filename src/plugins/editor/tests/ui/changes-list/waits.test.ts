@@ -36,10 +36,10 @@ const STAGE_WRITE = ["--literal-pathspecs", "add", "-A", "--", "a.ts"];
 
 type Host = Awaited<ReturnType<typeof mountChanges>>;
 
-/** Starts a read of the repository that stays held, as the ten-second tick does; returns what lets it end. */
+/** Starts a read of the repository that stays held, as the tick does; returns what lets it end. */
 async function readRunning(host: Host): Promise<() => void> {
   const release = repo.holdReads();
-  host.advance(10000);
+  host.advance(30000);
   await work(host);
   return release;
 }
@@ -132,7 +132,7 @@ describe("a request or a pick that arrives while a change runs", () => {
   it("waits while a commit runs and runs once it has ended", async () => {
     const host = await mountChanges();
     repo.entries = [{ xy: "M ", path: "b.ts", add: 1, del: 0 }];
-    host.advance(10000);
+    host.advance(30000);
     await work(host);
     await type(host, "message");
     const release = repo.holdCommit();

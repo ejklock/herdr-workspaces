@@ -160,7 +160,7 @@ describe("a load answers", () => {
       tokens: { old: [[{ text: "x" }]], new: [] },
       tokensOf: "a",
     };
-    const reload = after(shown, { type: "folderChanged" });
+    const reload = after(shown, { type: "folderChanged", shown: true });
     const run = after(reload.model, {
       type: "loaded",
       generation: reload.model.generation,
@@ -178,7 +178,7 @@ describe("a load answers", () => {
 
   it("keeps the cursor inside the stops that remain after a reload, and drops it when none remain", () => {
     const shown: DiffPaneModel = { ...showing(A, TWO_CHANGES), cursor: 1 };
-    const reload = after(shown, { type: "folderChanged" }).model;
+    const reload = after(shown, { type: "folderChanged", shown: true }).model;
     const one = after(reload, loaded(reload.generation, rowsOf([5]))).model;
     const none = after(reload, loaded(reload.generation, rowsOf([]))).model;
     assert.equal(one.cursor, 0);
@@ -262,7 +262,7 @@ describe("the syntax colours", () => {
 
   it("keeps the colours of the same file until its new ones arrive, and starts a different file plain", () => {
     const coloured: DiffPaneModel = { ...showing(A, TWO_CHANGES), tokens: cached };
-    const sameFile = after(coloured, { type: "folderChanged" });
+    const sameFile = after(coloured, { type: "folderChanged", shown: true });
     const kept = after(sameFile.model, loaded(sameFile.model.generation, TWO_CHANGES));
     assert.deepEqual(kept.model.tokens, cached);
 
@@ -296,7 +296,7 @@ describe("centring on a row", () => {
       run.commands.filter((command) => command.type === "scrollTo"),
       [{ type: "scrollTo", row: 12 }],
     );
-    const again = after(run.model, { type: "folderChanged" });
+    const again = after(run.model, { type: "folderChanged", shown: true });
     const second = after(again.model, loaded(again.model.generation, TWO_CHANGES, { center: 24 }));
     assert.deepEqual(
       second.commands.filter((command) => command.type === "scrollTo"),
@@ -449,7 +449,7 @@ describe("the clock and the folder", () => {
 
   it("reloads a file on a machine on the tick, when no load is running", () => {
     const shown = showing(remote, TWO_CHANGES);
-    const run = after(shown, { type: "reloadTicked" });
+    const run = after(shown, { type: "reloadTicked", shown: true });
     assert.equal(run.model.generation, shown.generation + 1);
     assert.equal(run.model.loading, true);
     assert.deepEqual(run.commands, [{ type: "loadView", target: remote, generation: shown.generation + 1 }]);
@@ -459,7 +459,7 @@ describe("the clock and the folder", () => {
     const local = showing(A, TWO_CHANGES);
     const running = { ...showing(remote, TWO_CHANGES), loading: true };
     for (const model of [local, running, START]) {
-      const run = after(model, { type: "reloadTicked" });
+      const run = after(model, { type: "reloadTicked", shown: true });
       assert.equal(run.model, model);
       assert.deepEqual(run.commands, []);
     }
@@ -467,10 +467,31 @@ describe("the clock and the folder", () => {
 
   it("reloads on a wake of the folder watch even while a load runs, and ignores a wake with no file", () => {
     const running = { ...showing(A, TWO_CHANGES), loading: true };
-    const run = after(running, { type: "folderChanged" });
+    const run = after(running, { type: "folderChanged", shown: true });
     assert.equal(run.model.generation, running.generation + 1);
     assert.equal(run.commands.length, 1);
-    assert.equal(after(START, { type: "folderChanged" }).model, START);
+    assert.equal(after(START, { type: "folderChanged", shown: true }).model, START);
+  });
+
+  it("owes one read for all that is asked while the window is not on screen, and pays it when it is back", () => {
+    for (const target of [A, remote]) {
+      const shown = showing(target, TWO_CHANGES);
+      const hidden = after(
+        shown,
+        { type: "folderChanged", shown: false },
+        { type: "reloadTicked", shown: false },
+        { type: "shownRead", shown: false },
+      );
+      assert.deepEqual(hidden.commands, []);
+      const back = after(hidden.model, { type: "shownRead", shown: true }, { type: "shownRead", shown: true });
+      assert.deepEqual(back.commands, [{ type: "loadView", target, generation: shown.generation + 1 }]);
+    }
+  });
+
+  it("owes nothing with no file shown, and reads nothing when the window is back with nothing owed", () => {
+    assert.equal(after(START, { type: "folderChanged", shown: false }).model, START);
+    const shown = showing(A, TWO_CHANGES);
+    assert.equal(after(shown, { type: "shownRead", shown: true }).model, shown);
   });
 });
 
@@ -547,7 +568,7 @@ describe("opening the file in the editor", () => {
     const loading = after(START, { type: "targetRead", target: A }).model;
     const command = { type: "loadView", target: A, generation: loading.generation } as const;
     assert.equal(after(loading, { type: "commandFailed", command, error: new Error("x") }).model.loading, false);
-    const newer = after(loading, { type: "folderChanged" }).model;
+    const newer = after(loading, { type: "folderChanged", shown: true }).model;
     assert.equal(after(newer, { type: "commandFailed", command, error: new Error("x") }).model, newer);
   });
 });

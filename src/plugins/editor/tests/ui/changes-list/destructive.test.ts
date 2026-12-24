@@ -34,7 +34,7 @@ const locked: Worktree = { ...linked, path: "/w-locked", locked: true };
 const idle = (): ChangesMsg[] =>
   read({ branches: [main, topic], stashes: [stash], worktrees: [checkout, linked, locked] });
 /** A read of the repository starts, and has not answered. */
-const busy = (): ChangesMsg => ({ type: "refreshAsked", place: HERE });
+const busy = (): ChangesMsg => ({ type: "refreshAsked", place: HERE, shown: true });
 /** What the commands ask other than a read of the repository. */
 const ranOnly = (commands: readonly ChangesCommand[]) => commands.filter((command) => command.type !== "read");
 

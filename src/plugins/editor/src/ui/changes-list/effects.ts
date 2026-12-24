@@ -13,12 +13,14 @@ import { toggleGraph } from "#list/graph.ts";
 import { menuHeight, menuProps } from "#list/menus.ts";
 import {
   commitChanges,
+  inRepository,
   loadChanges,
   stageAll,
   stageAllAndCommit,
   stageFiles,
   syncBranch,
   unstageFiles,
+  type Loaded,
 } from "#list/ops.ts";
 import { placeKey, type ChangeOp, type ChangesCommand, type ChangesMsg, type Claim } from "./model.ts";
 import { gitAdapters } from "./git-effects.ts";
@@ -34,10 +36,13 @@ const MOD = "editor-changes";
 /** Reads the repository of the place, as far as the place still is the one that was read. */
 async function read(
   fx: ChangesEffects,
-  { cwd, on, context, graphPages, commitPages, known }: Command<"read">,
+  { cwd, on, context, graphPages, commitPages, known, probe }: Command<"read">,
 ): Promise<ChangesMsg> {
   const current = () => placeKey(fx.readPlace()) === context;
-  const loaded = await loadChanges(fx.exec, cwd, on, current, graphPages, commitPages, known);
+  const loaded: Loaded =
+    probe && !(await inRepository(fx.exec, cwd, on))
+      ? { kind: "none" }
+      : await loadChanges(fx.exec, cwd, on, current, graphPages, commitPages, known);
   return { type: "loaded", context, on, loaded, graphPages, commitPages, current: current() };
 }
 

@@ -7,6 +7,7 @@ import {
   exec,
   focused,
   hc,
+  layout,
   nextCommand,
   openOverlay,
   panes,
@@ -38,6 +39,7 @@ export type HostCommand =
   | { verb: "theme" }
   | { verb: "settings" }
   | { verb: "window" }
+  | { verb: "layout" }
   | { verb: "shared"; key: string }
   | { verb: "setShared"; key: string; value: unknown }
   | { verb: "run"; name: string; args?: Record<string, unknown> | undefined }
@@ -61,6 +63,7 @@ export type HostResults = {
   theme: Record<string, string>;
   settings: Record<string, unknown>;
   window: ReturnType<typeof window>;
+  layout: unknown;
   shared: unknown;
   setShared: null;
   run: null;
@@ -85,6 +88,7 @@ const verbs: { [V in HostCommand["verb"]]: (command: Extract<HostCommand, { verb
   theme: () => theme(),
   settings: () => settings(),
   window: () => window(),
+  layout: () => layout(),
   shared: (c) => shared(c.key),
   setShared: (c) => setShared(c.key, c.value),
   run: (c) => run(c.name, c.args),

@@ -47,7 +47,7 @@ function foldedRows(
  */
 function startLoad(model: DiffPaneModel, target: ViewTarget): Step {
   const generation = model.generation + 1;
-  return [{ ...model, generation, loading: true }, [{ type: "loadView", target, generation }]];
+  return [{ ...model, generation, loading: true, owed: false }, [{ type: "loadView", target, generation }]];
 }
 
 /**
@@ -227,6 +227,10 @@ function reload(model: DiffPaneModel, allowed: (target: ViewTarget) => boolean):
   return target === undefined || !allowed(target) ? stay(model) : startLoad(model, target);
 }
 
+/** Notes that a read is owed: nobody sees the pane while the window is not on screen, so nothing is read then. */
+const owe = (model: DiffPaneModel): Step =>
+  stay(model.owed || model.target === undefined ? model : { ...model, owed: true });
+
 type Msg<T extends DiffPaneMsg["type"]> = Extract<DiffPaneMsg, { type: T }>;
 
 /** What each kind of message does: one handler for each, so a message the pane gains cannot be left unhandled. */
@@ -238,8 +242,10 @@ const HANDLERS: { readonly [T in DiffPaneMsg["type"]]: (model: DiffPaneModel, ms
   loaded,
   coloured: (model, msg) =>
     msg.generation === model.generation ? stay({ ...model, tokens: msg.tokens }) : stay(model),
-  reloadTicked: (model) => reload(model, (target) => reloadsOnTick(target, model.loading)),
-  folderChanged: (model) => reload(model, () => true),
+  reloadTicked: (model, { shown }) =>
+    shown ? reload(model, (target) => reloadsOnTick(target, model.loading)) : owe(model),
+  folderChanged: (model, { shown }) => (shown ? reload(model, () => true) : owe(model)),
+  shownRead: (model, { shown }) => (shown && model.owed ? reload(model, () => true) : stay(model)),
   watchLost: (model, msg) => stay({ ...model, lostWatch: msg.root }),
   stepped: (model, msg) => stepped(model, msg.direction),
   stopChosen: (model, msg) => goTo(model, msg.stop),

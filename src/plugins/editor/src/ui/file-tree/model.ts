@@ -4,8 +4,11 @@ import type { Entry, TreeClaims } from "#files/tree.ts";
 /** The app's named theme colors, as Herdr gives them. */
 export type Theme = Record<string, string>;
 
-/** How long the tree waits before it lists its folders again, in milliseconds. */
-export const REFRESH_MS = 10_000;
+/**
+ * How long the tree waits before it lists its folders again, in milliseconds: long while a watch tells of each change, which
+ * then leaves out only what Herdr does not watch (a folder git ignores), short while none does.
+ */
+export const REFRESH_MS = { watched: 30_000, alone: 10_000 } as const;
 
 /** What Herdr holds that decides which folder the tree shows: the focused pane and its pane, and the active space. */
 export type Where = {
@@ -45,6 +48,12 @@ export type FileTreeModel = {
   readonly marks: Readonly<Record<string, string>>;
   /** Whether a refresh of the root and the open folders is running. */
   readonly loading: boolean;
+  /** Whether the folder changed while a refresh ran, which may have listed it before the change: one more runs after it. */
+  readonly changedMeanwhile: boolean;
+  /** Whether a refresh was asked while the window was not on screen, so one runs when it is back. */
+  readonly owed: boolean;
+  /** Whether the watch of the folder sees all that changes the marks: the git folder lies inside it, or there is none. */
+  readonly gitInside: boolean;
   /** Whether a folder or the whole tree went past the limits and lists less than it holds. */
   readonly limited: boolean;
   /** What went wrong the last time, until the next refresh succeeds. */
@@ -94,8 +103,9 @@ export type FileTreeCommand = RefreshCommand | ListFolderCommand | RunCommand | 
 export type FileTreeMsg =
   | { readonly type: "whereRead"; readonly where: Where }
   | { readonly type: "lookRead"; readonly theme: Theme; readonly dark: boolean }
-  | { readonly type: "refreshTicked" }
-  | { readonly type: "folderChanged" }
+  /** The tick, or a change in the watched folder. */
+  | { readonly type: "refreshAsked"; readonly shown: boolean; readonly changed: boolean }
+  | { readonly type: "shownRead"; readonly shown: boolean }
   | { readonly type: "watchLost"; readonly root: string }
   | { readonly type: "folderToggled"; readonly path: string }
   | { readonly type: "fileOpened"; readonly path: string }
@@ -105,6 +115,7 @@ export type FileTreeMsg =
       /** What the refresh made of the root and of each open folder it asked for: its listing, or why it could not list it. */
       readonly listings: readonly (Listing | FailedListing)[];
       readonly marks: Readonly<Record<string, string>>;
+      readonly gitInside: boolean;
     }
   | { readonly type: "listed"; readonly context: string; readonly path: string; readonly entries: readonly Entry[] }
   | ({ readonly type: "placementRead"; readonly path: string } & Placement)
@@ -121,6 +132,9 @@ const START: FileTreeModel = {
   pending: new Set(),
   marks: {},
   loading: false,
+  changedMeanwhile: false,
+  owed: false,
+  gitInside: false,
   limited: false,
   error: undefined,
   lostWatch: undefined,

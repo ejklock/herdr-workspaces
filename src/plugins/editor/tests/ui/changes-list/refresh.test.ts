@@ -1,15 +1,18 @@
 // Test design: when the Changes list reads its repository again, as the mod ships it, mounted on the loop's scripted host over a fake
-// Herdr and a fake git repository: its first read, the ten-second tick, the folder watch with its quiet window, a read that is
+// Herdr and a fake git repository: its first read, the tick, the folder watch with its quiet window, a read that is
 // still running, and a focus that moves to another folder. These pin today's behavior.
 //
 // | Case               | Level                  | Scenario                                              | Asserts                                                         |
 // | the first read     | mounted, scripted host | the view starts                                       | one read; one watch of the repository's folder                  |
-// | the tick           | mounted                | 9.999 s, 10 s, 20 s                                   | a read each full ten seconds, drawing what changed              |
+// | the tick           | mounted                | 29.999 s, 30 s, 60 s, with the folder watched         | a read each full thirty seconds, drawing what changed           |
+// | the window         | mounted                | ticks and a change while it is not on screen          | no command runs; one read once it is back, none when none was asked |
+// | a linked worktree  | mounted                | twenty seconds on macOS, then on Linux                | a read every ten seconds; none, since Herdr watches its git folder |
+// | no repository      | mounted                | ticks in a folder that holds none, then holds one     | one git command a tick; then the whole read                     |
 // | the watch          | mounted                | one wake, a burst of wakes, wakes spread apart        | a read 200 ms after the last wake: none before, one per burst   |
 // | a read that runs   | mounted                | a tick, or two, while a read is held                  | no second read starts; one more starts when the first ends      |
 // | another folder     | mounted                | the focus moves to a terminal in another folder       | the list reads that folder and forgets the first's files        |
 // | a chat pane        | mounted                | the chat of a terminal in another folder gets the focus, then a pane of another mod | the list reads the terminal's folder and stays there |
-// | the view closes    | mounted                | the view is closed, then twenty seconds and a wake pass | the watch is cancelled; no read starts                          |
+// | the view closes    | mounted                | the view is closed, then sixty seconds and a wake pass | the watch is cancelled; no read starts                          |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { FakeRepo, ROOT, fake, fileRows, focusTerminalIn, mountChanges, work } from "./rig.ts";
@@ -32,6 +35,77 @@ async function elapse(host: Awaited<ReturnType<typeof mountChanges>>, ms: number
   await work(host);
 }
 
+/** The programs the list ran since the call `from`, in order. */
+const ranSince = (from: number): string[] => fake.execCalls.slice(from).map((call) => call.command);
+
+describe("the window leaves the screen", () => {
+  it("runs no command for a tick or a change, and reads once when it is back", async () => {
+    const host = await mountChanges();
+    const from = fake.execCalls.length;
+    fake.world.window.visible = false;
+    await elapse(host, 30000);
+    fake.watches[0]?.wake(["a.ts"]);
+    await work(host);
+    await elapse(host, 200);
+    await elapse(host, 30000);
+    assert.deepEqual(ranSince(from), []);
+    repo.entries = [{ xy: " M", path: "later.ts", add: 1, del: 0 }];
+    fake.world.window.visible = true;
+    host.invalidate();
+    await work(host);
+    assert.equal(repo.reads, 2);
+    assert.deepEqual(keys(host), ["header:changes", "changes:later.ts"]);
+    host.invalidate();
+    await work(host);
+    assert.equal(repo.reads, 2, "nothing is owed any more");
+  });
+
+  it("reads nothing when it is back and nothing was asked meanwhile", async () => {
+    const host = await mountChanges();
+    for (const visible of [false, true]) {
+      fake.world.window.visible = visible;
+      host.invalidate();
+      await work(host);
+    }
+    assert.equal(repo.reads, 1);
+  });
+});
+
+describe("a git folder outside the repository's folder, as a linked worktree's", () => {
+  beforeEach(() => {
+    repo.gitFolder = "/main/.git/worktrees/w";
+  });
+
+  it("is read every ten seconds where the folder watch does not see it", async () => {
+    fake.world.window.platform = "macos";
+    const host = await mountChanges();
+    await elapse(host, 10000);
+    await elapse(host, 10000);
+    assert.equal(repo.reads, 3);
+  });
+
+  it("is left to the folder watch on Linux, where Herdr watches it too", async () => {
+    const host = await mountChanges();
+    await elapse(host, 10000);
+    await elapse(host, 10000);
+    assert.equal(repo.reads, 1);
+  });
+});
+
+describe("a folder in no repository", () => {
+  it("costs one git command every ten seconds, and is read whole once it holds one", async () => {
+    repo.isRepository = false;
+    const host = await mountChanges();
+    const from = fake.execCalls.length;
+    await elapse(host, 10000);
+    await elapse(host, 10000);
+    assert.deepEqual(ranSince(from), ["git", "git"]);
+    repo.isRepository = true;
+    await elapse(host, 10000);
+    assert.deepEqual(keys(host), ["header:changes", "changes:a.ts"]);
+  });
+});
+
 describe("the first read", () => {
   it("reads the repository once and watches its folder", async () => {
     await mountChanges();
@@ -43,20 +117,20 @@ describe("the first read", () => {
   });
 });
 
-describe("the ten-second tick", () => {
-  it("reads again when ten seconds have passed, and not before", async () => {
+describe("the tick of a watched folder", () => {
+  it("reads again when thirty seconds have passed, and not before", async () => {
     const host = await mountChanges();
-    await elapse(host, 9999);
+    await elapse(host, 29999);
     assert.equal(repo.reads, 1);
     await elapse(host, 1);
     assert.equal(repo.reads, 2);
   });
 
-  it("reads again at every ten seconds", async () => {
+  it("reads again at every thirty seconds", async () => {
     const host = await mountChanges();
-    await elapse(host, 10000);
-    await elapse(host, 10000);
-    await elapse(host, 10000);
+    await elapse(host, 30000);
+    await elapse(host, 30000);
+    await elapse(host, 30000);
     assert.equal(repo.reads, 4);
   });
 
@@ -67,7 +141,7 @@ describe("the ten-second tick", () => {
       { xy: "??", path: "z.ts", add: 3 },
     ];
     assert.deepEqual(keys(host), ["header:changes", "changes:a.ts"]);
-    await elapse(host, 10000);
+    await elapse(host, 30000);
     assert.deepEqual(keys(host), ["header:changes", "changes:a.ts", "changes:z.ts"]);
   });
 });
@@ -139,9 +213,9 @@ describe("a read that is still running", () => {
   it("starts no second read for the tick, and reads once more when the first ends", async () => {
     const host = await mountChanges();
     const release = repo.holdReads();
-    await elapse(host, 10000);
+    await elapse(host, 30000);
     assert.equal(repo.reads, 2);
-    await elapse(host, 10000);
+    await elapse(host, 30000);
     assert.equal(repo.reads, 2, "the tick starts nothing while a read runs");
     release();
     await work(host);
@@ -153,11 +227,11 @@ describe("a read that is still running", () => {
   it("asks for one more read, however many ticks and changes come meanwhile", async () => {
     const host = await mountChanges();
     const release = repo.holdReads();
-    await elapse(host, 10000);
+    await elapse(host, 30000);
     fake.watches[0]?.wake(["a.ts"]);
     await work(host);
     await elapse(host, 200);
-    await elapse(host, 10000);
+    await elapse(host, 30000);
     assert.equal(repo.reads, 2);
     release();
     await work(host);
@@ -167,8 +241,8 @@ describe("a read that is still running", () => {
   it("shows the files of the first read when it ends, then those of the one that followed", async () => {
     const host = await mountChanges();
     const releaseFirst = repo.holdReads();
-    await elapse(host, 10000);
-    await elapse(host, 10000);
+    await elapse(host, 30000);
+    await elapse(host, 30000);
     const releaseFollowing = repo.holdReads();
     releaseFirst();
     await work(host);
@@ -187,8 +261,8 @@ describe("the view is closed", () => {
     const watch = fake.watches[0];
     host.close();
     assert.equal(watch?.cancelled, true);
-    await elapse(host, 10000);
-    await elapse(host, 10000);
+    await elapse(host, 30000);
+    await elapse(host, 30000);
     watch?.wake(["a.ts"]);
     await elapse(host, 200);
     assert.equal(repo.reads, 1);

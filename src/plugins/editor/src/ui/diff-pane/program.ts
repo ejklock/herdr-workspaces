@@ -35,6 +35,8 @@ export type DiffPaneWorld = DiffPaneEffects & {
   readonly readFont: () => string;
   /** Starts waiting for a change in a folder. */
   readonly watchFolder: (root: string) => FolderWatch;
+  /** Whether the window is on screen. */
+  readonly readShown: () => boolean;
   /** Makes the scroll handle and its port, once, when the view starts. */
   readonly makeHandles: (cx: AsyncContext) => DiffPaneHandles;
 };
@@ -50,10 +52,10 @@ export type DiffPane = {
  * source with a message that says which folder. It is released when the source stops.
  *
  * @param {string} root - The folder to watch.
- * @param {DiffPaneWorld["watchFolder"]} watchFolder - Starts waiting for a change in a folder.
+ * @param {DiffPaneWorld} world - Starts waiting for a change in a folder, and says whether the window is on screen.
  * @returns {SourceSub<DiffPaneMsg>} The subscription to want while the folder is to be watched.
  */
-function folderSource(root: string, watchFolder: DiffPaneWorld["watchFolder"]): SourceSub<DiffPaneMsg> {
+function folderSource(root: string, world: DiffPaneWorld): SourceSub<DiffPaneMsg> {
   return {
     key: `watch:${root}`,
     kind: "source",
@@ -63,9 +65,9 @@ function folderSource(root: string, watchFolder: DiffPaneWorld["watchFolder"]): 
       host.spawn(async () => {
         try {
           while (live) {
-            waiting = watchFolder(root);
+            waiting = world.watchFolder(root);
             await waiting.wake;
-            if (live) send({ type: "folderChanged" });
+            if (live) send({ type: "folderChanged", shown: world.readShown() });
           }
         } catch {
           if (live) send({ type: "watchLost", root });
@@ -94,14 +96,18 @@ function subscriptionsOf(world: DiffPaneWorld): (model: DiffPaneModel) => readon
       reading("wrap", world.readWrap, (wrap): DiffPaneMsg => ({ type: "wrapRead", wrap })),
       reading("theme", world.readTheme, (theme): DiffPaneMsg => ({ type: "themeRead", theme })),
       reading("font", world.readFont, (font): DiffPaneMsg => ({ type: "fontRead", font })),
-      ...(root !== undefined && model.lostWatch !== root ? [folderSource(root, world.watchFolder)] : []),
+      // Read only while a read is owed: the first draw that finds the window back pays it.
+      ...(model.owed
+        ? [reading("shown", world.readShown, (shown): DiffPaneMsg => ({ type: "shownRead", shown }))]
+        : []),
+      ...(root !== undefined && model.lostWatch !== root ? [folderSource(root, world)] : []),
       ...(model.target?.on != null
         ? [
             {
               key: "reload",
               kind: "tick",
               ms: RELOAD_MS,
-              toMsg: (): DiffPaneMsg => ({ type: "reloadTicked" }),
+              toMsg: (): DiffPaneMsg => ({ type: "reloadTicked", shown: world.readShown() }),
             } as const,
           ]
         : []),
