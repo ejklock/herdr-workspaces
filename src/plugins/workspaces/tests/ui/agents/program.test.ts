@@ -31,6 +31,7 @@ const TYPES: readonly Command["type"][] = [
   "closeOverlay",
   "openSettings",
   "openOverlay",
+  "newTab",
   "toggleSidebar",
   "savePins",
   "saveChanged",
@@ -266,6 +267,50 @@ describe("the list while one project is in focus", () => {
   it("says so when the project has no agent", () => {
     const { host } = focusCopy("s3");
     assert.ok(texts(root(host)).includes("No agents in this project."));
+  });
+
+  it("lists the project's terminals under them, and a click on one shows its pane", async () => {
+    const list = start({ role: "agents", focus: true }, (world) => {
+      twoSpaces("s1")(world);
+      const shell = { key: "shell", name: "zsh", shell: true };
+      world.fleet = { ...world.fleet, panes: [{ pane: "p7", tab: "tab-b", terminal: "t7", program: shell }] };
+    });
+    const row = byId(list.host, "term-p7");
+    assert.deepEqual(texts(row), ["Write the docs", "idle"]);
+    click(row);
+    list.host.settle();
+    await list.host.idle();
+    assert.deepEqual(list.commands.at(-1), { type: "focusPane", pane: "p7" });
+  });
+
+  it("says only the branch on a card's last line, since the header names the space", () => {
+    const { host } = start({ role: "agents", focus: true }, (world) => {
+      twoSpaces("s2")(world);
+      world.fleet = { ...world.fleet, panes: [{ pane: "pane-x", tab: "tab-1", terminal: "x", branch: "feat/focus" }] };
+    });
+    assert.ok(texts(byId(host, "ag-x")).includes("feat/focus"));
+    for (const id of ["ag-x", "ag-y"]) {
+      const said = texts(byId(host, id));
+      assert.ok(!said.includes("Two") && !said.includes("default"), id);
+    }
+  });
+
+  it("starts an agent from Herdr's menu of new tabs, and a terminal in the project at once", async () => {
+    const list = focusCopy("s2");
+    click(byId(list.host, "ag-new"));
+    click(byId(list.host, "term-new"));
+    list.host.settle();
+    await list.host.idle();
+    assert.deepEqual(list.commands.slice(-2), [
+      { type: "openOverlay", spec: { mod: "new-menu", kind: "popup", width: 250, height: 512, props: {} } },
+      { type: "newTab", space: "s2" },
+    ]);
+  });
+
+  it("has neither terminals nor the new buttons in the list of every space", () => {
+    const { host } = start({ role: "agents" }, twoSpaces(undefined));
+    const drawn = nodes(root(host)).map(idOf);
+    for (const id of ["ag-new", "term-new", "term-list"]) assert.ok(!drawn.includes(id), id);
   });
 
   it("lists another project's agents when the project changes", async () => {

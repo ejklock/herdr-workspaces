@@ -38,6 +38,7 @@ export function agentsAdapters(io: AgentsIo): Adapters<Command, never> {
     closeOverlay: (c) => void io.runHost({ verb: "closeOverlay", id: c.id }),
     openSettings: (c) => run("app.settings", { section: c.section }),
     openOverlay: (c) => void io.runHost({ verb: "openOverlay", spec: c.spec }),
+    newTab: (c) => run("tab.new", { space: c.space }),
     toggleSidebar: () => void io.toggleSidebar(),
     savePins: (c) => void io.storage.setItem(PINS_KEY, JSON.stringify(c.pins)),
     saveChanged: (c) => void io.storage.setItem(CHANGED_KEY, JSON.stringify(c.changed)),

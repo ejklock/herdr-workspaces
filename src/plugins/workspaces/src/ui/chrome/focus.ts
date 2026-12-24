@@ -26,8 +26,8 @@ export type FocusFacts = {
 const HEADER_PX = 64;
 const FOCUS_HEADER_PX = 88;
 
-/** How tall the agents of the project open under its files, in pixels: about three cards. */
-const FOCUS_AGENTS_PX = 240;
+/** How tall the agents and the terminals of the project open under its files, in pixels: about two cards and three rows. */
+const FOCUS_AGENTS_PX = 300;
 
 const resize = (id: string, px: number): RunCommand => ({ type: "run", name: "layout.resize", args: { id, px } });
 

@@ -95,6 +95,7 @@ export const PANEL = {
   titleHeight: 41,
   titlePadX: 16,
   titleGap: 7,
+  titleButtonGap: 10,
   titlePadTop: 14,
   titlePadBottom: 5,
   listPadX: 8,
@@ -102,6 +103,18 @@ export const PANEL = {
   footHeight: 28,
   footPadX: 12,
   sortIcon: 14,
+} as const;
+
+/** The terminals of the project in focus, under its agents. */
+export const TERMINALS = {
+  headerHeight: 34,
+  rowHeight: 28,
+  rowPadX: 8,
+  rowGap: 8,
+  rowRadius: 6,
+  icon: 13,
+  shownRows: 4,
+  padBottom: 6,
 } as const;
 
 /** The popup of the sort and the card style. */

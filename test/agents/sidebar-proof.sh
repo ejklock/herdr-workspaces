@@ -23,6 +23,7 @@
 #   focus-left-again.png        after the exit: every space again
 #   focus-needs.png             an agent of the first space needs the person while the second is in focus
 #   focus-needs-there.png       after a click on the notice: the first space in focus
+#   focus-terminals.png         the project's terminals under its agents, after the "+" opened one
 # Each of these is a check of the run's report (/out/report.md) that fails with its message and the shot it left; a check that
 # waits on another is skipped when it fails. The run fails when
 #   - the window reports errors at the end,
@@ -46,6 +47,7 @@
 #   - no row's "Focus on this space" puts its space in focus, the header in focus does not change the view, the exit does
 #     not end the focus, or the sidebar after the exits differs from the one before the focus,
 #   - the footer in focus does not go to the agent of another space that needs the person, or "All spaces" does not end it,
+#   - in focus the "+" of the agents does not open Herdr's menu of a new tab, or the one of the terminals opens no tab,
 # The dark shots are set up by writing settings.json, never by Settings > Look: a Settings dialog opened after an outside
 # write of settings.json took no click and did not close (seen twice on Herdr 0.1.21; the cause is not proven).
 #   - the harness's own setup breaks (no X display, the layout or the agents plugin does not install or load, the app does
@@ -96,6 +98,9 @@ FOCUS_CHANGES=(110 108)
 # The footer's two rows in focus: "All spaces", and the agents of other spaces that need the person.
 ALL_SPACES=(100 849)
 FOCUS_NEEDS=(100 877)
+# The buttons at the end of the headers in focus that start an agent and a terminal; the second is over one terminal's row.
+NEW_AGENT=(245 554)
+NEW_TERMINAL=(245 777)
 PERMISSION_PROMPT=$(node -p 'require("/agents/replies.json").requests.find(r => r.agent === "claude" && r.name === "permission").prompt')
 SIDEBAR_AREA=268x780+0+46
 WINDOW_W=1440
@@ -771,6 +776,32 @@ show_tab "$HOME_TAB"
   return 0
 }
 unit "in focus the footer tells of an agent of another space that needs the person, and a click goes there" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_focus_needs
+
+check_focus_terminals() {
+
+# --- The project's terminals under its agents: the "+" of the agents opens Herdr's menu, the one of the terminals a new tab.
+local tab
+focus_on "$FIRST_SPACE" focus-terminals || { fails "no row's menu put space $FIRST_SPACE in focus"; return 0; }
+point "${AWAY_POINT[@]}"
+sleep 1
+click_at "${NEW_AGENT[@]}"
+wait_for "the menu of a new agent" 5 status_is 'JSON.stringify(s.overlays).includes("new-menu")' || fails "the + of the agents did not open Herdr's menu"
+sleep 1
+import -window root "$SHOTS/focus-new-agent.png"
+xdotool key Escape
+wait_for "the menu to close" 5 status_is 's.overlays.length === 0'
+tab=$($H status | field tab)
+click_at "${NEW_TERMINAL[@]}"
+wait_for "a new tab in the project" 10 status_is "s.tab !== \"$tab\" && s.space === \"$FIRST_SPACE\"" || fails "the + of the terminals opened no tab in space $FIRST_SPACE"
+point "${AWAY_POINT[@]}"
+sleep 2
+shot focus-terminals "the project's terminals under its agents, the new one in the shown tab"
+app_do tab.close "{\"id\":\"$($H status | field tab)\"}" > /dev/null 2>&1
+leave_focus || fails "the exit in the header did not end the focus"
+show_tab "$HOME_TAB"
+  return 0
+}
+unit "in focus the project's terminals are listed under its agents, and each list starts a new one" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_focus_terminals
 
 check_no_errors() {
 
