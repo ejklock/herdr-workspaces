@@ -17,6 +17,7 @@ import { cardElapsed } from "#ui/pill/running-pill.ts";
 import { drawRequestCard } from "#ui/request/view/draw-request.ts";
 import type { ChatSession, SessionState } from "#chat-view/session.ts";
 import { MAIN_ENTRY } from "#chat-view/subagent-keys.ts";
+import { onOwnWords } from "#chat-view/request-card.ts";
 import { listedSubAgents } from "#chat-view/subagent-lines.ts";
 
 /** What the input area is drawn through. */
@@ -73,6 +74,7 @@ function requestCard(
 ): Element | undefined {
   if (shown === undefined || shown.terminal !== terminal) return undefined;
   frame.attach("request");
+  if (onOwnWords(shown.request, shown.choice)) frame.attach("ownField");
   return drawRequestCard({
     palette,
     width,
@@ -85,6 +87,8 @@ function requestCard(
     note,
     key: (key) => presses.requestKey(key),
     click: (option) => presses.requestOption(option),
+    clickOwn: () => presses.requestOwn(),
+    ownUp: () => presses.requestOwnUp(),
   });
 }
 

@@ -64,7 +64,12 @@ function made(held?: string) {
     session: { state: () => now.state },
     field: { holds: () => now.held, unanswered: () => now.settle },
     fieldNow: () => ({ held: now.held, text: "/he", caret: 3, shell: false, now: 9 }),
-    keyboard: { request: taking("request"), pane: taking("pane"), field: taking("field") },
+    keyboard: {
+      request: taking("request"),
+      pane: taking("pane"),
+      field: taking("field"),
+      ownField: taking("ownField"),
+    },
     composer: {
       card: (terminal, status) => {
         asked.push(["card", terminal, status]);

@@ -41,6 +41,19 @@ const asked = (model: Model): Model => ({
   },
 });
 
+/** The same request, taking the person's own words, with the person on them. */
+const inOwnWords = (model: Model): Model => {
+  const { shown } = model.request;
+  if (shown?.request.kind !== "question") return model;
+  return {
+    ...model,
+    request: {
+      ...model.request,
+      shown: { ...shown, request: { ...shown.request, ownAnswer: true }, choice: { ...shown.choice, highlighted: 0 } },
+    },
+  };
+};
+
 const viewing = (model: Model, shown: string | undefined, pinned?: string): Model => ({
   ...model,
   subAgent: { ...model.subAgent, shown, pinned },
@@ -52,6 +65,7 @@ const chosen = (model: Model, callId: string | undefined): Model =>
 const CASES: readonly { name: string; model: Model; holder: KeyboardHolder }[] = [
   { name: "nothing is shown over the conversation", model: inPane, holder: "field" },
   { name: "a request is shown", model: asked(inChat), holder: "request" },
+  { name: "the person is on their own words for a request", model: inOwnWords(asked(inChat)), holder: "ownField" },
   { name: "a sub-agent is shown in place of the pane", model: viewing(inPane, CALL), holder: "pane" },
   { name: "a request is shown while a sub-agent is", model: asked(viewing(inPane, CALL)), holder: "request" },
   { name: "a sub-agent is shown in the chat", model: viewing(inChat, CALL), holder: "field" },

@@ -185,13 +185,14 @@ describe("closing a chat pane", () => {
       "look cancelled",
       ...smallViews.map(() => "small view released"),
       "session hidden",
-      // The scroll areas of the conversation and of a sub-agent's view.
+      // The scroll areas of the conversation, of a sub-agent's view and of the sub-agents' list.
+      "screen released",
       "screen released",
       "screen released",
       // The card's field, the menu's, the sub-agent view's and the request card's handles, and the own-words field.
       ...Array.from({ length: 5 }, () => "keyboard handle released"),
     ]);
-    assert.deepEqual(areaReleases, [1, 1]);
+    assert.deepEqual(areaReleases, [1, 1, 1]);
   });
 });
 

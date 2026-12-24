@@ -2,9 +2,12 @@
 // and from them what the drawing of the turns, of the sub-agents and of the pictures asks and sends.
 import type { Element, Entity } from "gpui-kit";
 import type { Palette } from "@herdr-ade/look";
+import type { SubAgent } from "@herdr-ade/agent-port";
 import { imageKey } from "#chat-view/images.ts";
 import type { ChatState } from "#chat-view/state.ts";
+import { MAIN_ENTRY } from "#chat-view/subagent-keys.ts";
 import { conversationLook, type ColumnWidth } from "#kernel/options.ts";
+import { highlightedIn } from "#ui/composer/list-update.ts";
 import type { Model } from "#ui/conversation/model.ts";
 import type { ChromeEnv } from "#ui/conversation/view/chrome.ts";
 import type { DrawEnv } from "#ui/conversation/view/draw.ts";
@@ -12,7 +15,7 @@ import type { ChatHandles } from "#ui/conversation/view/handles.ts";
 import type { InputAreaParts } from "#ui/conversation/view/input-area.ts";
 import type { ImagesMsg } from "#ui/images/model.ts";
 import type { ImageEnv } from "#ui/images/view/draw-images.ts";
-import type { SubAgentEnv } from "#ui/sub-agent/view/draw-subagents.ts";
+import type { SubAgentEnv, SubAgentListView } from "#ui/sub-agent/view/draw-subagents.ts";
 
 /** A sub-agent's turns are drawn in place, with no entrance. */
 const NOTHING_ENTERS: ReadonlySet<string> = new Set();
@@ -73,6 +76,33 @@ export const subAgentEnv = ({ model: { app }, handles, palette, width }: ChatDra
   live: (callId) => handles.session.subAgentLive(callId),
   choose: (callId) => handles.between.choose(callId),
 });
+
+/**
+ * How the list of sub-agents stands at this draw: folded, unless the person unfolded it or the keys highlight an entry.
+ * Its scroll follows the highlight.
+ *
+ * @param {ChatDraw} draw - The draw.
+ * @param {readonly SubAgent[]} agents - The sub-agents the list holds.
+ * @param {string | undefined} chosen - The call id of the sub-agent shown; undefined while the main agent is.
+ * @returns {SubAgentListView} What the list is drawn with.
+ */
+export function subAgentListView(
+  { model, handles: { areas, frame } }: ChatDraw,
+  agents: readonly SubAgent[],
+  chosen: string | undefined,
+): SubAgentListView {
+  const entries = [MAIN_ENTRY, ...agents.map((agent) => agent.callId)];
+  const highlighted = highlightedIn(model.composer, entries);
+  const open = model.subAgent.listOpen || highlighted !== undefined;
+  areas.placeList(open ? entries : [], highlighted);
+  return {
+    chosen,
+    highlighted,
+    open,
+    scroll: areas.list,
+    fold: () => frame.send({ type: "subAgent", msg: { type: "list", open: !open } }),
+  };
+}
 
 /**
  * What the drawing asks about the pictures of the source shown, answered by the pictures' part of the model: drawing one

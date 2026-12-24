@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   subAgentsOf,
   type AgentView,
+  type SubAgent,
   type ToolCallItem,
   type ToolView,
   type Turn,
@@ -14,6 +15,7 @@ import {
   elapsedOf,
   firstLine,
   listedSubAgents,
+  statesLabel,
   promptOf,
   statsOf,
   usesAndTime,
@@ -178,16 +180,26 @@ describe("the sub-agents the list under the card shows", () => {
     );
   });
 
-  it("are the newest ones when more than the list holds", () => {
-    const many = Array.from({ length: 10 }, (_unused, index) => agent(`a${index}`));
-    assert.deepEqual(
-      listedSubAgents([turnOf("t", many)], 3).map((entry) => entry.callId),
-      ["call-a7", "call-a8", "call-a9"],
-    );
+  it("are all of them, however many the turn started", () => {
+    const many = Array.from({ length: 30 }, (_unused, index) => agent(`a${index}`));
+    assert.equal(listedSubAgents([turnOf("t", many)]).length, 30);
   });
 
   it("are none when no turn started a sub-agent", () => {
     assert.deepEqual(listedSubAgents([turnOf("t", [person("p")])]), []);
+  });
+});
+
+describe("what the folded list says", () => {
+  const states = (...of: SubAgent["state"][]) => of.map((state) => ({ state }));
+
+  it("counts the sub-agents of each state, those that run first, and leaves out a state with none", () => {
+    assert.equal(
+      statesLabel(states("done", "failed", "running", "done", "failed", "done")),
+      "1 running · 3 done · 2 failed",
+    );
+    assert.equal(statesLabel(states("done")), "1 done");
+    assert.equal(statesLabel([]), "");
   });
 });
 

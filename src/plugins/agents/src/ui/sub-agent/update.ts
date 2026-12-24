@@ -7,7 +7,7 @@
 import type { AreaLook } from "#ui/scroll/model.ts";
 import { followArea, followAsked, newestAsked } from "#ui/scroll/update.ts";
 import { pinnedStep } from "#ui/sub-agent/pinned.ts";
-import type { SubAgentModel, SubAgentMsg, SubAgentStep } from "#ui/sub-agent/model.ts";
+import type { PinnedLook, SubAgentModel, SubAgentMsg, SubAgentStep } from "#ui/sub-agent/model.ts";
 
 /** The model as it is, with nothing to do. */
 const unmoved = (model: SubAgentModel): SubAgentStep => [model, []];
@@ -27,6 +27,16 @@ function chosen(model: SubAgentModel, callId: string | undefined): SubAgentStep 
   if (model.pinned !== undefined || callId === model.shown) return unmoved(model);
   return [{ ...model, shown: callId, turnsDrawn: undefined, following: true }, [{ type: "subAgent.open", callId }]];
 }
+
+/** The list under the card as the person left it, unfolded or folded. */
+const listed = (model: SubAgentModel, open: boolean): SubAgentStep =>
+  open === model.listOpen ? unmoved(model) : [{ ...model, listOpen: open }, []];
+
+/** A pane opened for a sub-agent asks for earlier turns while the loaded ones do not name it. */
+const watched = (model: SubAgentModel, { found, earlier }: PinnedLook): SubAgentStep =>
+  model.pinned !== undefined && pinnedStep(found, earlier).loadEarlier
+    ? [model, [{ type: "subAgent.loadEarlier" }]]
+    : unmoved(model);
 
 /** Another count of turns drawn, which a view that follows its newest row goes on to show. */
 function drawnWith(model: SubAgentModel, turns: number): SubAgentStep {
@@ -56,14 +66,14 @@ export function updateSubAgent(model: SubAgentModel, msg: SubAgentMsg): SubAgent
       return pinnedTo(model, msg.callId);
     case "choose":
       return chosen(model, msg.callId);
+    case "list":
+      return listed(model, msg.open);
     case "drawn":
       return drawnWith(model, msg.turns);
     case "look":
       return looked(model, msg.area);
     case "watch":
-      return model.pinned !== undefined && pinnedStep(msg.found, msg.earlier).loadEarlier
-        ? [model, [{ type: "subAgent.loadEarlier" }]]
-        : unmoved(model);
+      return watched(model, msg);
     case "paneButton":
       return [model, [{ type: "subAgent.openInPane", callId: msg.callId }]];
     case "answered":
