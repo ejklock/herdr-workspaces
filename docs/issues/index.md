@@ -22,7 +22,6 @@
 * [0063 — The workspaces plugin keeps the sidebar and stops holding what other plugins own](0063-the-workspaces-plugin-keeps-the-sidebar-and-stops-holding-what-other-plugins-own.md) - open
 * [0064 — Google's Antigravity CLI gets a chat and usage through its own adapter](0064-google-s-antigravity-cli-gets-a-chat-and-usage-through-its-own-adapter.md) - open
 * [0066 — Agents shown as chats keep their space when the app restarts](0066-agents-shown-as-chats-keep-their-space-when-the-app-restarts.md) - open
-* [0078 — A chat off screen costs the app little](0078-a-chat-off-screen-costs-the-app-little.md) - open
 
 ## Closed
 
@@ -79,3 +78,4 @@
 * [0071 — The request card's own-answer field takes text at a click](0071-the-request-card-s-own-answer-field-takes-text-at-a-click.md) - closed
 * [0072 — The list of sub-agents under the card folds and scrolls](0072-the-list-of-sub-agents-under-the-card-folds-and-scrolls.md) - closed
 * [0073 — The chat reads a tool's output once and never inside a draw](0073-the-chat-reads-a-tool-s-output-once-and-never-inside-a-draw.md) - closed
+* [0078 — A chat off screen costs the app little](0078-a-chat-off-screen-costs-the-app-little.md) - closed
