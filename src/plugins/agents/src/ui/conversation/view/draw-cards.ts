@@ -113,10 +113,7 @@ function callIcon(content: CallContent): string {
 /** The icon's color: muted once the call ran, the blocked color for a failure, the working color pulsing while it runs. */
 function callIconOf(env: ToolDrawEnv, row: ToolCallRow): Element {
   const color = row.result === undefined ? "working" : row.result.failed ? "blocked" : "muted";
-  const mark = div()
-    .id(`${row.id}-mark`)
-    .flex_shrink_0()
-    .child(icon(env.palette, callIcon(row.content), color));
+  const mark = icon(env.palette, callIcon(row.content), color).id(`${row.id}-mark`);
   return row.result === undefined ? mark.loop("opacity", STATUS_PULSE) : mark;
 }
 

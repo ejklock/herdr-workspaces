@@ -82,10 +82,10 @@ const flat = (env: SubAgentEnv): boolean => env.look === "terminal";
 
 /** The dot before a sub-agent's type: its state's color, pulsing while it runs; a ring when `hollow`. */
 function dot(env: SubAgentEnv, id: string, state: SubAgentState, hollow = false): Element {
-  const base = div().id(id).size(DOT).flex_shrink_0().rounded_full();
+  const color = env.palette.get(SUB_AGENT_STATE_THEME_KEYS[state]);
   const mark = hollow
-    ? base.border(1).border_color(env.palette.get(SUB_AGENT_STATE_THEME_KEYS[state]))
-    : base.bg(env.palette.get(SUB_AGENT_STATE_THEME_KEYS[state]));
+    ? svg("mods/chat-view/ring.svg").id(id).size(DOT).flex_shrink_0().text_color(color)
+    : div().id(id).size(DOT).flex_shrink_0().rounded_full().bg(color);
   return state === "running" ? mark.loop("opacity", STATUS_PULSE) : mark;
 }
 

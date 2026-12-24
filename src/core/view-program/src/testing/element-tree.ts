@@ -141,3 +141,31 @@ export function findNode(tree: ElementNode | string, accepts: (node: ElementNode
   }
   return undefined;
 }
+
+/** What on an element keeps Herdr from fading it in the drawn window: it paints more than the one box or icon that fades. */
+const PAINTED_BESIDE = ["border_color", "shadow"];
+const CHANGES_WITH = ["hover", "active", "focus", "transition", "spring", "frames"];
+
+/** Whether the one loop of an element fades what Herdr can fade in the window it has drawn. */
+function fadesInPlace({ tag, calls, children }: ElementNode): boolean {
+  const has = (name: string): boolean => calls.some((made) => made.name === name);
+  const loops = calls.filter((made) => made.name === "loop");
+  if (loops.length !== 1 || loops[0]?.args[0] !== "opacity" || PAINTED_BESIDE.some(has)) return false;
+  if (tag === "svg") return !has("bg");
+  return tag === "div" && children.length === 0 && has("bg") && !CHANGES_WITH.some(has);
+}
+
+/**
+ * Finds the elements whose loop has Herdr build their whole view again thirty times a second. Herdr after 0.1.21 (its commits
+ * 8d9b03b7 and 31788417) changes only the opacity in the window it has drawn, for an icon with nothing else painted and for a
+ * box with a background and nothing in it; 0.1.21 itself builds the view again for every loop. One such element on screen
+ * costs the same as many, so a view gains only when it has none.
+ *
+ * @param {ElementNode | string} tree - What `elementTree` returned.
+ * @returns {ElementNode[]} The elements, in drawing order; none when every loop is one Herdr can change in place.
+ */
+export function redrawingLoops(tree: ElementNode | string): ElementNode[] {
+  if (typeof tree === "string") return [];
+  const own = tree.calls.some((made) => made.name === "loop") && !fadesInPlace(tree) ? [tree] : [];
+  return [...own, ...tree.children.flatMap(redrawingLoops)];
+}
