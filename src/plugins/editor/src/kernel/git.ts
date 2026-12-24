@@ -8,6 +8,9 @@ export const READ_FLAGS: readonly string[] = [
   "core.fsmonitor=false",
   "-c",
   "diff.autoRefreshIndex=false",
+  // A diff run in a subfolder names every changed file from the root, whatever the user's config says.
+  "-c",
+  "diff.relative=false",
 ];
 
 /** What a failed git command printed: git splits its report between stderr (a pull's fetch summary) and stdout (its conflict), so both are kept, stderr first; with neither, the exit code. */
