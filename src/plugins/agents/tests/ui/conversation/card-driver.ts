@@ -132,22 +132,22 @@ export async function dropFiles(chat: Chat, paths: readonly string[]): Promise<v
   assert.ok(attached(), `the card drew no chip for every one of ${paths.join(", ")}`);
 }
 
-/** Enter in the field. */
-export function enter(chat: Chat): void {
-  fieldOf(chat).handlers.get("submit")?.({ shift: false }, chat.cx);
+/** Dispatches the action, as the keystroke bound to it does, to the element of the tree that listens for it. */
+export function dispatch(tree: ElementNode, action: string, cx: Cx): void {
+  const listens = (node: ElementNode) =>
+    node.calls.find((call) => call.name === "on_action" && call.args[0] === action);
+  const listener = findNode(tree, (node) => listens(node) !== undefined);
+  const handler = listener === undefined ? undefined : listens(listener)?.args.at(-1);
+  assert.equal(typeof handler, "function", `nothing listens to ${action}`);
+  (handler as (payload: unknown, cx: Cx) => void)({}, cx);
 }
 
-/** Cmd or Ctrl and Enter in the field: the element that listens for that action is the one with one action and a key context. */
-export function enterWithModifier(chat: Chat): void {
-  const tree = drawn(chat.view, chat.cx);
-  const listener = findNode(
-    tree,
-    (node) =>
-      node.calls.some((call) => call.name === "key_context") &&
-      node.calls.filter((call) => call.name === "on_action").length === 1,
-  );
-  handlerOf(listener, "on_action")({}, chat.cx);
-}
+/** Enter in the field, with no menu and no list open that takes it. */
+export const enter = (chat: Chat): void => dispatch(drawn(chat.view, chat.cx), "chat-card.send", chat.cx);
+
+/** Cmd or Ctrl and Enter in the field. */
+export const enterWithModifier = (chat: Chat): void =>
+  dispatch(drawn(chat.view, chat.cx), "chat-card.send-other", chat.cx);
 
 /** Esc as the root of the draw made now hears it, kept to be pressed later. */
 export function keptEscape(chat: Chat): () => void {

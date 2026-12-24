@@ -430,7 +430,7 @@ describe("each key of the list in the empty field", () => {
     assert.equal(model.highlighted, undefined);
     assert.deepEqual(
       commands.filter((command) => command.type !== "composer.readList"),
-      [{ type: "composer.enterKey", text: "" }],
+      [{ type: "composer.enterKey", terminal: "t1", text: "" }],
     );
   });
 

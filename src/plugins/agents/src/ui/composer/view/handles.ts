@@ -73,7 +73,6 @@ export function makeComposerField(placeholder: string, maxRows: number): Compose
     made.on("focus", said(true));
     made.on("blur", said(false));
     made.on("change", () => events?.changed(made.value()));
-    made.on("submit", (event) => events?.submitted(event.shift === true, made.value()));
     made.on("paste_other", () => events?.pastedOther());
     return made;
   };

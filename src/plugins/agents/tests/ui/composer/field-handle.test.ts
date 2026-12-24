@@ -20,7 +20,6 @@ function listener(): { events: FieldEvents; heard: string[] } {
     heard,
     events: {
       changed: () => undefined,
-      submitted: () => undefined,
       focused: (focused) => void heard.push(`focused ${focused}`),
       pastedOther: () => undefined,
     },

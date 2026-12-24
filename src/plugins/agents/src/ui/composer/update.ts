@@ -7,7 +7,7 @@ import { shownOf } from "#chat-view/pending.ts";
 import type { SessionState } from "#chat-view/session.ts";
 import { editedField, isHistoryMsg, updateHistory } from "#ui/composer/history-update.ts";
 import { isListMsg, updateList, withoutHighlight } from "#ui/composer/list-update.ts";
-import { followed, isMenuMsg, pressedKey, updateMenu } from "#ui/composer/menu-update.ts";
+import { followed, isMenuMsg, updateMenu } from "#ui/composer/menu-update.ts";
 import type {
   ComposerCommand,
   ComposerModel,
@@ -141,7 +141,7 @@ export function updateComposer(model: ComposerModel, msg: ComposerMsg, parent: S
 }
 
 /** What the field tells the program. */
-type FieldMsg = Extract<ComposerMsg, { type: "fieldChanged" | "fieldSubmitted" | "fieldFocused" | "fieldSeen" }>;
+type FieldMsg = Extract<ComposerMsg, { type: "fieldChanged" | "fieldFocused" | "fieldSeen" }>;
 
 const isFieldMsg = (msg: ComposerMsg): msg is FieldMsg => msg.type.startsWith("field");
 
@@ -155,12 +155,6 @@ function updateField(model: ComposerModel, msg: FieldMsg): Step {
     }
     case "fieldFocused":
       return [msg.focused === model.focused ? model : { ...model, focused: msg.focused }, []];
-    case "fieldSubmitted": {
-      const next = followed(model, msg.menu);
-      if (msg.shift) return [next.model, next.reads];
-      const [after, commands] = pressedKey(next.model, "enter", msg.text);
-      return [after, [...next.reads, ...commands]];
-    }
     case "fieldSeen":
       return [model, fieldCommands(msg)];
   }

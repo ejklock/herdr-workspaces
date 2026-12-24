@@ -1,11 +1,9 @@
 // The composer's text field as a program sees it: what the field tells the program, and what the program asks of the field.
 // Pure: the kit's retained text state sits behind it, in `view/handles.ts`, so a program and its tests never load the kit's field.
 
-/** What the field tells the program: its text changed, Enter was pressed, it gained or lost the keyboard, or a paste held no text. */
+/** What the field tells the program: its text changed, it gained or lost the keyboard, or a paste held no text. */
 export type FieldEvents = {
   readonly changed: (text: string) => void;
-  /** Enter was pressed with or without Shift, and the text the field held then. */
-  readonly submitted: (shift: boolean, text: string) => void;
   readonly focused: (focused: boolean) => void;
   readonly pastedOther: () => void;
 };

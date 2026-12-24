@@ -15,6 +15,7 @@ import { ENTER, ENTER_RISE, FOLD, STATUS_PULSE, TOOL_RAN_THEME_KEY, type Palette
 import { images, type ImageEnv } from "#ui/images/view/draw-images.ts";
 import { SMALL_TEXT, SPACE, icon } from "#ui/conversation/view/primitives.ts";
 import type { PendingMessage } from "#chat-view/pending.ts";
+import { sentRowKey } from "#ui/scroll/model.ts";
 import {
   type Disclosure,
   type EditRow,
@@ -128,7 +129,8 @@ function person(env: DrawEnv, row: PersonRow): Element {
 /**
  * A message just sent that the transcript does not hold yet: the person's bubble with its text in the muted color, the
  * names of the files that went with it, and "Sending…" under it, in the column of a turn at the end of the conversation.
- * The bubble's id is the message's own, which stays while it is pending whatever lands before it.
+ * The bubble's id is the message's own, which stays while it is pending whatever lands before it. It enters as a turn that
+ * arrived does.
  */
 export function drawPending(env: DrawEnv, message: PendingMessage): Element {
   // On the accent, the muted color would not read: the cards look fades the whole bubble instead.
@@ -148,8 +150,7 @@ export function drawPending(env: DrawEnv, message: PendingMessage): Element {
     .max_w("100%")
     .child(bubble)
     .child(muted(env, PENDING_LABEL, SMALL_TEXT));
-  return v_flex()
-    .id(`pending-message-${message.id}`)
+  return entrance(v_flex().id(`pending-message-${message.id}`), env.entering.has(sentRowKey(message)))
     .w_full()
     .max_w(env.width)
     .child(h_flex().w_full().pl(BUBBLE_FREE_SIDE).justify_end().child(sending));
@@ -475,22 +476,24 @@ function draw(env: DrawEnv, row: ChatRow | FoldedRow): Element {
   }
 }
 
+/** A row of the conversation's column that is drawn faded and a little below its place while it waits, and moves to it after. */
+const entrance = (row: Element, waiting: boolean): Element =>
+  row
+    .relative()
+    .opacity(waiting ? 0 : 1)
+    .top(waiting ? ENTER_RISE : 0)
+    .transition("opacity", ENTER)
+    .transition("top", ENTER);
+
 /**
  * One turn: its rows in a column. A turn that has just arrived is drawn faded and a little below its place, and moves
  * to its place when `env.entering` no longer holds it.
  */
 export function drawTurn(env: DrawEnv, turn: TurnRows): Element {
-  const entering = env.entering.has(turn.id);
-  return v_flex()
-    .id(`turn-${turn.id}`)
+  return entrance(v_flex().id(`turn-${turn.id}`), env.entering.has(turn.id))
     .w_full()
     .max_w(env.width)
     .gap(SPACE.medium)
-    .relative()
-    .opacity(entering ? 0 : 1)
-    .top(entering ? ENTER_RISE : 0)
-    .transition("opacity", ENTER)
-    .transition("top", ENTER)
     .on_size_change((size, cx) => env.columnMeasured(size.width, cx))
     .children(turn.rows.map((row) => draw(env, row)));
 }

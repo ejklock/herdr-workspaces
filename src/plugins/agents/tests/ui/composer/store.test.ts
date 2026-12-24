@@ -1500,7 +1500,7 @@ describe("a send over text already in the terminal's prompt", () => {
     assert.equal(heldCard(composer), undefined);
   });
 
-  it("shows the pending message as soon as the screen was read, without waiting for the send to end", async () => {
+  it("shows the pending message at the press, without waiting for the screen to be read or the send to end", async () => {
     const made = withPromptReading(screenOf("empty.txt"));
     const { composer, changes } = made;
     const inFlight = held();
@@ -1509,9 +1509,10 @@ describe("a send over text already in the terminal's prompt", () => {
       args[0] === "send" ? inFlight.answer(args) : typeof before === "function" ? before(args) : Promise.resolve(OK);
     composer.edit("t1", "hi");
     const press = composer.press("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
+    assert.deepEqual(texts(composer, "t1", view(EARLIER)), ["hi"]);
+    assert.equal(changes(), 1);
     await settle();
     assert.deepEqual(texts(composer, "t1", view(EARLIER)), ["hi"]);
-    assert.equal(changes(), 2);
     inFlight.release();
     await press;
   });
@@ -2286,7 +2287,7 @@ describe("a message typed while the agent works", () => {
     );
   });
 
-  it("is not queued while a send is in flight, which keeps the draft", async () => {
+  it("is queued while a send is in flight, and stays there once that landed", async () => {
     const { composer, answer } = setup();
     const inFlight = held();
     answer.next = inFlight.answer;
@@ -2294,10 +2295,10 @@ describe("a message typed while the agent works", () => {
     const sending = composer.submit("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
     composer.edit("t1", "second");
     await composer.submitOther("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
-    assert.deepEqual(rows(composer), []);
-    assert.equal(composer.draft("t1"), "second");
+    assert.equal(composer.draft("t1"), "");
     inFlight.release();
     await sending;
+    assert.deepEqual(rows(composer), ["second"]);
   });
 
   it("still stops the agent for an empty draft, whichever the switch says, and the empty draft queues nothing", async () => {
@@ -3333,7 +3334,7 @@ describe("a queued message whose send is answered with a failure", () => {
 });
 
 describe("the buttons of a queued row", () => {
-  const row = (state: "waiting" | "sending" | "unknown", issued = false) => ({
+  const row = (state: "waiting" | "next" | "sending" | "unknown", issued = false) => ({
     id: 1,
     text: "one",
     files: [],
@@ -3347,6 +3348,15 @@ describe("the buttons of a queued row", () => {
       edit: true,
       remove: true,
       sendNow: true,
+    });
+  });
+
+  it("say the message goes next, with no Send now, while it follows the send in flight", () => {
+    assert.deepEqual(queuedActions(row("next")), {
+      note: "Queued · sends next",
+      edit: true,
+      remove: true,
+      sendNow: false,
     });
   });
 

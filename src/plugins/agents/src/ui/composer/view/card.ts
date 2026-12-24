@@ -104,10 +104,21 @@ export const LIST_PANE_BINDINGS: readonly { keystroke: string; action: string; c
 }));
 
 /**
- * The key context the field's wrapper always takes, which Cmd+Enter (Ctrl+Enter off macOS) is bound to, so the
+ * The key context the field's wrapper always takes, which Enter and Cmd+Enter (Ctrl+Enter off macOS) are bound to, so the
  * keystroke reaches the card before the text field inserts a line.
  */
 export const SEND_CONTEXT = "ChatCardField";
+
+/** The action Enter dispatches: the send, as the card's switch and button say. */
+export const SEND_ACTION = "chat-card.send";
+
+/**
+ * The key binding of Enter in the field. The field's own Enter puts a line break at the caret and says "submit" after it,
+ * Shift or not (seen in Herdr 0.1.21), so a send heard from there showed a second line and carried it. Shift+Enter has
+ * no binding here and stays the field's. Bound before the keys of the menu and the list, whose Enter then wins while
+ * they are open.
+ */
+export const SEND_BINDING = { keystroke: "enter", action: SEND_ACTION, context: `${SEND_CONTEXT} > Input` } as const;
 
 /** The action the Cmd/Ctrl+Enter keystroke dispatches: the send that Enter does not do. */
 export const SEND_OTHER_ACTION = "chat-card.send-other";
@@ -178,6 +189,8 @@ export type CardEnv = {
   modifier: string;
   /** Pressed on a side of the Steer and Queue switch. */
   setMode(mode: SendMode, cx: Context): void;
+  /** Enter was pressed in the field, with no Shift and no menu or list open that takes it. */
+  enter(cx: Context): void;
   /** Cmd/Ctrl+Enter was pressed in the field: the send that Enter does not do. */
   sendOther(cx: Context): void;
   /** Pressed on the attach button. */
@@ -662,6 +675,7 @@ function fieldBox(env: CardEnv): Element {
   return div()
     .w_full()
     .key_context(SEND_CONTEXT)
+    .on_action(SEND_ACTION, (_event, cx) => env.enter(cx))
     .on_action(SEND_OTHER_ACTION, (_event, cx) => env.sendOther(cx))
     .child(field);
 }

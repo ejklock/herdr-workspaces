@@ -86,7 +86,7 @@ class CompletionMenu {
 
   press(key: MenuKey): MenuPress {
     const open = this.view().kind !== "closed";
-    const commands = this.send({ type: "menuKey", key, text: this.draft, seen: this.seen() });
+    const commands = this.send({ type: "menuKey", key, terminal: TERMINAL, text: this.draft, seen: this.seen() });
     return this.pressed(commands, open);
   }
 

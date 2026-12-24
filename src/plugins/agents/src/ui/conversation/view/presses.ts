@@ -36,7 +36,7 @@ export type PressParts = {
 
 /** The presses of the input card, of its menu and of the messages queued behind a turn. */
 export type CardPresses = {
-  /** One of the menu's keys: the menu picks, moves or closes, or leaves Enter to be sent as it always was. */
+  /** One of the menu's keys, or Enter with the menu closed: the menu picks, moves or closes, or leaves Enter to be sent. */
   readonly menuKey: (key: MenuKey) => void;
   /** A click on the menu's row drawn at the index: picks it. */
   readonly menuRow: (index: number) => void;
@@ -136,7 +136,7 @@ function cardPresses(parts: PressParts): CardPresses {
       const seen = between.menuSeen();
       // The menu's Esc is that press's whole action: the chat's own Esc, should the same press reach it, does nothing.
       if (key === "escape") send({ type: "escapeTaken", at: seen.now });
-      send({ type: "menuKey", key, text: text(), seen });
+      send({ type: "menuKey", key, terminal: between.terminal(), text: text(), seen });
     },
     menuRow: (index) => send({ type: "menuRow", index }),
     card: (button) => send({ type: "press", text: text(), button, ...between.target() }),

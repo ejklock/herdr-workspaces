@@ -349,18 +349,19 @@ describe("a second press while the first send has not answered", () => {
 });
 
 describe("a press followed by typing before its command runs", () => {
-  it("sends nothing and keeps the card enabled, and a press after it sends what was typed once", async () => {
+  it("sends the text of the press, and a press after it sends what was typed since, each once", async () => {
     const chat = await chatIn("idle");
     type(chat, "hello");
     enter(chat);
     type(chat, "hello and more");
     await settled(chat);
-    assert.deepEqual(sends(), []);
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
+    assert.equal(fieldOf(chat).text, " and more");
     assert.equal(works(drawn(chat.view, chat.cx), "Send"), true);
     enter(chat);
-    await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    await drawnUntil(chat.view, chat.cx, () => sends().length > 1);
     await settled(chat);
-    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello and more"]]);
+    assert.deepEqual(sends().slice(1), [["send", chat.terminal, "--", " and more"]]);
   });
 });
 
