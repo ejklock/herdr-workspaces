@@ -190,7 +190,7 @@ export function pendingBefore(
 }
 
 /**
- * The machine a terminal is on.
+ * The machine a terminal or a pane is on.
  *
  * @param {string} terminal - The terminal's address: `<machine>/<id>` on another machine, a bare id on this computer.
  * @returns {string | null} The machine's name, or null for this computer.
@@ -198,6 +198,26 @@ export function pendingBefore(
 function machineOf(terminal: string): string | null {
   const slash = terminal.lastIndexOf("/");
   return slash > 0 ? terminal.slice(0, slash) : null;
+}
+
+/**
+ * The chat panes that were closed: known, not listed, and of a machine whose panes are listed. The panes of another
+ * machine come later than this computer's after a start and go while it is away, so a chat pane missing then is not gone.
+ *
+ * @param {ReadonlyMap<string, string>} chats - Each chat pane the toggle knows, with its terminal.
+ * @param {readonly PaneRow[]} panes - Every pane, as listed now.
+ * @param {readonly MachineState[]} machines - The machines, each with its layout state.
+ * @returns {readonly string[]} The ids of the chat panes to forget.
+ */
+export function closedChats(
+  chats: ReadonlyMap<string, string>,
+  panes: readonly PaneRow[],
+  machines: readonly MachineState[],
+): readonly string[] {
+  const listed = new Set(panes.map((row) => row.pane));
+  const ready = new Set(machines.filter(({ layout }) => layout === "ready").map(({ name }) => name));
+  const told = new Set(panes.map((row) => machineOf(row.pane)).filter((name) => ready.has(name)));
+  return [...chats.keys()].filter((pane) => !listed.has(pane) && told.has(machineOf(pane)));
 }
 
 /**

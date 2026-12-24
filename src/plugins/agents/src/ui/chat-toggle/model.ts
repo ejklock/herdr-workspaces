@@ -56,6 +56,8 @@ export type ToggleMsg =
       readonly unsaved: boolean;
       /** The terminals with a pane again whose intent a repair that threw left to the next instance. */
       readonly placed: readonly string[];
+      /** The machines, each with its layout state: the panes of one that is not ready are not listed. */
+      readonly machines: readonly MachineState[];
     }
   | {
       /** A look at the intents left. */

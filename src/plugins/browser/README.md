@@ -23,6 +23,7 @@ npm run build         # copies Herdr .d.ts into the root types/, type checks src
 npm run emit          # the bundling alone, with no type check and no Herdr install needed
 npm run typecheck     # checks src/ against Herdr .d.ts and tests/ against @types/node
 npm test              # runs the plugin unit and import-boundary suite
+npm run test:heavy    # runs the tests that start real shells and processes, about five minutes
 npm run install:files # builds and copies build/browser/mods/browser into ~/.config/herdr-app/mods/browser
 ```
 

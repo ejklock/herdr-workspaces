@@ -19,7 +19,8 @@
     "emit": "npm run assemble && bin/emit",
     "pretypecheck": "sh ../../../bin/plugin/copy-types",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test"
+    "test": "node ../../../bin/run-tests.mjs unit",
+    "test:heavy": "node ../../../bin/run-tests.mjs heavy"
   },
   "dependencies": {
     "@herdr-ade/kernel": "*",

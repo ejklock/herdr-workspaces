@@ -2,6 +2,6 @@
   "extends": "./tsconfig.json",
   "compilerOptions": { "types": ["node"], "rootDir": ".", "noEmit": true, "paths": {} },
   "files": ["../../../types/gpui-kit.d.ts"],
-  "include": ["tests/**/*.ts"],
+  "include": ["tests/**/*.ts", "tests-heavy/**/*.ts"],
   "exclude": []
 }

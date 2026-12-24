@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { bundle } from "./bundle.mjs";
+import { bundle } from "../../bin/plugin/bundle.mjs";
 
 const repo = resolve(import.meta.dirname, "..", "..");
 const RUNTIME_MODULES = ["gpui-kit", "gpui-base", "herdr"];

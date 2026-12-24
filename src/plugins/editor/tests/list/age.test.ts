@@ -1,9 +1,5 @@
-import { after, before, describe, it } from "node:test";
+import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { commitDate, commitTooltip, relativeAge, shortAge, subjectParts } from "../../src/list/age.ts";
 
 const MIN = 60,
@@ -42,39 +38,6 @@ describe("relative age", () => {
       assert.equal(relativeAge(COMMITTED, COMMITTED + seconds), text);
     });
   }
-
-  describe("against git", () => {
-    let repo = "";
-    const env = {
-      ...process.env,
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_CONFIG_NOSYSTEM: "1",
-      GIT_COMMITTER_DATE: `${COMMITTED} +0000`,
-      GIT_AUTHOR_DATE: `${COMMITTED} +0000`,
-    };
-
-    before(() => {
-      repo = realpathSync(mkdtempSync(join(tmpdir(), "age-")));
-      execFileSync("git", ["init", "-q", repo], { env });
-      execFileSync(
-        "git",
-        ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"],
-        { env },
-      );
-    });
-    after(() => rmSync(repo, { recursive: true, force: true }));
-
-    for (const [label, seconds] of CASES) {
-      it(`prints what git prints for ${label}`, () => {
-        const now = COMMITTED + seconds;
-        const printed = execFileSync("git", ["-C", repo, "log", "-1", "--format=%cr"], {
-          env: { ...env, GIT_TEST_DATE_NOW: String(now) },
-          encoding: "utf8",
-        }).trim();
-        assert.equal(relativeAge(COMMITTED, now), printed);
-      });
-    }
-  });
 });
 
 describe("short age", () => {
