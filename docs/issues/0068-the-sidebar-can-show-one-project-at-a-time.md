@@ -2,7 +2,7 @@
 type: Issue
 title: The sidebar can show one project at a time
 description: "Focus turns the sidebar into one project's own: its files, agents and terminals, with a notice for the others."
-status: open
+status: closed
 timestamp: 2026-12-24T02:48:58Z
 ---
 
@@ -32,7 +32,7 @@ With several projects in one window their spaces, agents and terminals are liste
 
 ### Plan
 
-- S1: focus is entered from the space's menu and left from the header; the sidebar shows the space's files and, under them, its agents | files: layouts/Workspaces.json, src/plugins/workspaces/src/kernel/, src/plugins/workspaces/src/ui/chrome/, src/plugins/workspaces/src/ui/agents/, src/plugins/workspaces/src/ui/menu/, src/plugins/workspaces/src/roles/, src/plugins/workspaces/tests/, test/agents/ | after: none | proof: `sh test/agents/run.sh sidebar` 46/46 in real Herdr, the check "Focus on this space shows one project's files and agents"; the restart of A2 is read from the shared state, not run
+- S1: focus is entered from the space's menu and left from the header; the sidebar shows the space's files and, under them, its agents | files: layouts/Workspaces.json, src/plugins/workspaces/src/kernel/, src/plugins/workspaces/src/ui/chrome/, src/plugins/workspaces/src/ui/agents/, src/plugins/workspaces/src/ui/menu/, src/plugins/workspaces/src/roles/, src/plugins/workspaces/tests/, test/agents/ | after: none | proof: `sh test/agents/run.sh sidebar` 50/50 in real Herdr, the checks "Focus on this space shows one project's files and agents" and "the focus outlives a restart of the window"
 - S2: the footer in focus goes back to all spaces and tells of agents of other spaces that need the person | files: src/plugins/workspaces/src/ui/chrome/, src/plugins/workspaces/src/ui/status/, src/plugins/workspaces/src/roles/ | after: S1 | proof: `sh test/agents/run.sh sidebar` 47/47 in real Herdr, the check "in focus the footer tells of an agent of another space that needs the person, and a click goes there"
 - S3: the terminals of the space under its agents, each list with a `+` | files: src/plugins/workspaces/src/ui/agents/, src/plugins/workspaces/src/ui/chrome/, src/plugins/workspaces/src/adapters/ | after: S1 | proof: `sh test/agents/run.sh sidebar` 48/48 in real Herdr, the check "in focus the project's terminals are listed under its agents, and each list starts a new one"
 - S4: the name in the header changes project, the space card has a focus icon, and `workspaces.focus-space` can have a key | files: src/plugins/workspaces/src/ui/chrome/, src/plugins/workspaces/src/ui/spaces/, src/plugins/workspaces/src/ui/menu/ | after: S1 | proof: `sh test/agents/run.sh sidebar` 49/49 in real Herdr, the check "the focus starts from a space's card, moves to another project from its name, and answers its key command"

@@ -28,6 +28,7 @@
 #   focus-projects.png          the list of projects the name in the header opens
 #   focus-changed.png           another project in focus, chosen in that list
 #   focus-key-off.png           after the key command: every space again
+#   focus-after-restart.png     the second space still in focus after the app quit and started again
 # Each of these is a check of the run's report (/out/report.md) that fails with its message and the shot it left; a check that
 # waits on another is skipped when it fails. The run fails when
 #   - the window reports errors at the end,
@@ -54,6 +55,7 @@
 #   - in focus the "+" of the agents does not open Herdr's menu of a new tab, or the one of the terminals opens no tab,
 #   - the button on a space's card does not put it in focus, the list in the header does not move the focus to another
 #     project, or the key command does not end it and start it again,
+#   - after a restart of the app the window shows another space, or the sidebar is no longer the one in focus,
 # The dark shots are set up by writing settings.json, never by Settings > Look: a Settings dialog opened after an outside
 # write of settings.json took no click and did not close (seen twice on Herdr 0.1.21; the cause is not proven).
 #   - the harness's own setup breaks (no X display, the layout or the agents plugin does not install or load, the app does
@@ -848,6 +850,36 @@ show_tab "$HOME_TAB"
   return 0
 }
 unit "the focus starts from a space's card, moves to another project from its name, and answers its key command" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_focus_change
+
+check_focus_restart() {
+
+# --- The focus outlives the window: the app quits with the second space in focus and starts again. The core keeps the
+# terminals meanwhile, so what comes back is the same project, drawn the same way, and its exit still works.
+local kept
+focus_on "$OTHER_SPACE" focus-restart || { fails "no row's menu put space $OTHER_SPACE in focus"; return 0; }
+sleep 2
+shot focus-before-restart "the second space in focus, before the app quits"
+pkill -f "^$H\$" || harness_fails "no app to quit"
+wait_for "the app to quit" 30 bash -c "! $H status > /dev/null 2>&1" || harness_fails "the app did not quit"
+setsid nohup "$H" >> /tmp/app.log 2>&1 &
+wait_for "the app window after the restart" 60 "$H" status || harness_fails "the app did not start again"
+wait_for "the Workspaces layout after the restart" 30 status_is 's.layout === "Workspaces" && s.overlays.length === 0' || harness_fails "the layout did not load again"
+WINDOW=$(xdotool search --onlyvisible --name Herdr | head -1)
+xdotool windowsize "$WINDOW" 1440 900
+wait_for "space $OTHER_SPACE after the restart" 10 status_is "s.space === \"$OTHER_SPACE\"" || fails "after the restart the window shows space $($H status | field space), not $OTHER_SPACE"
+focus_flag_is true || fails "the restart ended the focus"
+point "${AWAY_POINT[@]}"
+sleep 3
+shot focus-after-restart "the same space in focus, after the restart"
+kept=$(differs "$SHOTS/focus-before-restart.png" "$SHOTS/focus-after-restart.png" "$SIDEBAR_AREA")
+echo "focus: $kept pixels of the sidebar differ between the shots before and after the restart"
+[ "$kept" -lt "$STYLE_PIXELS" ] || fails "after the restart the sidebar in focus differs in $kept pixels from the one before (under $STYLE_PIXELS)"
+leave_focus || fails "after the restart the exit in the header did not end the focus"
+app_do space.select "{\"id\":\"$FIRST_SPACE\"}" > /dev/null 2>&1
+show_tab "$HOME_TAB"
+  return 0
+}
+unit "the focus outlives a restart of the window" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_focus_restart
 
 check_no_errors() {
 
