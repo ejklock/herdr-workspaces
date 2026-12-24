@@ -32,6 +32,12 @@ describe("the agents list's adapters", () => {
     ]);
   });
 
+  it("open a tab in a space through Herdr's run", () => {
+    const { adapters, host } = rig();
+    adapters.newTab({ type: "newTab", space: "s1" });
+    assert.deepEqual(host, [{ verb: "run", name: "tab.new", args: { space: "s1" } }]);
+  });
+
   it("open Settings at a section, open an overlay, close one and share a value through Herdr", () => {
     const { adapters, host } = rig();
     adapters.openSettings({ type: "openSettings", section: "look" });
@@ -72,12 +78,13 @@ describe("the agents list's adapters", () => {
       adapters.closeOverlay({ type: "closeOverlay", id: "o1" }),
       adapters.openSettings({ type: "openSettings", section: "look" }),
       adapters.openOverlay({ type: "openOverlay", spec }),
+      adapters.newTab({ type: "newTab", space: "s1" }),
       adapters.toggleSidebar({ type: "toggleSidebar" }),
       adapters.savePins({ type: "savePins", pins: [] }),
       adapters.saveChanged({ type: "saveChanged", changed: {} }),
       adapters.setAgentOrder({ type: "setAgentOrder", addresses: [] }),
     ];
-    assert.deepEqual(answers, Array(11).fill(undefined));
+    assert.deepEqual(answers, Array(12).fill(undefined));
   });
 
   it("turn the sidebar into the rail or back through the sidebar's own toggle, which reaches Herdr alone", () => {

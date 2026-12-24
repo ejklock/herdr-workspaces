@@ -182,10 +182,10 @@ function tag(iconName: string, text: string): Element {
     .child(div().min_w(0).truncate().child(text));
 }
 
-/** The task card's last line, in the terminal's monospaced face: the space's badge and name, the machine and the branch. */
+/** The task card's last line, in the terminal's monospaced face: the space's badge and name, the machine and the branch, or the branch alone in a project's own list. */
 function taskWhereRow(scene: Scene, agent: AgentFact, card: CardData): Element {
   const foot = cardFooter(agent.address, card.branch);
-  return inMono(
+  const line = inMono(
     scene,
     h_flex()
       .h(TASK_LINE.height)
@@ -194,7 +194,17 @@ function taskWhereRow(scene: Scene, agent: AgentFact, card: CardData): Element {
       .min_w(0)
       .text_size(TYPE_SCALE.small)
       .text_color(scene.t.muted),
-  )
+  );
+  // The header names the space and the status bar its machine, so a project's cards have the whole line for the branch.
+  if (scene.inProject)
+    return line.child(svg(chromeIcon("git-branch")).size(TASK_LINE.tagIcon).flex_none()).child(
+      div()
+        .flex_1()
+        .min_w(0)
+        .truncate()
+        .child(foot.branch ?? ""),
+    );
+  return line
     .child(spaceBadge(card.fill, agent.space_name))
     .child(
       div()
@@ -238,7 +248,7 @@ function taskCard(scene: Scene, agent: AgentFact, card: CardData): Element {
   )
     .child(heading)
     .child(taskLiveRow(scene, agent, card, color))
-    .child(taskWhereRow(scene, agent, card));
+    .when(!scene.inProject || Boolean(card.branch), (el) => el.child(taskWhereRow(scene, agent, card)));
 }
 
 /** The activity card's bar: a segment sweeps along its track while the agent works. */

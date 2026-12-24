@@ -16,6 +16,9 @@ const SORT_MENU = {
   props: { role: "agents", sortMenu: true },
 } as const;
 
+/** The popup the "+" of the agents opens: Herdr's own menu of what a new tab runs, the one the tab bar's "+" opens. */
+const NEW_MENU = { mod: "new-menu", kind: "popup", width: 250, height: 512, props: {} } as const;
+
 /** The key of the shared value the sort is kept under. */
 export const SORT_KEY = "agents.sort";
 
@@ -156,6 +159,8 @@ const handlers: Steps = {
     [{ type: "focusPane", pane }, ...(inChat ? [{ type: "toggleChat" } as const] : [])],
   ],
   openSortMenu: (model) => [model, [{ type: "openOverlay", spec: SORT_MENU }]],
+  newAgent: (model) => [model, [{ type: "openOverlay", spec: NEW_MENU }]],
+  newTerminal: (model) => [model, model.project === undefined ? [] : [{ type: "newTab", space: model.project }]],
   toggleSidebar: (model) => [model, [{ type: "toggleSidebar" }]],
   pickSort: (model, { id }) => [model, [{ type: "setShared", key: SORT_KEY, value: id }, ...closeMenu(model)]],
   openLookSettings: (model) => [model, [...closeMenu(model), { type: "openSettings", section: "look" }]],

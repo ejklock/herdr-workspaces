@@ -9,6 +9,7 @@ import { agentCard, railRow } from "#ui/agents/view/card.ts";
 import { statusOrb } from "#ui/agents/view/orb.ts";
 import { tone, type Scene } from "#ui/agents/view/scene.ts";
 import { kidCard, subRow } from "#ui/agents/view/subagents.ts";
+import { addButton, terminalsSection } from "#ui/agents/view/terminals.ts";
 import { EMPTY_TEXT, GROUP_HEADER, HAIRLINE, NO_PROJECT_AGENTS, PANEL, chromeIcon } from "#ui/agents/view/tokens.ts";
 
 /** What the sort button says, and the icon it shows. */
@@ -80,10 +81,23 @@ function listRows(scene: Scene): Element[] {
   );
 }
 
-/** The title row: "Agents" with how many the project in focus has, and the button that opens the menu of the sort and the card style. */
-function titleRow(scene: Scene): Element {
+/** The button that opens the menu of the sort and the card style. */
+function sortButton(scene: Scene): Element {
   const { t, dispatch } = scene;
   const sort = sortEntry(scene.sort);
+  return div()
+    .id("ag-sort")
+    .text_size(TYPE_SCALE.small)
+    .text_color(t.dim)
+    .hover((s) => s.text_color(t.foreground))
+    .on_click(() => dispatch({ type: "openSortMenu" }))
+    .tooltip(`Sort agents: ${sort.label}. Card style: ${cardStyleLabel(scene.layout.cardStyle)}`)
+    .child(svg(chromeIcon(sort.icon)).size(PANEL.sortIcon));
+}
+
+/** The title row: "Agents" with how many the project in focus has, the sort button and, for a project, the one that starts an agent. */
+function titleRow(scene: Scene): Element {
+  const { t, dispatch } = scene;
   return h_flex()
     .px(PANEL.titlePadX)
     .h(PANEL.titleHeight)
@@ -101,14 +115,13 @@ function titleRow(scene: Scene): Element {
         .when(scene.inProject, (el) => el.child(String(scene.derived.list.length))),
     )
     .child(
-      div()
-        .id("ag-sort")
-        .text_size(TYPE_SCALE.small)
-        .text_color(t.dim)
-        .hover((s) => s.text_color(t.foreground))
-        .on_click(() => dispatch({ type: "openSortMenu" }))
-        .tooltip(`Sort agents: ${sort.label}. Card style: ${cardStyleLabel(scene.layout.cardStyle)}`)
-        .child(svg(chromeIcon(sort.icon)).size(PANEL.sortIcon)),
+      h_flex()
+        .gap(PANEL.titleButtonGap)
+        .items_center()
+        .child(sortButton(scene))
+        .when(scene.inProject, (el) =>
+          el.child(addButton(scene, "ag-new", "New agent", () => dispatch({ type: "newAgent" }))),
+        ),
     );
 }
 
@@ -152,7 +165,13 @@ export function agentsSection(scene: Scene): Element {
   // The title row and the empty text are part of the list's frame only while the cards are drawn, not the rail.
   const parts = collapsed
     ? [list, foot]
-    : [titleRow(scene), ...(scene.derived.list.length === 0 ? [empty] : []), list, foot];
+    : [
+        titleRow(scene),
+        ...(scene.derived.list.length === 0 ? [empty] : []),
+        list,
+        // The foot holds the rail's control alone, so a project's list ends with its terminals.
+        scene.inProject ? terminalsSection(scene) : foot,
+      ];
   return v_flex()
     .size_full()
     .min_h(0)
