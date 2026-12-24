@@ -4,7 +4,10 @@
 // sent, and start over when another request shows.
 import type { AgentRequest, RequestAnswer } from "@herdr-ade/agent-port";
 
-/** The person's place on the card: the request it belongs to, the highlighted option and the ticked ones, ascending. */
+/**
+ * The person's place on the card: the request it belongs to, the highlighted option and the ticked ones, ascending. The
+ * place after the last option is the person's own words, on a question that takes them.
+ */
 export type CardChoice = { same: string; highlighted: number; ticked: readonly number[] };
 
 /** The keys the card takes while it holds the keyboard. */
@@ -62,15 +65,16 @@ export type KeyBinding = { keystroke: string; action: string; context: string };
 
 /**
  * The key bindings of the card. Each key is live only while the card holds the keyboard; while the own-words field
- * does, only Esc is the card's (every other key types into the field), so it dismisses the request there as it does on
- * the card, whether the field is empty or holds words.
+ * does, only Esc and ↑ are the card's (every other key types into the field). Esc dismisses the request there as it does
+ * on the card, whether the field is empty or holds words; ↑ on the words' first line goes back to the options.
  */
 export const REQUEST_BINDINGS: readonly KeyBinding[] = [
   ...CARD_KEYS.map((key) => ({ keystroke: key, action: REQUEST_ACTIONS[key], context: REQUEST_CONTEXT })),
+  { keystroke: "up", action: REQUEST_ACTIONS.up, context: `${OWN_FIELD_CONTEXT} > Input` },
   { keystroke: "escape", action: REQUEST_ACTIONS.escape, context: `${OWN_FIELD_CONTEXT} > Input` },
 ];
 
-/** What a key or a click did: the person's place after it, the answer to send (if any) and whether it asks for their own words. */
+/** What a key or a click did: the person's place after it, the answer to send (if any) and whether their own words' field is to take the keyboard. */
 export type CardPress = { choice: CardChoice; answer: RequestAnswer | undefined; own: boolean };
 
 /** Whether the request is a question that takes several options. */
@@ -80,18 +84,36 @@ const ticks = (request: AgentRequest): boolean => request.kind === "question" &&
 const toggled = (ticked: readonly number[], index: number): number[] =>
   ticked.includes(index) ? ticked.filter((each) => each !== index) : [...ticked, index].sort((a, b) => a - b);
 
+/** Whether the question takes the person's own words. */
+const takesOwnWords = (request: AgentRequest): boolean => request.kind === "question" && request.ownAnswer;
+
+/** The last place on the card: the person's own words where the question takes them, else the last option. */
+const lastPlace = (request: AgentRequest): number =>
+  takesOwnWords(request) ? request.options.length : Math.max(0, request.options.length - 1);
+
+/**
+ * Whether the person is on their own words, and so on no option.
+ *
+ * @param {AgentRequest} request - The request the card shows.
+ * @param {CardChoice} choice - The person's place on the card.
+ * @returns {boolean} True when the question takes own words and the place is theirs.
+ */
+export function onOwnWords(request: AgentRequest, choice: CardChoice): boolean {
+  return takesOwnWords(request) && choice.highlighted === request.options.length;
+}
+
 /**
  * The person's place on the card for the request read now.
  *
  * @param {AgentRequest} request - The request read now.
  * @param {CardChoice | undefined} previous - The place on the card before; undefined when there was none.
- * @returns {CardChoice} The previous place when it is the same request (its highlight kept on an option), else a new
+ * @returns {CardChoice} The previous place when it is the same request (kept on a place the card has), else a new
  *   one on the option the agent highlights (the first when it highlights none) with the ticks the agent shows.
  */
 export function choiceFor(request: AgentRequest, previous: CardChoice | undefined): CardChoice {
-  const last = Math.max(0, request.options.length - 1);
   if (previous !== undefined && previous.same === request.same)
-    return { ...previous, highlighted: Math.min(previous.highlighted, last) };
+    return { ...previous, highlighted: Math.min(previous.highlighted, lastPlace(request)) };
+  const last = Math.max(0, request.options.length - 1);
   const ticked = request.options.flatMap((option, index) => (option.ticked === true ? [index] : []));
   return { same: request.same, highlighted: Math.min(request.cursor ?? 0, last), ticked };
 }
@@ -100,12 +122,16 @@ export function choiceFor(request: AgentRequest, previous: CardChoice | undefine
 const goesBack = (request: AgentRequest): boolean =>
   (request.kind === "question" && request.tab > 0) || request.kind === "review";
 
-/** The press of the option at the index: a tick on a question of several options, else its choice. */
+/** The person's place moved, with no answer; their own words' field takes the keyboard when the place is theirs. */
+function placedAt(request: AgentRequest, choice: CardChoice, highlighted: number): CardPress {
+  const placed = { ...choice, highlighted };
+  return { choice: placed, answer: undefined, own: onOwnWords(request, placed) };
+}
+
+/** The press of the place at the index: a tick on a question of several options, else its choice, or the own words. */
 function pick(request: AgentRequest, choice: CardChoice, index: number): CardPress {
-  const nothing: CardPress = { choice, answer: undefined, own: false };
-  if (index === request.options.length && request.kind === "question" && request.ownAnswer)
-    return { ...nothing, own: true };
-  if (index < 0 || index >= request.options.length) return nothing;
+  if (index === request.options.length) return clickOwnWords(request, choice);
+  if (index < 0 || index > request.options.length) return still(choice);
   if (ticks(request))
     return {
       choice: { ...choice, highlighted: index, ticked: toggled(choice.ticked, index) },
@@ -124,11 +150,9 @@ const still = (choice: CardChoice): CardPress => ({ choice, answer: undefined, o
 /** A key that gives the answer, the person's place as it is. */
 const giving = (choice: CardChoice, answer: RequestAnswer): CardPress => ({ choice, answer, own: false });
 
-/** The highlight moved by the step, kept on the options. */
-const moved = (request: AgentRequest, choice: CardChoice, step: number): CardPress => ({
-  ...still(choice),
-  choice: { ...choice, highlighted: Math.max(0, Math.min(request.options.length - 1, choice.highlighted + step)) },
-});
+/** The place moved by the step, kept on the card's places. */
+const moved = (request: AgentRequest, choice: CardChoice, step: number): CardPress =>
+  placedAt(request, choice, Math.max(0, Math.min(lastPlace(request), choice.highlighted + step)));
 
 /** The ticks as they stand, sent. */
 const sendTicks = (choice: CardChoice): CardPress => giving(choice, { kind: "tick", options: choice.ticked });
@@ -151,8 +175,9 @@ const NAMED_KEYS: Record<NamedKey, (request: AgentRequest, choice: CardChoice) =
 const isNamed = (key: CardKey): key is NamedKey => key in NAMED_KEYS;
 
 /**
- * What a key pressed on the card does. ↑ and ↓ move the highlight; a digit picks its option (ticks it on a question of
- * several options; the digit after the last option asks for the person's own words where the question takes them);
+ * What a key pressed on the card does. ↑ and ↓ move the highlight, over the options and the person's own words after them
+ * where the question takes them; a digit picks its option (ticks it on a question of several options; the digit after the
+ * last option goes to the own words);
  * Space ticks the highlighted option; Enter chooses the highlighted option, or sends the ticks; → sends the ticks or
  * moves on to the next question; ← goes back to the previous question; Esc dismisses the request.
  *
@@ -175,4 +200,16 @@ export function pressCardKey(request: AgentRequest, choice: CardChoice, key: Car
  */
 export function clickOption(request: AgentRequest, choice: CardChoice, index: number): CardPress {
   return pick(request, choice, index);
+}
+
+/**
+ * What a click on the field for the person's own words does: the same as its digit, so no option stays highlighted.
+ *
+ * @param {AgentRequest} request - The request the card shows.
+ * @param {CardChoice} choice - The person's place on the card.
+ * @returns {CardPress} The place on the own words, whose field takes the keyboard; the place as it is on a request that
+ *   takes none.
+ */
+export function clickOwnWords(request: AgentRequest, choice: CardChoice): CardPress {
+  return takesOwnWords(request) ? placedAt(request, choice, request.options.length) : still(choice);
 }

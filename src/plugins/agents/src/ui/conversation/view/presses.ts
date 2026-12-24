@@ -3,7 +3,7 @@
 // itself (the field, the terminal the card acts for, the agent's status there), since the chat may have moved on since the
 // last draw. A press changes nothing here: the program decides from its message.
 import type { TextareaState } from "gpui-base";
-import { historyOf, type HistoryKey } from "#ui/composer/input-history.ts";
+import { historyOf, onFirstLine, pressHistoryKey, type HistoryKey } from "#ui/composer/input-history.ts";
 import { menuView, type MenuKey } from "#ui/composer/menu.ts";
 import type { ComposerMsg, HistoryReading } from "#ui/composer/model.ts";
 import type { Button, Composer } from "#ui/composer/store.ts";
@@ -24,7 +24,7 @@ export type PressParts = {
     /** The input card's field, whose kit state is another one after the field was made again. */
     readonly field: { readonly state: () => Pick<TextareaState, "value" | "selected_range" | "focus"> };
     /** The field for the person's own words. */
-    readonly ownField: Pick<TextareaState, "focus">;
+    readonly ownField: Pick<TextareaState, "value" | "selected_range" | "set_selected_range" | "focus">;
   };
   /** Which asks for the keyboard are over: a press that gives it away ends them. */
   readonly asks: Pick<KeyboardWatch, "pressed">;
@@ -96,6 +96,10 @@ export type RequestPresses = {
   readonly requestKey: (key: CardKey) => void;
   /** A click on the option at the index. */
   readonly requestOption: (option: number) => void;
+  /** The mouse went down in the field for the person's own words: the person is on them, and on no option. */
+  readonly requestOwn: () => void;
+  /** ↑ in that field: back to the options from the words' first line, and the line above from any other. */
+  readonly requestOwnUp: () => void;
 };
 
 /** Every press the chat's input area and its keys make. */
@@ -231,14 +235,24 @@ function keyPresses(parts: PressParts): KeyPresses {
 
 /** The presses of the request card. */
 function requestPresses({ frame, between, keyboard, asks, clock }: PressParts): RequestPresses {
+  const { ownField } = keyboard;
+  const requestKey = (key: CardKey): void => {
+    const { shown, sending } = frame.model.request;
+    if (shown !== undefined && !sending && pressCardKey(shown.request, shown.choice, key).own) {
+      ownField.focus();
+      asks.pressed();
+    }
+    frame.send({ type: "request", msg: { type: "key", key, turns: between.turns(), at: clock.now() } });
+  };
   return {
-    requestKey: (key) => {
-      const { shown, sending } = frame.model.request;
-      if (shown !== undefined && !sending && pressCardKey(shown.request, shown.choice, key).own) {
-        keyboard.ownField.focus();
-        asks.pressed();
-      }
-      frame.send({ type: "request", msg: { type: "key", key, turns: between.turns(), at: clock.now() } });
+    requestKey,
+    requestOwn: () => frame.send({ type: "request", msg: { type: "clickOwn" } }),
+    requestOwnUp: () => {
+      const text = ownField.value();
+      const caret = ownField.selected_range().start;
+      if (onFirstLine(text, caret)) return requestKey("up");
+      const { caret: above } = pressHistoryKey({ text, caret, browse: undefined, entries: [] }, "up");
+      ownField.set_selected_range({ start: above, end: above });
     },
     requestOption: (option) => frame.send({ type: "request", msg: { type: "click", option, turns: between.turns() } }),
   };

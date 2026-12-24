@@ -72,6 +72,10 @@
 - `queue-hint.txt` and `queue-hint-cut.txt` are Claude Code 2.1.357 screens read with `hc read` while a message sent
   during the held turn waited in its queue, in a terminal set to 40 and to 28 columns (`stty cols`), on the same fake
   model server.
+- `hint-example.txt`, `hint-suggestion.txt` and `open-on-sub-agent.txt` are Claude Code 2.1.357 screens read with
+  `hc read` on the same fake model server: the example of a new session, the suggestion after a second turn (with
+  `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true`, a proxy answering the suggestion's request with "run the tests"), and the
+  prompt after a sub-agent was chosen in the list under it.
 - `request-*.txt` are Claude Code 2.1.351 screens read with `hc read` in the `requests` mode of the same harness
   (`sh test/agents/run.sh requests`, script `test/agents/requests-proof.sh`), one file per step of a case named in the
   file: the case (`questions`, `single`, `own`, `permission`, `denied`, `plan`), the step number and the key pressed

@@ -1292,6 +1292,11 @@ const heldCard = (composer: Composer): Card["held"] => composer.card("t1", "idle
 /** The keys that delete the line the caret is on, which tells Herdr the draft was cleared, and the key that pastes it back. */
 const CUT = ["keys", "t1", "ctrl+e", "ctrl+u"];
 const PASTE = ["keys", "t1", "ctrl+y"];
+/** The key that tells a hint, which any typed text hides, from a draft, and the one that takes it back. */
+const SPACE = ["keys", "t1", "space"];
+const UNSPACE = ["keys", "t1", "backspace"];
+/** The `hc` commands of a look that finds a draft: the read, then the space, the reads that still show the draft, and the space taken back. */
+const DRAFT_FOUND = [["read", "t1"], SPACE, ...Array.from({ length: 5 }, () => ["read", "t1"]), UNSPACE];
 /** What the card says of a draft that more text would change: no way to send over it. */
 const heldWithoutAction = (quoted: string): Card["held"] => ({
   message: `The terminal's prompt has unsent text: “${quoted}”. Send or clear it there.`,
@@ -1304,7 +1309,7 @@ type Caret = { row: number; col: number };
  * A model of Claude Code's prompt behind `hc`: the text buffer as lines, a caret, a kill ring, a prompt suggestion that
  * shows while the buffer is empty, and a redraw lag. `read` answers the screen as Claude Code draws it (the box between
  * two rules, which the adapter reads); after a key the screen shown stays the earlier one for `lag` reads. The keys are
- * the ones the composer sends: ctrl+e goes to the end of the line, ctrl+u deletes to the start of the line (at the
+ * the ones the composer sends: space and backspace type and delete at the caret, ctrl+e goes to the end of the line, ctrl+u deletes to the start of the line (at the
  * start of a line it deletes the line break before it) and keeps what it deleted, ctrl+y puts the kill back at the
  * caret. `send` puts its text in at the caret and submits the whole buffer; Herdr's hold is modelled: a send fails
  * while a person's typed text is in the buffer and no ctrl+u came after it.
@@ -1352,6 +1357,17 @@ class ModelTerminal {
     return this.lines.join("\n");
   }
 
+  /** Whether what a test set to happen at a counted key or read waits, until `countFromHere`. */
+  quiet = false;
+  /** Starts the counts of keys and reads again, with the screen drawn as the prompt is now. */
+  countFromHere(): void {
+    this.quiet = false;
+    this.keyCalls = 0;
+    this.reads = 0;
+    this.stale = 0;
+    this.shown = this.render();
+  }
+
   /** How many times the screen was read. */
   readCount(): number {
     return this.reads;
@@ -1385,7 +1401,8 @@ class ModelTerminal {
 
   private read(): HcAnswer {
     this.reads += 1;
-    if (this.mute === "fail" || this.unreadable(this.reads)) return { code: 1, stdout: "", stderr: "terminal gone" };
+    if (this.mute === "fail" || (!this.quiet && this.unreadable(this.reads)))
+      return { code: 1, stdout: "", stderr: "terminal gone" };
     if (this.mute === "dialog") return { code: 0, stdout: screenOf("permission-dialog.txt"), stderr: "" };
     if (this.stale > 0) this.stale -= 1;
     else this.shown = this.render();
@@ -1406,6 +1423,14 @@ class ModelTerminal {
     if (key === "ctrl+u") this.deleteToLineStart();
     if (key === "ctrl+y") this.insert(this.kill);
     if (key === "ctrl+v") this.pasteImage();
+    if (key === "space") this.insert(" ");
+    if (key === "backspace") this.deleteBefore();
+  }
+
+  private deleteBefore(): void {
+    const line = this.lines[this.row] ?? "";
+    this.lines[this.row] = `${line.slice(0, Math.max(0, this.col - 1))}${line.slice(this.col)}`;
+    this.col = Math.max(0, this.col - 1);
   }
 
   /** Claude Code attaches the clipboard's image and puts its numbered token at the caret, which holds the prompt like typed text does. */
@@ -1416,6 +1441,7 @@ class ModelTerminal {
   }
 
   private run(when: "before" | "after"): void {
+    if (this.quiet) return;
     for (const hook of this.hooks) if (hook.call === this.keyCalls && hook.when === when) hook.action();
   }
 
@@ -1526,7 +1552,7 @@ describe("a send over text already in the terminal's prompt", () => {
     const { composer, calls } = withPromptReading(screenOf("draft-one-line.txt"));
     composer.edit("t1", "hi");
     await composer.press("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
-    assert.deepEqual(calls, [["read", "t1"]]);
+    assert.deepEqual(calls, DRAFT_FOUND);
     assert.deepEqual(heldCard(composer), { message: HELD_MESSAGE, action: "Send anyway" });
     assert.equal(composer.card("t1", "idle").error, undefined);
   });
@@ -1537,7 +1563,7 @@ describe("a send over text already in the terminal's prompt", () => {
     composer.edit("t1", "hi");
     await composer.attach("t1", ["/f/a.txt"]);
     await composer.press("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
-    assert.deepEqual(calls, [["read", "t1"]]);
+    assert.deepEqual(calls, DRAFT_FOUND);
     assert.equal(composer.draft("t1"), "hi");
     assert.deepEqual(names(composer, "t1"), ["a.txt"]);
     assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
@@ -1578,11 +1604,7 @@ describe("a send over text already in the terminal's prompt", () => {
     screen.text = screenOf("empty.txt");
     await composer.press("t1", composer.draft("t1"), "send", "idle", BANG);
     assert.equal(heldCard(composer), undefined);
-    assert.deepEqual(calls, [
-      ["read", "t1"],
-      ["read", "t1"],
-      ["send", "t1", "--", "hi"],
-    ]);
+    assert.deepEqual(calls, [...DRAFT_FOUND, ["read", "t1"], ["send", "t1", "--", "hi"]]);
   });
 
   it("keeps the notice when a later press still finds the draft", async () => {
@@ -1590,10 +1612,7 @@ describe("a send over text already in the terminal's prompt", () => {
     composer.edit("t1", "hi");
     await composer.press("t1", composer.draft("t1"), "send", "idle", BANG);
     await composer.submit("t1", composer.draft("t1"), "send", "idle", BANG);
-    assert.deepEqual(calls, [
-      ["read", "t1"],
-      ["read", "t1"],
-    ]);
+    assert.deepEqual(calls, [...DRAFT_FOUND, ...DRAFT_FOUND]);
     assert.equal(heldCard(composer)?.message, HELD_MESSAGE);
   });
 
@@ -1878,12 +1897,18 @@ describe("Send anyway against a model of Claude Code's prompt", () => {
   const MOST_READS = 1 + 2 * PROMPT_POLL_READS;
   const readsOf = (calls: string[][]): number => calls.filter((call) => call[0] === "read").length;
 
-  /** Presses Send over the model's draft, which shows the notice, then Send anyway; the commands of Send anyway are in `calls`. */
+  /**
+   * Presses Send over the model's draft, which shows the notice, then Send anyway. What the test reads (the commands, the
+   * waits, the terminal's counts and what is set to happen at them) starts after the first press.
+   */
   async function sendAnywayOver(made: Setup & { terminal: ModelTerminal }, message = "hi"): Promise<void> {
     made.composer.edit("t1", message);
+    made.terminal.quiet = true;
     await made.composer.press("t1", made.composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
     assert.equal(heldCard(made.composer)?.action, "Send anyway");
     made.calls.length = 0;
+    made.timers.length = 0;
+    made.terminal.countFromHere();
     await made.composer.sendAnyway("t1", made.composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
   }
 
@@ -1935,8 +1960,8 @@ describe("Send anyway against a model of Claude Code's prompt", () => {
     assert.ok(!made.terminal.submitted.includes("hellohi"));
   });
 
-  it("sends the message alone, without pasting, when a suggestion fills the box and an older deletion is in the kill ring", async () => {
-    const made = withModel({ suggestion: "run the tests", kill: "old" });
+  it("sends the message alone, without pasting, when a suggestion whose keys are drawn late fills the box and an older deletion is in the kill ring", async () => {
+    const made = withModel({ suggestion: "run the tests", kill: "old", lag: 50 });
     await sendAnywayOver(made);
     assert.deepEqual(made.terminal.submitted, ["hi"]);
     assert.equal(made.terminal.kill, "old");
@@ -2012,11 +2037,8 @@ describe("Send anyway against a model of Claude Code's prompt", () => {
   it("sends nothing, keeps the message and the files, and reads only up to the bound when the paste is never seen", async () => {
     const made = withModel({ draft: "hello" });
     made.terminal.interfere(2, "before", () => (made.terminal.lag = 1000));
-    made.composer.edit("t1", "hi");
     await made.composer.attach("t1", ["/f/a.txt"]);
-    await made.composer.press("t1", made.composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
-    made.calls.length = 0;
-    await made.composer.sendAnyway("t1", made.composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
+    await sendAnywayOver(made);
     assert.deepEqual(made.terminal.submitted, []);
     assert.equal(made.terminal.buffer(), "hello");
     assert.deepEqual(withoutReads(made.calls), [CUT, PASTE]);
@@ -2093,8 +2115,8 @@ describe("Send anyway against a model of Claude Code's prompt", () => {
   });
 
   describe("a screen that cannot be read after the cut", () => {
-    /** The read before the cut is the second (the press that showed the notice read first), so the bound starts at the third. */
-    const FIRST_AFTER_CUT = 3;
+    /** Send anyway reads once before the cut, so the bound starts at its second read. */
+    const FIRST_AFTER_CUT = 2;
     const LAST_IN_BOUND = FIRST_AFTER_CUT + PROMPT_POLL_READS - 1;
     const pollsOf = (made: Setup): number =>
       made.timers.filter((timer) => timer.milliseconds === PROMPT_POLL_MS).length;
@@ -2464,6 +2486,154 @@ describe("the queued messages when the turn ends", () => {
   });
 });
 
+describe("a send while Claude Code draws text of its own in its empty prompt", () => {
+  const pressed = async (made: Setup, message = "hi"): Promise<void> => {
+    made.composer.edit("t1", message);
+    await made.composer.press("t1", made.composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
+  };
+
+  it("goes out alone with no notice, after a space that made the text go was taken back", async () => {
+    const made = withModel({ suggestion: "run the tests" });
+    await pressed(made);
+    assert.deepEqual(made.terminal.submitted, ["hi"]);
+    assert.deepEqual(withoutReads(made.calls), [SPACE, UNSPACE, ["send", "t1", "--", "hi"]]);
+    assert.equal(heldCard(made.composer), undefined);
+    assert.equal(made.composer.draft("t1"), "");
+  });
+
+  it("goes out though the screen shows the space a few reads late", async () => {
+    const made = withModel({ suggestion: 'Try "fix lint errors"', lag: 3 });
+    await pressed(made);
+    assert.deepEqual(made.terminal.submitted, ["hi"]);
+  });
+
+  it("is held by a hint whose redraw is later than the reads, with the space taken back", async () => {
+    const made = withModel({ suggestion: "run the tests", lag: 50 });
+    await pressed(made);
+    assert.deepEqual(made.terminal.submitted, []);
+    assert.equal(made.terminal.buffer(), "");
+    assert.equal(heldCard(made.composer)?.action, "Send anyway");
+    assert.equal(made.composer.draft("t1"), "hi");
+  });
+
+  it("is held by a person's draft, which stays as it was with its caret", async () => {
+    for (const caret of [
+      { row: 0, col: 0 },
+      { row: 0, col: 2 },
+      { row: 0, col: 5 },
+    ]) {
+      const made = withModel({ draft: "hello", caret });
+      await pressed(made);
+      assert.deepEqual(made.terminal.submitted, []);
+      assert.equal(made.terminal.buffer(), "hello");
+      assert.equal(made.terminal.col, caret.col);
+      assert.deepEqual(heldCard(made.composer), { message: HELD_MESSAGE, action: "Send anyway" });
+      assert.deepEqual(withoutReads(made.calls), [SPACE, UNSPACE]);
+    }
+  });
+
+  it("types nothing over a draft of several rows or one that more text would change", async () => {
+    for (const draft of ["hello\nthere", "/model"]) {
+      const made = withModel({ draft });
+      await pressed(made);
+      assert.deepEqual(withoutReads(made.calls), []);
+      assert.notEqual(heldCard(made.composer), undefined);
+    }
+  });
+
+  it("is held when the space or its taking back fails, or the screen cannot be told after the space", async () => {
+    const failure = { code: 1, stdout: "", stderr: "gone" };
+    for (const key of ["space", "backspace"]) {
+      const made = withModel({ suggestion: "run the tests" });
+      failing(made, "keys", failure, key);
+      await pressed(made);
+      assert.deepEqual(made.terminal.submitted, []);
+      assert.notEqual(heldCard(made.composer), undefined);
+    }
+    const made = withModel({ suggestion: "run the tests" });
+    made.terminal.unreadable = (n) => n > 1;
+    await pressed(made);
+    assert.deepEqual(made.terminal.submitted, []);
+    assert.equal(made.terminal.buffer(), "");
+  });
+
+  it("goes out from the queue when the turn ends", async () => {
+    const made = withModel({ suggestion: "run the tests" });
+    made.composer.edit("t1", "one");
+    await made.composer.submitOther("t1", made.composer.draft("t1"), "send", "working", BANG, view(EARLIER));
+    await turnEnds(made.composer);
+    assert.deepEqual(made.terminal.submitted, ["one"]);
+    assert.equal(heldCard(made.composer), undefined);
+  });
+
+  it("goes out from the queue after the draft that held it gave way to a suggestion, and never types over text seen once", async () => {
+    const made = withModel({ draft: "hello", suggestion: "run the tests" });
+    made.composer.edit("t1", "one");
+    await made.composer.submitOther("t1", made.composer.draft("t1"), "send", "working", BANG, view(EARLIER));
+    await turnEnds(made.composer);
+    const look = async (): Promise<string[][]> => {
+      const from = made.calls.length;
+      made.clock.now += 1000;
+      await made.composer.observe("t1", "idle", view(EARLIER));
+      return withoutReads(made.calls.slice(from));
+    };
+    assert.deepEqual(await look(), []);
+    made.terminal.type(" and");
+    assert.deepEqual(await look(), []);
+    made.terminal.type(" more");
+    assert.deepEqual(await look(), []);
+    made.terminal.clear();
+    assert.deepEqual(await look(), []);
+    assert.deepEqual(await look(), [SPACE, UNSPACE, ["send", "t1", "--", "one"]]);
+    assert.deepEqual(made.terminal.submitted, ["one"]);
+  });
+});
+
+describe("a send while the terminal is open on a sub-agent", () => {
+  const NOTICE =
+    "terminal is open on the sub-agent “general-purpose”, which would get the message. Go back to main in the terminal";
+
+  it("sends and types nothing, and the card names the sub-agent with no way to send anyway", async () => {
+    const { composer, calls } = withPromptReading(screenOf("open-on-sub-agent.txt"));
+    composer.edit("t1", "hi");
+    await composer.press("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
+    assert.deepEqual(calls, [["read", "t1"]]);
+    assert.deepEqual(heldCard(composer), { message: `The ${NOTICE} and send again.`, action: undefined });
+    assert.equal(composer.draft("t1"), "hi");
+    await composer.sendAnyway("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
+    assert.deepEqual(sendsOf(calls), []);
+  });
+
+  it("keeps a queued message until the terminal is back on the main agent", async () => {
+    const { composer, calls, clock, screen } = withPromptReading(screenOf("open-on-sub-agent.txt"));
+    composer.edit("t1", "one");
+    await composer.submitOther("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
+    await turnEnds(composer);
+    clock.now += 1000;
+    await composer.observe("t1", "idle", view(EARLIER));
+    assert.deepEqual(withoutReads(calls), []);
+    assert.deepEqual(heldCard(composer), {
+      message: `A queued message waits: the ${NOTICE} and it goes out.`,
+      action: undefined,
+    });
+    screen.text = screenOf("empty.txt");
+    clock.now += 1000;
+    await composer.observe("t1", "idle", view(EARLIER));
+    assert.deepEqual(withoutReads(calls), [["send", "t1", "--", "one"]]);
+  });
+
+  it("sends nothing when Send anyway finds the terminal moved to a sub-agent since the notice", async () => {
+    const { composer, calls, screen } = withPromptReading(screenOf("draft-one-line.txt"));
+    composer.edit("t1", "hi");
+    await composer.press("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
+    screen.text = screenOf("open-on-sub-agent.txt");
+    await composer.sendAnyway("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
+    assert.deepEqual(sendsOf(calls), []);
+    assert.match(composer.card("t1", "idle").error ?? "", /open on a sub-agent/);
+    assert.equal(composer.draft("t1"), "hi");
+  });
+});
+
 describe("a queued message when the terminal's prompt holds text", () => {
   it("stays first in the queue with the notice, and nothing is sent", async () => {
     const { composer, calls } = withPromptReading(screenOf("draft-one-line.txt"));
@@ -2472,7 +2642,7 @@ describe("a queued message when the terminal's prompt holds text", () => {
     composer.edit("t1", "two");
     await composer.submitOther("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
     await turnEnds(composer);
-    assert.deepEqual(calls, [["read", "t1"]]);
+    assert.deepEqual(calls, DRAFT_FOUND);
     assert.deepEqual(rows(composer, "idle"), ["one", "two"]);
     assert.deepEqual(heldCard(composer), { message: QUEUED_HELD_MESSAGE, action: "Send anyway" });
     assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
@@ -2561,7 +2731,7 @@ describe("a queued message that was held back at the turn's end", () => {
     made.composer.edit("t1", "one");
     await made.composer.submitOther("t1", made.composer.draft("t1"), "send", "working", BANG, view(EARLIER));
     await turnEnds(made.composer);
-    assert.deepEqual(made.calls, [["read", "t1"]]);
+    assert.deepEqual(made.calls, DRAFT_FOUND);
     return made;
   }
 
@@ -2570,12 +2740,7 @@ describe("a queued message that was held back at the turn's end", () => {
     screen.text = screenOf("empty.txt");
     clock.now += RETRY_MS;
     await composer.observe("t1", "idle", view(EARLIER));
-    assert.deepEqual(calls, [
-      ["read", "t1"],
-      ["read", "t1"],
-      ["read", "t1"],
-      ["send", "t1", "--", "one"],
-    ]);
+    assert.deepEqual(calls, [...DRAFT_FOUND, ["read", "t1"], ["read", "t1"], ["send", "t1", "--", "one"]]);
     assert.deepEqual(rows(composer, "idle"), []);
     assert.equal(heldCard(composer), undefined);
     assert.deepEqual(texts(composer, "t1", view(EARLIER)), ["one"]);
@@ -2586,13 +2751,10 @@ describe("a queued message that was held back at the turn's end", () => {
     await composer.observe("t1", "idle", view(EARLIER));
     clock.now += RETRY_MS - 1;
     await composer.observe("t1", "idle", view(EARLIER));
-    assert.deepEqual(calls, [["read", "t1"]]);
+    assert.deepEqual(calls, DRAFT_FOUND);
     clock.now += 1;
     await composer.observe("t1", "idle", view(EARLIER));
-    assert.deepEqual(calls, [
-      ["read", "t1"],
-      ["read", "t1"],
-    ]);
+    assert.deepEqual(calls, [...DRAFT_FOUND, ["read", "t1"]]);
     assert.deepEqual(rows(composer, "idle"), ["one"]);
     assert.deepEqual(heldCard(composer), { message: QUEUED_HELD_MESSAGE, action: "Send anyway" });
     screen.text = screenOf("empty.txt");
@@ -2606,7 +2768,7 @@ describe("a queued message that was held back at the turn's end", () => {
     clock.now += RETRY_MS;
     await composer.observe("t1", "blocked", view(EARLIER));
     await composer.observe("t1", undefined, view(EARLIER));
-    assert.deepEqual(calls, [["read", "t1"]]);
+    assert.deepEqual(calls, DRAFT_FOUND);
     await composer.observe("t1", "done", view(EARLIER));
     assert.deepEqual(
       sendsOf(calls).map((call) => call[3]),
@@ -2932,7 +3094,7 @@ describe("a queued message's row", () => {
     await made.composer.submitOther("t1", made.composer.draft("t1"), "send", "working", BANG, view(EARLIER));
     const id = made.composer.card("t1", "working").queued[0]?.id ?? -1;
     await made.composer.sendQueuedNow("t1", id, "working", view(EARLIER));
-    assert.deepEqual(made.calls, [["read", "t1"]]);
+    assert.deepEqual(made.calls, DRAFT_FOUND);
     assert.deepEqual(rows(made.composer), ["later"]);
     assert.equal(heldCard(made.composer)?.action, "Send anyway");
   });

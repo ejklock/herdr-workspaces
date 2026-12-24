@@ -1606,7 +1606,7 @@ check_shell_mark() {
 # first of which takes several options, and the single prompt with one question. While Claude Code waits, the chat
 # reads its dialog off its screen and draws it in the input card's place, and every answer goes through the card's own
 # keys: on the first question 1 and 3 tick and Enter sends the ticks, on the second 2 chooses, on the review 1 submits;
-# on the single question (in the dark theme, below) the digit after the last option opens the field for the person's
+# on the single question (in the dark theme, below) a click chooses the field for the person's
 # own words. Claude Code's screen moving on after each key, and its transcript's answer, prove the keys came from the chat.
 QUESTIONS_PROMPT=$(node -p 'require("/agents/replies.json").requests.find(r => r.name === "questions").prompt')
 SINGLE_PROMPT=$(node -p 'require("/agents/replies.json").requests.find(r => r.name === "single").prompt')
@@ -1655,6 +1655,10 @@ SEND_OVER_WITHIN=25
 # The longest the card may take to answer a press over a draft, in seconds, found through the accessibility tree; `hc send`
 # alone would take 30 s and fail.
 NOTICE_WITHIN=5
+# How long after the press the first look for the notice comes, in seconds. The chat types a space into the prompt and reads
+# it five times before it says a person's draft is there (about 1.6 s after the press), and a look that finds no such button
+# walks the tree of the whole conversation, which would then be the time measured.
+NOTICE_LOOK_AFTER=2
 
 # prompt_reading <terminal>: what the plugin's own reading of Claude Code's prompt makes of the terminal's screen, as JSON,
 # without the box (see prompt_box).
@@ -1741,6 +1745,7 @@ REPLIES_BEFORE=$(reply_count "$SECOND")
 xdotool type --delay 40 -- "$SEND_OVER_TEXT"
 SENT_AT=$(now_ms)
 xdotool key Return
+sleep "$NOTICE_LOOK_AFTER"
 if ! wait_for "the card to show the notice and Send anyway" 15 notice_up; then
   echo "the card showed no Send anyway after the press over a draft in the prompt; the tree holds: $(timeout 30 python3 /agents/atspi.py find "Send anyway" 1 2>&1 || true)" >&2
   exit 1
@@ -3170,12 +3175,16 @@ app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
 sleep 1.5
 settled_shot "$SHOTS/dark-claude-chat.png"
 echo "shot: dark-claude-chat.png"
-# The request card in the dark theme: one question, answered in the person's own words from the card's field.
+# The request card in the dark theme: one question, answered in the person's own words from the card's field, which a click
+# chooses. A click anywhere in the chat asks for the keyboard, so the words reach Claude Code only when the field keeps it.
 chat_sends "$SINGLE_PROMPT"
 request_dialog "Which color should the badge be?"
 card_shot "$SHOTS/dark-request-question.png"
-xdotool key 4
+at_chat 560 776
+sleep 0.3
+xdotool click 1
 sleep 0.8
+at_chat 560 634
 xdotool type --delay 60 -- "teal"
 sleep 0.8
 card_shot "$SHOTS/dark-request-own.png"

@@ -220,7 +220,8 @@ function composerStep(model: Model, msg: ComposerMsg): Step {
 /**
  * The request card's part of the program takes the message. In the same step, an Esc the card took is told to the
  * composer's part, so the chat's own Esc, should the same press reach it, does nothing, a card that came or went asks
- * for the keyboard, and a press that asks for the card's own-words field ends the ask that waits.
+ * for the keyboard, as does the person leaving their own words for an option, and a press that asks for the card's
+ * own-words field ends the ask that waits.
  */
 function requestStep(model: Model, msg: RequestMsg): Step {
   const [request, asked] = updateRequest(model.request, msg);
@@ -231,6 +232,7 @@ function requestStep(model: Model, msg: RequestMsg): Step {
     else if (command.type === "request.needsKeyboard") next = askedForKeyboard(next, "card");
     else commands.push(command);
   }
+  if (keyboardHolder(model) === "ownField" && keyboardHolder(next) === "request") next = askedForKeyboard(next, "card");
   const ownWords = commands.some((command) => command.type === "request.focusOwn");
   return [ownWords ? wantEnded(next) : next, commands];
 }
