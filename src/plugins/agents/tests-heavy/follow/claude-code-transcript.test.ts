@@ -12,7 +12,7 @@ import { ClaudeCodeConversation } from "@herdr-ade/agent-claude-code";
 import { createTranscriptFollower } from "../../src/follow/follow.ts";
 import { createHelperRunners, type HelperHost } from "../../src/helper/runner.ts";
 import { HELPER_VERSION } from "../../src/helper/version.ts";
-import { helperTargetDir } from "./helper-target-dir.ts";
+import { helperTargetDir } from "../../tests/follow/helper-target-dir.ts";
 
 // The Claude Code adapter on the lines of the harness turn that the real helper delivers: the follower reads each
 // transcript through the helper, and the adapter draws the lines it brings. The captured fixtures are the Claude Code

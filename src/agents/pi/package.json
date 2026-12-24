@@ -12,7 +12,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test"
+    "test": "node ../../../bin/run-tests.mjs unit"
   },
   "dependencies": {
     "@herdr-ade/agent-port": "*"

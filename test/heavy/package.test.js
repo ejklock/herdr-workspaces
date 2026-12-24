@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-const repo = resolve(import.meta.dirname, "..");
+const repo = resolve(import.meta.dirname, "..", "..");
 
 // Scripts are skipped so the listing never builds a plugin; the folder given holds the build a release makes.
 function packedPaths(cwd = repo) {

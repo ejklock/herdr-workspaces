@@ -122,6 +122,8 @@ jobs:
 
       - run: npm test
 
+      - run: npm run test:heavy
+
       - name: Write the workspaces plugin's JavaScript
         run: npm run emit --workspace src/plugins/workspaces
 
