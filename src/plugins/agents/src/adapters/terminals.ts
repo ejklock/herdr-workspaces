@@ -30,7 +30,7 @@ export type TerminalHost = {
 export type TerminalReads = {
   /** Each terminal's address, finished turns, status word and program, parked ones included. */
   readonly rows: () => TerminalRow[];
-  /** The lists a terminal's status is read from. */
+  /** The lists a terminal's status is read from, each read from the app when it is first asked for: at most once a call. */
   readonly statusLists: () => StatusLists;
   /** What the drawing shows of the app, narrowed to one terminal; undefined for a pane that names none. */
   readonly appSeen: (terminal: string | undefined) => AppSeen;
@@ -56,6 +56,12 @@ const seenAgent = ({ address, status, program }: AgentRow): SeenAgent => ({
   program: { name: program.name },
 });
 
+/** A read of the host made when its value is first asked for, and never again. */
+function onFirstAsk<Value>(read: () => Value): () => Value {
+  let held: { readonly value: Value } | undefined;
+  return () => (held ??= { value: read() }).value;
+}
+
 /**
  * The readings of the app's terminals.
  *
@@ -70,7 +76,21 @@ export function terminalReads(host: TerminalHost): TerminalReads {
       status: row["status"],
       program: row["program"],
     }));
-  const statusLists = (): StatusLists => ({ agents: host.agents(), panes: host.panes(), terminals: rows() });
+  // An agent's own report answers for its terminal, which leaves the panes and the terminals, the longer lists, unread.
+  const statusLists = (): StatusLists => {
+    const given = { agents: onFirstAsk(host.agents), panes: onFirstAsk(host.panes), terminals: onFirstAsk(rows) };
+    return {
+      get agents() {
+        return given.agents();
+      },
+      get panes() {
+        return given.panes();
+      },
+      get terminals() {
+        return given.terminals();
+      },
+    };
+  };
   const programKeyOf = (terminal: string): string | undefined => {
     const row = rows().find((candidate) => candidate.address === terminal);
     return row && programOf(row)?.key;

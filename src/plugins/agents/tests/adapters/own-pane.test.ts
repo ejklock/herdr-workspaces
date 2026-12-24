@@ -9,6 +9,7 @@ import type { Program } from "@herdr-ade/view-program";
 import {
   dropClaims,
   focusSource,
+  onScreenReading,
   paneAdapters,
   paneReading,
   withoutGoneClaims,
@@ -114,6 +115,7 @@ describe("the claims of copies that are gone", () => {
             focused: "p1",
             before: "p1",
             terminalInNoPane: undefined,
+            onScreen: true,
             likelyAt: copy.likelyAt === clock.now ? clock.now : undefined,
             chatPanes: ["p1", "p2"],
             claims,
@@ -267,6 +269,7 @@ function copies(held: Record<string, string>) {
             named: undefined,
             namedForOthers: [],
             terminalInNoPane: undefined,
+            onScreen: true,
             now: 1000,
             ...given,
           },
@@ -336,11 +339,13 @@ describe("what a look reads", () => {
   const host = (given: Partial<PaneHost> = {}): PaneHost => ({
     focused: () => ({ pane: "p1", terminal: null }),
     panes: () => [
-      { pane: "p1", mod: "chat-view" },
-      { pane: "t1" },
-      { pane: "f1", mod: "files" },
-      { pane: "p2", mod: "chat-view" },
+      { pane: "p1", tab: "b1", mod: "chat-view" },
+      { pane: "t1", tab: "b1" },
+      { pane: "f1", tab: "b1", mod: "files" },
+      { pane: "p2", tab: "b2", mod: "chat-view" },
     ],
+    spaces: () => [],
+    window: () => ({ visible: true }),
     shared: () => ({ p2: "other", p3: 4 }),
     now: () => 1000,
     ...given,
@@ -358,8 +363,67 @@ describe("what a look reads", () => {
       named: undefined,
       namedForOthers: [],
       terminalInNoPane: undefined,
+      onScreen: true,
       now: 1000,
     });
+  });
+
+  /** Two spaces: the first shows the tab `b1`, with `b2` beside it, and the second, which is not shown, its tab `b3`. */
+  const spaces = () => [
+    {
+      active: true,
+      tabs: [
+        { id: "b1", active: true },
+        { id: "b2", active: false },
+      ],
+    },
+    { active: false, tabs: [{ id: "b3", active: true }] },
+  ];
+
+  for (const { place, tab, focused, visible, claims, onScreen } of [
+    { place: "in the tab shown", tab: "b1", focused: "p1", visible: true, claims: { p2: "me" }, onScreen: true },
+    { place: "in another tab", tab: "b2", focused: "p1", visible: true, claims: { p2: "me" }, onScreen: false },
+    { place: "in a space not shown", tab: "b3", focused: "p1", visible: true, claims: { p2: "me" }, onScreen: false },
+    { place: "in a tab no space lists", tab: "b9", focused: "p1", visible: true, claims: { p2: "me" }, onScreen: true },
+    {
+      place: "behind a hidden window",
+      tab: "b1",
+      focused: "p2",
+      visible: false,
+      claims: { p2: "me" },
+      onScreen: false,
+    },
+    {
+      place: "claimed by another copy",
+      tab: "b2",
+      focused: "p1",
+      visible: true,
+      claims: { p2: "you" },
+      onScreen: true,
+    },
+  ] as const) {
+    it(`says that a pane ${place} is ${onScreen ? "on" : "off"} screen, in a look and in the reading alone`, () => {
+      const given = host({
+        focused: () => ({ pane: focused, terminal: null }),
+        panes: () => [
+          { pane: "p1", tab: "b1", mod: "chat-view" },
+          { pane: "p2", tab, mod: "chat-view" },
+        ],
+        spaces,
+        window: () => ({ visible }),
+        shared: (key) => (key === CLAIMS ? claims : undefined),
+      });
+      assert.equal(paneReading(given, "me", watch, undefined)().onScreen, onScreen);
+      assert.equal(onScreenReading(given, "me")(), onScreen);
+    });
+  }
+
+  it("reads no space for the pane that has the focus", () => {
+    const unread = host({
+      spaces: () => assert.fail("the spaces were read"),
+      shared: (key) => (key === CLAIMS ? { p1: "me" } : undefined),
+    });
+    assert.equal(paneReading(unread, "me", watch, undefined)().onScreen, true);
   });
 
   /** A host whose shared values hold the chat toggle's pairs, and no claim. */

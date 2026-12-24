@@ -17,7 +17,6 @@ import {
   links,
   listedPanes,
   listTerminals,
-  looks,
   notices,
   resetBench,
   start,
@@ -136,7 +135,7 @@ function notedAreas(): number[] {
 }
 
 describe("closing a chat pane", () => {
-  it("lets go of the sources, the claims, the look at the queues, the small views, the session with its scroll areas, then the keyboard", async () => {
+  it("lets go of the sources, the claims, the small views, the session with its scroll areas, then the keyboard", async () => {
     notedFields();
     const areaReleases = notedAreas();
     layout.options = { subagents_view: "chat" };
@@ -153,8 +152,7 @@ describe("closing a chat pane", () => {
     assert.deepEqual(claimed(), ["p1"]);
 
     const [link] = links;
-    const [look] = looks;
-    assert.ok(link !== undefined && look !== undefined);
+    assert.ok(link !== undefined);
     const hide = link.session.hide.bind(link.session);
     mock.method(link.session, "hide", () => {
       events.push("session hidden");
@@ -164,12 +162,6 @@ describe("closing a chat pane", () => {
       if (key === CLAIMS) events.push("claims dropped");
       return Map.prototype.set.call(sharedValues, key, value);
     });
-    // The bench keeps one entry on this list for each cancel of the look, so the entry's arrival is the cancel.
-    const cancels = look.cancels as (readonly string[])[];
-    cancels.push = (...entries) => {
-      events.push("look cancelled");
-      return Array.prototype.push.apply(cancels, entries);
-    };
     const smallViews = chat.cx.children.filter((child) => child.releases === 0);
     assert.ok(smallViews.length > 1, `the chat keeps ${smallViews.length} small views`);
     for (const child of smallViews) notedRelease(child.entity, "small view released");
@@ -182,7 +174,6 @@ describe("closing a chat pane", () => {
     assert.deepEqual(events, [
       "source stopped",
       "claims dropped",
-      "look cancelled",
       ...smallViews.map(() => "small view released"),
       "session hidden",
       // The scroll areas of the conversation, of a sub-agent's view and of the sub-agents' list.

@@ -22,6 +22,7 @@ import {
   setShared,
   settings,
   shared as sharedValue,
+  spaces,
   terminals,
   theme,
   window,
@@ -47,6 +48,7 @@ import { keyboardAdapters, settleField, type KeyboardDeps } from "#adapters/keyb
 import {
   dropClaims,
   focusSource,
+  onScreenReading,
   paneAdapters,
   paneReading,
   withoutGoneClaims,
@@ -76,7 +78,7 @@ import {
 import { sendMode } from "#kernel/options.ts";
 import { fieldPlaceholder, SharedComposer } from "#ui/composer/store.ts";
 import { linkImages } from "#adapters/images.ts";
-import { LaterActions, startLooking, type LookTask } from "#chat-view/looks.ts";
+import { LaterActions, queueLook, startLooking, type LookDeps, type LookTask } from "#chat-view/looks.ts";
 import { isHostCopy } from "#chat-view/host.ts";
 import { FocusWatch, KeyboardWatch } from "#chat-view/scroll.ts";
 import { shownTerminalOf } from "#chat-view/shown.ts";
@@ -165,14 +167,12 @@ function sharedComposer(): SharedComposer {
 }
 
 /**
- * Starts a copy's own look at the agents for the messages queued behind a turn, on the shared composer and the shared waits.
+ * What a copy's look at the agents for the messages queued behind a turn reaches: the shared composer and the shared waits.
  *
- * @param {AsyncContext} cx - The view's context, whose timer the look runs on.
- * @returns {LookTask} The look's timer, for the view to cancel when it closes.
+ * @returns {LookDeps} The app's terminals, the composer, the waits and the notice of a look that failed.
  */
-function lookAtQueue(cx: AsyncContext): LookTask {
-  return startLooking({
-    every: (milliseconds, tick) => cx.timer.every(milliseconds, () => tick()),
+function queueDeps(): LookDeps {
+  return {
     terminals: reads.observed,
     shared: sharedComposer(),
     later,
@@ -182,7 +182,7 @@ function lookAtQueue(cx: AsyncContext): LookTask {
         body: error instanceof Error ? error.message : String(error),
         level: "error",
       }),
-  });
+  };
 }
 
 /**
@@ -256,12 +256,11 @@ function settleBlocksAfterDraw(
 }
 
 /**
- * The chat pane's view: each copy's look at the agents' queues and, in a chat pane, the root program, whose handles it
- * makes and releases. The hidden copy of the layout only
- * looks: it draws nothing, holds no pane and never takes the keyboard.
+ * The chat pane's view: the root program, whose handles it makes and releases. The hidden copy of the layout only looks at
+ * the agents' queues: it draws nothing, holds no pane and never takes the keyboard.
  */
 export default class ChatView extends View {
-  /** This copy's own look at the agents for the messages queued behind a turn; its timer ends with the copy. */
+  /** The hidden copy's own look at the agents for the messages queued behind a turn; undefined for a chat pane, whose program looks. */
   private queueLook: LookTask | undefined;
   /** Ends the session and releases the scroll areas; undefined for the hidden copy, which has neither. */
   private leaveConversation: (() => void) | undefined;
@@ -282,7 +281,7 @@ export default class ChatView extends View {
   override init(_props: unknown, cx: AsyncContext): void {
     const given: Record<string, unknown> = props() ?? {};
     if (isHostCopy(given)) {
-      this.queueLook = lookAtQueue(cx);
+      this.queueLook = startLooking(queueDeps(), (milliseconds, tick) => cx.timer.every(milliseconds, () => tick()));
       return;
     }
     const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
@@ -294,6 +293,7 @@ export default class ChatView extends View {
     const focusWatch = new FocusWatch();
     const paneToken = uniqueName();
     const readShared = withoutGoneClaims({ shared: sharedValue, now: clock.now }, paneToken, claimReads);
+    const paneHost = { focused, panes, spaces, window, shared: readShared };
     const store = sharedComposer();
     const fieldNow = fieldReading(field, store.composer, clock.now);
     const askDraw = (): void => cx.notify();
@@ -348,12 +348,14 @@ export default class ChatView extends View {
         framePictures: (state, shown, open) => rows.framePictures(state, shown, open),
         scroll: { look: () => areas.look({ ...parts, between }) },
         pane: paneReading(
-          { focused, panes, shared: readShared, now: clock.now },
+          { ...paneHost, now: clock.now },
           paneToken,
           focusWatch,
           // A pane opened for one sub-agent is named by no pair: the toggle's are the panes it opened over a terminal.
           pinnedBy(given) === undefined ? terminalNamedBy(given) : undefined,
         ),
+        onScreen: onScreenReading(paneHost, paneToken),
+        lookAtQueue: queueLook(queueDeps()),
         clocksDue: () => clocks.due(),
         focusCommands: focusSource(nextCommand, clock.now),
         images: images.source,
@@ -407,9 +409,6 @@ export default class ChatView extends View {
     this.keyboard = keyboard;
     this.clocks = clocks;
     this.blocks = blocks;
-    // Armed after what can throw above, so a copy that fails to start leaves no timer, and before the program starts, so
-    // a queued message can go out before the first draw.
-    this.queueLook = lookAtQueue(cx);
     this.mounted = startProgram(
       program,
       {
@@ -493,7 +492,7 @@ export default class ChatView extends View {
   /**
    * The loop stops first, with the sources of the session's and the composer's changes, so a late change reaches no
    * listener of a copy being released, no claim is written after this copy's are dropped and no small view is made after
-   * they are released. The look at the queues and the small views' timers stop next, once the program is closed and before
+   * they are released. The hidden copy's look at the queues and the small views' timers stop next, once the program is closed and before
    * the session and the scroll areas go, so a release that throws leaves no timer running. The keyboard's handles are released last.
    */
   override close(): void {

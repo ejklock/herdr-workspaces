@@ -90,6 +90,12 @@ export type Program<Model, Msg, Command extends CmdBase = CmdBase, Handles = NoH
   readonly view: (model: Model, ctx: ViewCtx<Msg, Handles>) => Drawn;
   /** The subscriptions wanted while the model is this one, by key. */
   readonly subscriptions: (model: Model) => readonly Sub<Msg>[];
+  /**
+   * Whether the view is on screen, as far as the model knows; left out, it always counts as on screen. While it is not, a
+   * changed model asks for no redraw, which would draw nothing: the host draws the view when it shows it again, and the model
+   * that learns that it is back asks for one too.
+   */
+  readonly onScreen?: (model: Model) => boolean;
   /** Makes the retained host objects (focus and scroll handles, field state) once, when the view starts. */
   readonly handles?: (cx: AsyncContext) => Handles;
 };

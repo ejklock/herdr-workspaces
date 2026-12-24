@@ -60,6 +60,8 @@ export type PaneLook = NamedPanes & {
   readonly chatPanes: readonly string[];
   /** The claims every copy shares, as read now. */
   readonly claims: PaneClaims;
+  /** Whether the pane the copy claims is on screen; a copy that claims none counts as on screen. */
+  readonly onScreen: boolean;
   readonly now: number;
 };
 

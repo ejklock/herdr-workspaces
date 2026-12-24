@@ -55,6 +55,14 @@ const WATCH_TICK = "agentWatch";
 export const PINNED_WATCH_MS = 100;
 
 /**
+ * How often a chat looks at all of this while its pane is off screen, in another tab or behind a hidden window: in one tick,
+ * since each one wakes the app, and with no look at the caret, which moves in no hidden field. The draw that brings the pane
+ * back starts the frequent ticks again. It is less than the second without a look after which the other copies take the
+ * pane's claim for one of a copy that is gone.
+ */
+export const OFF_SCREEN_LOOK_MS = 500;
+
+/**
  * What the host lends the program: a way to look at what the chat sees, at what its field holds, at what the drawing shows
  * of the app, at the main scroll area, at the focus and the panes, at the machines last listed, at what decides the agent's
  * status, at the sub-agent shown and at the pictures a frame shows, the sources
@@ -76,6 +84,10 @@ export type ConversationHost = {
   readonly scroll: { readonly look: () => ScrollLook };
   /** Reads the focus, the chat panes and the shared claims, at each tick of the scroll's watch. */
   readonly pane: () => PaneLook;
+  /** Whether the pane is on screen, read at each draw of a chat last seen off it. */
+  readonly onScreen: () => boolean;
+  /** Looks at the agents for the messages queued behind a turn, at each tick of the scroll's watch; it never throws. */
+  readonly lookAtQueue: () => void;
   /** Whether the last draw's words that move with the clock are not the ones that have a small view, at each such tick. */
   readonly clocksDue: () => boolean;
   /** Reads the messages sent that the conversation of this model does not show yet, as the clock judges them now. */
@@ -155,17 +167,22 @@ export function conversationProgram<Handles>(
     ms: AGENT_WATCH_MS,
     toMsg: (): Msg => ({ type: "watch", watch: { of: "agent", ...host.agentNow() } }),
   };
+  const look = (): Extract<Msg, { type: "look" }> => {
+    host.lookAtQueue();
+    return { type: "look", scroll: host.scroll.look(), pane: host.pane(), clocksDue: host.clocksDue() };
+  };
   const watchScroll: TickSub<Msg> = {
     key: SCROLL_TICK,
     kind: "tick",
     ms: SCROLL_POLL_MS,
-    toMsg: (): Msg => ({
-      type: "look",
-      scroll: host.scroll.look(),
-      pane: host.pane(),
-      clocksDue: host.clocksDue(),
-    }),
+    toMsg: look,
   };
+  const watchOffScreen = ({ laidOut }: Model): TickSub<Msg> => ({
+    key: "offScreen",
+    kind: "tick",
+    ms: OFF_SCREEN_LOOK_MS,
+    toMsg: () => (laidOut ? { ...look(), agent: host.agentNow() } : look()),
+  });
   let draws = 0;
   // Numbered, so that every draw is told, also one that shows what the last did: the update knows what was drawn before.
   const drawnReading = (session: SessionState, callId: string): Sub<Msg> =>
@@ -181,8 +198,24 @@ export function conversationProgram<Handles>(
     toMsg: (): Msg => ({ type: "watch", watch: { of: "pinned" } }),
   };
   // Wanted once the chat is laid out: a copy never drawn reads no list of the app for them and moves no card.
-  const agentSubs = ({ laidOut, subAgent: { pinned } }: Model): Sub<Msg>[] =>
+  const agentTicks = ({ laidOut, subAgent: { pinned } }: Model): TickSub<Msg>[] =>
     laidOut ? [watchAgent, ...(pinned === undefined ? [] : [watchPinned])] : [];
+  const tickSubs = (model: Model): Sub<Msg>[] => {
+    if (model.onScreen) return [watchScroll, followMenu, ...agentTicks(model)];
+    const pinned: TickSub<Msg> = { ...watchPinned, key: "pinned.offScreen", ms: OFF_SCREEN_LOOK_MS };
+    return [watchOffScreen(model), ...(model.subAgent.pinned === undefined ? [] : [pinned])];
+  };
+  // Only a chat on screen is drawn, so the first draw of one last seen off it is how it learns that it is back.
+  const screenSubs = ({ onScreen }: Model): Sub<Msg>[] =>
+    onScreen
+      ? []
+      : [
+          reading(
+            "screen",
+            () => (host.onScreen() ? host.agentNow() : undefined),
+            (agent): Msg => ({ type: "screen", agent }),
+          ),
+        ];
   const subAgentSubs = ({ session, subAgent: { shown } }: Model): Sub<Msg>[] =>
     shown === undefined ? [] : [drawnReading(session, shown)];
   // Numbered too: a fold opened or closed changes which pictures a frame shows without changing the state read.
@@ -211,14 +244,14 @@ export function conversationProgram<Handles>(
     update,
     view: (model, ctx) => view(model, ctx.handles, ctx.dispatch),
     handles: () => handles,
+    onScreen: (model) => model.onScreen,
     subscriptions: (model) => [
       host.session,
       host.composer,
       host.field,
       host.focusCommands,
-      watchScroll,
-      followMenu,
-      ...agentSubs(model),
+      ...tickSubs(model),
+      ...screenSubs(model),
       reading(
         "seen",
         () => host.seen(model),

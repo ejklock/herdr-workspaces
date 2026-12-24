@@ -106,6 +106,7 @@ const lookAt = (now: number): Msg => ({
     named: undefined,
     namedForOthers: [],
     terminalInNoPane: undefined,
+    onScreen: true,
     now,
   } satisfies PaneLook,
 });

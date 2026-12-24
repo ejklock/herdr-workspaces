@@ -108,6 +108,8 @@ export type Model = {
   readonly scroll: ScrollModel;
   /** Which pane this copy of the chat holds. */
   readonly ownPane: OwnPaneModel;
+  /** Whether that pane is on screen, as last read: a chat that is not looks at the app less often. */
+  readonly onScreen: boolean;
   /** The asks for the keyboard, and the one that waits for what is to take it to be drawn. */
   readonly keyboard: KeyboardAsks;
   /** The keyboard on its way to the field, which holds the field's remake; undefined while none is. */
@@ -274,9 +276,18 @@ export type Msg =
   | { readonly type: "scroll"; readonly msg: ScrollMsg }
   /**
    * What a tick of the scroll's watch read: the main area for the scroll's part, the focus and the panes for the pane's,
-   * and whether the last draw's words that move with the clock are not the ones that have a small view.
+   * and whether the last draw's words that move with the clock are not the ones that have a small view. Off screen, where
+   * one tick stands for them all, it says too what decides the agent's status.
    */
-  | { readonly type: "look"; readonly scroll: ScrollLook; readonly pane: PaneLook; readonly clocksDue: boolean }
+  | {
+      readonly type: "look";
+      readonly scroll: ScrollLook;
+      readonly pane: PaneLook;
+      readonly clocksDue: boolean;
+      readonly agent?: AgentNow;
+    }
+  /** The reading of a chat off screen, taken at each draw: whether it is on screen, with the agent's status once it is. */
+  | { readonly type: "screen"; readonly agent: AgentNow | undefined }
   /** Small views were made for words that move with the clock, which a draw is to mount in place of the words. */
   | { readonly type: "clocksMade" }
   /** What the person does on the rows of the conversation, a sub-agent's alike. */
@@ -332,6 +343,7 @@ export const initialModel: Model = {
   images: initialImages,
   scroll: initialScroll,
   ownPane: initialOwnPane,
+  onScreen: true,
   // The opening's ask: the chat takes the keyboard once it first draws what holds it.
   keyboard: { asks: 1, due: 1, picked: false, endsAtAnotherPane: false },
   keyboardLanding: undefined,

@@ -88,6 +88,7 @@ const restingPane = (): PaneLook => ({
   named: undefined,
   namedForOthers: [],
   terminalInNoPane: undefined,
+  onScreen: true,
   now: 0,
 });
 
@@ -101,6 +102,8 @@ export const restingAgent = {
   macOS: false,
   scroll: { look: restingScroll },
   pane: restingPane,
+  onScreen: (): boolean => true,
+  lookAtQueue: (): void => undefined,
   clocksDue: (): boolean => false,
   focusCommands: restingCommands,
   pending: (): readonly never[] => [],

@@ -22,6 +22,7 @@
 * [0063 — The workspaces plugin keeps the sidebar and stops holding what other plugins own](0063-the-workspaces-plugin-keeps-the-sidebar-and-stops-holding-what-other-plugins-own.md) - open
 * [0064 — Google's Antigravity CLI gets a chat and usage through its own adapter](0064-google-s-antigravity-cli-gets-a-chat-and-usage-through-its-own-adapter.md) - open
 * [0066 — Agents shown as chats keep their space when the app restarts](0066-agents-shown-as-chats-keep-their-space-when-the-app-restarts.md) - open
+* [0078 — A chat off screen costs the app little](0078-a-chat-off-screen-costs-the-app-little.md) - open
 
 ## Closed
 

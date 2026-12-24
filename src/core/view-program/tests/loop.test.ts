@@ -11,7 +11,9 @@ import type { Command, Model, Msg } from "./support.ts";
 function nobody(): void {}
 
 /** A mounted rig, and a `dispatch` that sends from outside a render, the way an event handler does. */
-function start(options: { timersFirst?: boolean; renderGuard?: "throw" | "defer" } = {}) {
+function start(
+  options: { timersFirst?: boolean; renderGuard?: "throw" | "defer"; onScreen?: (model: Model) => boolean } = {},
+) {
   const rig = makeRig();
   let send: (msg: Msg) => void = nobody;
   const program: Program<Model, Msg, Command> = {
@@ -22,6 +24,7 @@ function start(options: { timersFirst?: boolean; renderGuard?: "throw" | "defer"
       send = ctx.dispatch;
       return rig.program.view(model, ctx);
     },
+    ...(options.onScreen === undefined ? {} : { onScreen: options.onScreen }),
   };
   const host = mountOnScriptedHost(
     program,
@@ -228,6 +231,64 @@ describe("the redraw the loop insists on", () => {
     host.advance(RENOTIFY_MS * 3);
     assert.equal(host.notifies, 4);
     assert.equal(drawn(host), "a");
+  });
+});
+
+/** A mounted rig whose program is off screen from the line "hide" to the line "show". */
+function startHideable() {
+  return start({ onScreen: ({ log }) => log.lastIndexOf("hide") <= log.lastIndexOf("show") });
+}
+
+describe("a program off screen", () => {
+  it("asks for no redraw when it leaves nor when it changes there, and for one when it is back", () => {
+    const { host, dispatch } = startHideable();
+    const { notifies } = host;
+    dispatch({ type: "add", text: "hide" });
+    dispatch({ type: "add", text: "a" });
+    host.advance(RENOTIFY_MS * 100);
+    assert.equal(host.notifies, notifies);
+    assert.equal(host.activeTimers, 0, "nothing waits for a draw");
+
+    dispatch({ type: "add", text: "show" });
+    host.settle();
+    assert.equal(host.notifies, notifies + 1);
+    assert.equal(drawn(host), "hide,a,show");
+  });
+
+  it("has what it became there drawn when the host draws it", () => {
+    const { host, dispatch } = startHideable();
+    dispatch({ type: "add", text: "hide" });
+    dispatch({ type: "add", text: "a" });
+    host.invalidate();
+    host.settle();
+    assert.equal(drawn(host), "hide,a");
+  });
+
+  it("runs the commands of a change without a draw", async () => {
+    const { host, rig, dispatch } = startHideable();
+    dispatch({ type: "add", text: "hide" });
+    dispatch({ type: "ask", command: { type: "echo", text: "x" } });
+    dispatch({ type: "add", text: "a" });
+    const { renders } = host;
+    host.settle();
+    await host.idle();
+    assert.ok(rig.events.includes("run echo x"));
+    assert.equal(host.renders, renders);
+  });
+
+  it("stops asking for the redraw it was owed before it left", async () => {
+    const { host, rig, dispatch } = startHideable();
+    host.dropNotifies(1_000_000);
+    dispatch({ type: "add", text: "a" });
+    dispatch({ type: "ask", command: { type: "echo", text: "x" } });
+    host.settle();
+    dispatch({ type: "add", text: "hide" });
+    const { notifies } = host;
+    host.advance(RENOTIFY_MS * 100);
+    await host.idle();
+    assert.equal(host.notifies, notifies);
+    assert.ok(rig.events.includes("run echo x"), "the command still waits for the redraw");
+    assert.equal(host.activeTimers, 0);
   });
 });
 

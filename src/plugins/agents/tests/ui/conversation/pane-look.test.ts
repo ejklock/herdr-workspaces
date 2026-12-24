@@ -29,7 +29,9 @@ function mounted(pairs?: readonly (readonly [string, string])[]) {
   const pane = paneReading(
     {
       focused: () => ({ pane: "p1", terminal: null }),
-      panes: () => [{ pane: "p1", mod: "chat-view" }],
+      panes: () => [{ pane: "p1", tab: "b1", mod: "chat-view" }],
+      spaces: () => [],
+      window: () => ({ visible: true }),
       shared,
       now: () => NOW,
     },

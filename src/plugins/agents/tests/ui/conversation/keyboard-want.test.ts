@@ -68,6 +68,7 @@ const arrival = (claims: PaneLook["claims"]): Msg => ({
     named: undefined,
     namedForOthers: [],
     terminalInNoPane: undefined,
+    onScreen: true,
     now: NOW,
   },
 });
