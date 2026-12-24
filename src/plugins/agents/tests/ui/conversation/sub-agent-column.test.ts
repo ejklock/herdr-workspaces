@@ -22,7 +22,9 @@ import {
   argOf,
   asksOver,
   begin,
+  type Chat,
   click,
+  drawnWhole,
   enter,
   every,
   freshTerminal,
@@ -32,7 +34,6 @@ import {
   quiet,
   sends,
   type,
-  type Chat,
 } from "./card-driver.ts";
 import { helper, installHelper } from "./bench-herdr.ts";
 import type { Place } from "./sub-agent-driver.ts";
@@ -121,9 +122,13 @@ const pictureWidths = (chat: Chat): unknown[] => pictures(chat).map((node) => ar
 /** How many lines the sub-agent's command is broken into now: each is a row of its own that wraps. */
 const commandLines = (chat: Chat): number =>
   every(
-    drawn(chat.view, chat.cx),
+    drawnWhole(chat),
     (node) => node.calls.some((call) => call.name === "flex_wrap") && JSON.stringify(node.children).includes("word"),
   ).length;
+
+/** How many times the command's small view was asked to draw itself again; the command is the view's only block. */
+const commandRedraws = (chat: Chat): number =>
+  chat.cx.children.reduce((sum, child) => sum + (child.name.startsWith("block-") ? child.cx.notifies : 0), 0);
 
 /** Presses open the picture that starts at `from`, once it is the only one drawn. */
 async function openPicture(chat: Chat, from: number): Promise<void> {
@@ -200,8 +205,10 @@ describe("a pane opened for a sub-agent", () => {
       assert.deepEqual([pictureWidths(chat), commandLines(chat)], [[884], 1]);
 
       for (const [width, asks, picture, lines] of measures) {
+        const before = commandRedraws(chat);
         // oxlint-disable-next-line eslint/no-await-in-loop -- each width is measured over the draw the one before made
         assert.equal(await measured(chat, width), asks, `draws asked at ${width}`);
+        assert.equal(commandRedraws(chat) - before, asks, `draws of the command at ${width}`);
         assert.deepEqual([pictureWidths(chat), commandLines(chat)], [[picture], lines], `laid out at ${width}`);
       }
     });

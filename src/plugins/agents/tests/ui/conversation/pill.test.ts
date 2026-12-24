@@ -74,10 +74,10 @@ describe("the draws the running pill asks for", () => {
     assert.equal(pill(chat), "done faded");
   });
 
-  it("are one for a sub-agent that starts while the agent works", async () => {
+  it("are two for a sub-agent that starts while the agent works, one for its row and one to mount the new blocks", async () => {
     const chat = await atRest("working");
     arriving.lines = transcriptWithSubAgent(2).slice(transcript.lines.length);
-    assert.equal(await asksOver(chat, 2500), 1);
+    assert.equal(await asksOver(chat, 2500), 2);
     assert.ok(says(drawn(chat.view, chat.cx), "1 sub-agent running"), "no sub-agent started");
     assert.equal(pill(chat), "working shown");
   });

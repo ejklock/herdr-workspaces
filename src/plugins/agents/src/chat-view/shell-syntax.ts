@@ -29,15 +29,28 @@ type PendingHeredoc = { terminator: string; stripTabs: boolean };
 /** The tokenizer's place in the command. */
 type Scan = { src: string; at: number; tokens: ShellToken[]; commandNext: boolean; heredocs: PendingHeredoc[] };
 
-const OPERATOR = /^(?:&&|\|\||\|&|;;|\||;)/;
-const HEREDOC = /^<<(?!<)(-?)[ \t]*(['"]?)([\w.-]+)\2/;
-const SYMBOL = /^(?:\d*(?:>&|<&)(?:\d+|-)?|\d*(?:>>|>\||<<<|<>|>|<)|&>>|&>|&|\(|\))/;
+/*
+ * Sticky, each matched in place by `matchAt`. Herdr runs this in an interpreter that copies a slice and starts a pattern
+ * slowly: 29 commands of a real sub-agent took it 75 to 90 ms when each token was matched on a copy of the rest of the
+ * command, and it stops a draw at about 50 ms.
+ */
+const OPERATOR = /(?:&&|\|\||\|&|;;|\||;)/y;
+const HEREDOC = /<<(?!<)(-?)[ \t]*(['"]?)([\w.-]+)\2/y;
+const SYMBOL = /(?:\d*(?:>&|<&)(?:\d+|-)?|\d*(?:>>|>\||<<<|<>|>|<)|&>>|&>|&|\(|\))/y;
 /** Any whitespace but a line end, the carriage return of a CRLF and a no-break space included. */
-const BLANK = /^[^\S\n]+/;
-const PLAIN = /^[^\s'"`$\\&|;<>()]+/;
-const ASSIGNMENT = /^[A-Za-z_]\w*=/;
-const NAMED_VARIABLE = /^\$(?:[A-Za-z_]\w*|\d|[?@#$!*-])/;
+const BLANK = /[^\S\n]+/y;
+const PLAIN = /[^\s'"`$\\&|;<>()]+/y;
+const ASSIGNMENT = /[A-Za-z_]\w*=/y;
+const NAMED_VARIABLE = /\$(?:[A-Za-z_]\w*|\d|[?@#$!*-])/y;
 const WORD_END = /[\s&|;<>()]/;
+/** The characters a token that is not a word can start with; any other starts a word, with no reader tried. */
+const CONTROL_START = /[\s#&|;<>()\d]/;
+
+/** What a sticky pattern matches at a place in the command; null when it matches nothing there. */
+function matchAt(pattern: RegExp, src: string, at: number): RegExpExecArray | null {
+  pattern.lastIndex = at;
+  return pattern.exec(src);
+}
 
 /**
  * Where a quoted or nested run that starts at `from` ends: the index just after its closing character, or the end of
@@ -100,14 +113,14 @@ function quotedSegment(src: string, at: number): { kind: ShellTokenKind; end: nu
   if (char === "'" || char === '"' || src.startsWith("$'", at)) return { kind: "string", end: runEnd(src, at) };
   if (char === "`" || src.startsWith("$(", at)) return { kind: "substitution", end: runEnd(src, at) };
   if (src.startsWith("${", at)) return { kind: "variable", end: runEnd(src, at) };
-  const named = NAMED_VARIABLE.exec(src.slice(at));
+  const named = char === "$" ? matchAt(NAMED_VARIABLE, src, at) : null;
   return named === null ? undefined : { kind: "variable", end: at + named[0].length };
 }
 
 /** The end of the plain text at `at`: a run of ordinary characters, an escaped character, or a lone `$`. */
 function plainEnd(src: string, at: number): number {
   if (src[at] === "\\") return Math.min(src.length, at + 2);
-  const plain = PLAIN.exec(src.slice(at));
+  const plain = matchAt(PLAIN, src, at);
   return plain === null ? at + 1 : at + plain[0].length;
 }
 
@@ -126,7 +139,7 @@ function plainKind(scan: Scan, previous: ShellTokenKind | undefined, text: strin
 /** Reads one word: its plain runs, strings, variables and substitutions up to a blank or an operator. */
 function readWord(scan: Scan): void {
   const { src } = scan;
-  const assignment = scan.commandNext ? ASSIGNMENT.exec(src.slice(scan.at)) : null;
+  const assignment = scan.commandNext ? matchAt(ASSIGNMENT, src, scan.at) : null;
   if (assignment !== null) {
     scan.tokens.push({ kind: "variable", text: assignment[0] });
     scan.at += assignment[0].length;
@@ -172,7 +185,7 @@ function readHeredocBodies(scan: Scan): void {
 
 /** Reads a token that a pattern at the scan's place matches; false when none matches. */
 function readPattern(scan: Scan, pattern: RegExp, kind: ShellTokenKind): RegExpExecArray | undefined {
-  const match = pattern.exec(scan.src.slice(scan.at));
+  const match = matchAt(pattern, scan.src, scan.at);
   if (match === null) return undefined;
   scan.tokens.push({ kind, text: match[0] });
   scan.at += match[0].length;
@@ -219,7 +232,8 @@ const CONTROL_READERS: readonly ((scan: Scan) => boolean)[] = [
 ];
 
 /** Reads the token at the scan's place that is not a word; false when a word starts there. */
-const readControl = (scan: Scan): boolean => CONTROL_READERS.some((read) => read(scan));
+const readControl = (scan: Scan): boolean =>
+  CONTROL_START.test(scan.src[scan.at] ?? "") && CONTROL_READERS.some((read) => read(scan));
 
 /** Reads a heredoc marker or a redirection; false when neither starts at the scan's place. */
 function readRedirection(scan: Scan): boolean {
@@ -258,8 +272,14 @@ export function shellTokens(command: string): ShellToken[] {
 /** The indent before each line after a break. */
 const CONTINUATION: ShellToken = { kind: "space", text: "  " };
 
-/** The width of a line of tokens, in characters. */
-const lineWidth = (line: readonly ShellToken[]): number => line.reduce((width, token) => width + token.text.length, 0);
+/**
+ * The width of a line of tokens.
+ *
+ * @param {readonly ShellToken[]} line - The line's tokens.
+ * @returns {number} Its width, in characters.
+ */
+export const lineWidth = (line: readonly ShellToken[]): number =>
+  line.reduce((width, token) => width + token.text.length, 0);
 
 /** A line without the blanks at its end. */
 function trimEnd(line: ShellToken[]): ShellToken[] {

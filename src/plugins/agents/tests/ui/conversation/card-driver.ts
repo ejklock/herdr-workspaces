@@ -3,7 +3,7 @@
 // remakes for another placeholder is the one a test types into next.
 import assert from "node:assert/strict";
 import { mock } from "node:test";
-import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
+import { elementTree, findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import type { RecordedField } from "./bench-base.ts";
 import {
   drawn,
@@ -169,6 +169,19 @@ export function every(tree: ElementNode | string, accepts: (node: ElementNode) =
 export const argOf = (node: ElementNode | undefined, name: string): unknown =>
   node?.calls.find((call) => call.name === name)?.args[0];
 
+/** The chat as a person sees it: what it draws, with what each small view mounted in it draws in the view's place. */
+export function drawnWhole(chat: Chat): ElementNode {
+  const filled = (node: ElementNode): ElementNode => ({
+    ...node,
+    children: node.children.map((held) => {
+      if (typeof held !== "string") return filled(held);
+      const small = chat.cx.children.find((child) => String(child.entity) === held);
+      return small === undefined ? held : elementTree(small.view.render(small.cx));
+    }),
+  });
+  return filled(drawn(chat.view, chat.cx));
+}
+
 export const sends = (): string[][] => hcCalls.filter((call) => call[0] === "send");
 export const interrupts = (): string[][] => hcCalls.filter((call) => call[0] === "interrupt");
 
@@ -218,8 +231,10 @@ export async function openChat(status = "idle", terminal = freshTerminal()): Pro
 export async function asksOver(chat: Chat, ms: number, act: () => void = () => undefined): Promise<number> {
   const before = chat.cx.notifies;
   const { notify } = chat.cx;
-  chat.cx.notify = () => {
-    notify();
+  chat.cx.notify = (target) => {
+    notify(target);
+    // A small view asked for draws itself again; the chat is not drawn for it.
+    if (target !== undefined) return;
     queueMicrotask(() => void drawnOnce(chat.view, chat.cx));
   };
   act();

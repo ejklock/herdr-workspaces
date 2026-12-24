@@ -8,7 +8,17 @@ import { div, svg } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { STATUS_PULSE, type ChangeTint, type Palette } from "@herdr-ade/look";
-import { clipped, editTints, lineWords, mono, moreLines, showMore, tintOf, type ToolDrawEnv } from "./draw-tools.ts";
+import {
+  clipped,
+  editTints,
+  lineWords,
+  mono,
+  moreFold,
+  moreLines,
+  showMore,
+  tintOf,
+  type ToolDrawEnv,
+} from "./draw-tools.ts";
 import { shellCallBlock } from "./draw-shell.ts";
 import {
   callResultLines,
@@ -309,7 +319,7 @@ function editHeader(env: ToolDrawEnv, row: EditRow, tints: ReturnType<typeof edi
  */
 export function drawCardsEdit(env: ToolDrawEnv, row: EditRow): Element {
   const tints = editTints(env);
-  const fold = { id: `${row.id}#more`, defaultOpen: false };
+  const fold = moreFold(row);
   const lines = hunkLines(env, tints, row.more > 0 && !env.disclosure.isOpen(fold) ? row.head : row.hunks);
   const omitted =
     row.omitted === 0

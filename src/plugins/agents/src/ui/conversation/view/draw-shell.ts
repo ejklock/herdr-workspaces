@@ -18,6 +18,7 @@ import { commandOutputLines, type CallContent, type Disclosure, type ToolCallRow
 import {
   consoleLines,
   legibleOn,
+  lineWidth,
   shellLines,
   shellTokens,
   type ShellToken,
@@ -69,11 +70,23 @@ function code(env: Pick<ShellDrawEnv, "mono">, text: string, color: Color): Elem
   return env.mono === "" ? run : run.font_family(env.mono);
 }
 
+/** The theme's colors made legible on the black, by name, kept for as long as the draw that made the palette. */
+const legible = new WeakMap<Palette, Map<string, Color>>();
+
+/** A theme color made legible on the black, worked out once per palette: a long conversation asks for it thousands of times. */
+function onBlack(palette: Palette, name: string): Color {
+  const known = legible.get(palette) ?? new Map<string, Color>();
+  legible.set(palette, known);
+  const color = known.get(name) ?? legibleOn(SHELL_BLACK, palette.get(name));
+  known.set(name, color);
+  return color;
+}
+
 /** The color a token takes on the black: its kind's theme color made legible, the dim gray for a comment. */
 function tokenColor(palette: Palette, kind: ShellTokenKind): Color {
   if (kind === "comment") return SHELL_DIM;
   const name = SYNTAX[kind];
-  return name === undefined ? SHELL_TEXT : legibleOn(SHELL_BLACK, palette.get(name));
+  return name === undefined ? SHELL_TEXT : onBlack(palette, name);
 }
 
 /** How many characters fit on a line of a block whose sides sit `inset` pixels in from the column's. */
@@ -82,20 +95,44 @@ function columnsFor(env: Pick<ShellDrawEnv, "column">, inset: number): number {
   return Math.max(MIN_COLUMNS, Math.floor(room / (CODE_TEXT * CHARACTER_WIDTH)));
 }
 
-/** A line of a command: its tokens in their colors, each blank kept with the run before it, wrapped when too wide. */
-function codeLine(env: Pick<ShellDrawEnv, "palette" | "mono">, tokens: readonly ShellToken[], prompt: string): Element {
-  const runs: { text: string; color: Color }[] = prompt === "" ? [] : [{ text: prompt, color: SHELL_DIM }];
-  for (const token of tokens) {
+/** A run of a line's text in one color. */
+type Run = { text: string; color: Color };
+
+/** Characters that may take two columns, so a line's length says less than its width: from Hangul on, emoji included. */
+const WIDE = /[\u1100-\uffff]/;
+
+/**
+ * The runs a line is drawn in: each blank with the run before it, and neighbors of one color together when the line fits.
+ * A line too wide, or whose characters may be, keeps a run per token, since it wraps between runs.
+ */
+function lineRuns(palette: Palette, tokens: readonly ShellToken[], prompt: string, columns: number): Run[] {
+  const fits = lineWidth(tokens) <= columns && !tokens.some(({ text }) => WIDE.test(text));
+  const runs: Run[] = prompt === "" ? [] : [{ text: prompt, color: SHELL_DIM }];
+  for (const { kind, text } of tokens) {
     const last = runs.at(-1);
-    if (token.kind === "space" && last !== undefined) last.text += token.text;
-    else runs.push({ text: token.text, color: tokenColor(env.palette, token.kind) });
+    const color = tokenColor(palette, kind);
+    if (last !== undefined && (kind === "space" || (fits && color === last.color))) last.text += text;
+    else runs.push({ text, color });
   }
-  return h_flex()
+  return runs;
+}
+
+/**
+ * A line of a command: its runs in their colors, wrapped when too wide. The line holds the font and the block's text
+ * color, which its runs inherit, so a run in that color is only its text: each call to the kit costs in a long
+ * conversation.
+ */
+function codeLine(env: Pick<ShellDrawEnv, "mono">, runs: readonly Run[]): Element {
+  const line = h_flex()
     .w_full()
     .flex_wrap()
     .items_start()
     .gap(0)
-    .children(runs.map((run) => code(env, run.text, run.color)));
+    .text_size(CODE_TEXT)
+    .text_color(SHELL_TEXT)
+    .whitespace_nowrap()
+    .children(runs.map(({ text, color }) => (color === SHELL_TEXT ? text : div().text_color(color).child(text))));
+  return env.mono === "" ? line : line.font_family(env.mono);
 }
 
 /** A command's lines, colored and broken to fit, the first after the prompt when `prompt` is set. */
@@ -105,9 +142,9 @@ function commandLines(
   inset: number,
   prompt: string,
 ): Element[] {
-  const lines = shellLines(shellTokens(command), columnsFor(env, inset));
-  return lines.map((line, index) =>
-    codeLine(env, line, index === 0 ? prompt : prompt === "" ? "" : " ".repeat(prompt.length)),
+  const columns = columnsFor(env, inset);
+  return shellLines(shellTokens(command), columns).map((line, index) =>
+    codeLine(env, lineRuns(env.palette, line, index === 0 ? prompt : " ".repeat(prompt.length), columns)),
   );
 }
 
@@ -156,13 +193,13 @@ function shellMore(env: ShellDrawEnv, output: ShellOutput): Element[] {
       .cursor_pointer()
       .on_click(() => env.toggle(output.fold))
       .child(code(env, "…", SHELL_DIM))
-      .child(code(env, label, legibleOn(SHELL_BLACK, env.palette.get("accent")))),
+      .child(code(env, label, onBlack(env.palette, "accent"))),
   ];
 }
 
 /** What the command printed, wrapped, scrolling past a height, and the toggle that shows the rest. */
 function outputLines(env: ShellDrawEnv, id: string, output: ShellOutput): Element[] {
-  const color = output.failed ? legibleOn(SHELL_BLACK, env.palette.get("blocked")) : SHELL_TEXT;
+  const color = output.failed ? onBlack(env.palette, "blocked") : SHELL_TEXT;
   const lines = v_flex()
     .id(`${id}-output`)
     .w_full()
@@ -198,6 +235,12 @@ export function commandBlock(
   );
 }
 
+/** The fold of a command's output past its first lines. */
+export const outputFold = (row: { id: string }): { id: string; defaultOpen: boolean } => ({
+  id: `${row.id}#output`,
+  defaultOpen: false,
+});
+
 /**
  * A shell tool's call in its black block: its command, then its first lines of output and "… +N lines", or its error
  * when it failed; the command alone while it runs.
@@ -214,7 +257,7 @@ export function shellCallBlock(
   content: Extract<CallContent, { kind: "command" }>,
   inset: number,
 ): Element {
-  const fold = { id: `${row.id}#output`, defaultOpen: false };
+  const fold = outputFold(row);
   const { result } = row;
   const output: ShellOutput | undefined =
     result === undefined
