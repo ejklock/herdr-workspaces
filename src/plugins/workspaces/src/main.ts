@@ -1,7 +1,7 @@
 // Workspaces: one mod, a role per block. The layout and the overlays give each copy
 // props { role }:
 //   spaces    the sidebar's spaces list, filtered by the active workspace
-//   agents    the sidebar's agents list, filtered by the active workspace, and its sort popup
+//   agents    the sidebar's agents list, filtered by the active workspace, (focus: true) the list of the project in focus, and its sort popup
 //   chrome    the brand row, (header: true) the workspace chip with the view icons, and (footer: true) Settings and Add machine
 //   status    the status bar
 //   menu      a popup menu: a space's right-click menu, and the workspace list to move it to

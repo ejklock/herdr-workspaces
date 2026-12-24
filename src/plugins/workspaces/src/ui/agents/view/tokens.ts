@@ -94,6 +94,7 @@ export const GROUP_HEADER = { padX: 8, padTop: 8, height: 30, gap: 6, chevron: 1
 export const PANEL = {
   titleHeight: 41,
   titlePadX: 16,
+  titleGap: 7,
   titlePadTop: 14,
   titlePadBottom: 5,
   listPadX: 8,
@@ -117,6 +118,9 @@ export const MENU = {
   rowRadius: 7,
   iconSize: 14,
 } as const;
+
+/** What the list of the project in focus says when the project has no agent. */
+export const NO_PROJECT_AGENTS = "No agents in this project.";
 
 /** What the list says while Herdr lists no agent. */
 export const EMPTY_TEXT =

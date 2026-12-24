@@ -9,7 +9,7 @@ import { agentCard, railRow } from "#ui/agents/view/card.ts";
 import { statusOrb } from "#ui/agents/view/orb.ts";
 import { tone, type Scene } from "#ui/agents/view/scene.ts";
 import { kidCard, subRow } from "#ui/agents/view/subagents.ts";
-import { EMPTY_TEXT, GROUP_HEADER, HAIRLINE, PANEL, chromeIcon } from "#ui/agents/view/tokens.ts";
+import { EMPTY_TEXT, GROUP_HEADER, HAIRLINE, NO_PROJECT_AGENTS, PANEL, chromeIcon } from "#ui/agents/view/tokens.ts";
 
 /** What the sort button says, and the icon it shows. */
 export const sortEntry = (id: string): (typeof SORTS)[number] => SORTS.find((s) => s.id === id) ?? SORTS[0];
@@ -80,7 +80,7 @@ function listRows(scene: Scene): Element[] {
   );
 }
 
-/** The title row: "Agents", and the button that opens the menu of the sort and the card style. */
+/** The title row: "Agents" with how many the project in focus has, and the button that opens the menu of the sort and the card style. */
 function titleRow(scene: Scene): Element {
   const { t, dispatch } = scene;
   const sort = sortEntry(scene.sort);
@@ -92,7 +92,14 @@ function titleRow(scene: Scene): Element {
     .flex_none()
     .items_center()
     .justify_between()
-    .child(div().text_size(TYPE_SCALE.body).font_medium().text_color(t.dim).child("Agents"))
+    .child(
+      h_flex()
+        .gap(PANEL.titleGap)
+        .text_size(TYPE_SCALE.body)
+        .text_color(t.dim)
+        .child(div().font_medium().child("Agents"))
+        .when(scene.inProject, (el) => el.child(String(scene.derived.list.length))),
+    )
     .child(
       div()
         .id("ag-sort")
@@ -137,7 +144,11 @@ export function agentsSection(scene: Scene): Element {
         .on_click(() => dispatch({ type: "toggleSidebar" }))
         .child(collapsed ? "»" : ""),
     );
-  const empty = div().px(PANEL.emptyPadX).text_size(TYPE_SCALE.row).text_color(t.dim).child(EMPTY_TEXT);
+  const empty = div()
+    .px(PANEL.emptyPadX)
+    .text_size(TYPE_SCALE.row)
+    .text_color(t.dim)
+    .child(scene.inProject ? NO_PROJECT_AGENTS : EMPTY_TEXT);
   // The title row and the empty text are part of the list's frame only while the cards are drawn, not the rail.
   const parts = collapsed
     ? [list, foot]

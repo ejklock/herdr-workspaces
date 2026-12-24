@@ -3,7 +3,7 @@
 // Pure: it imports no Herdr and no kit, so it runs under Node.
 
 import { derive, everyAgent, hold, kidAgents, prunePins, track, type Inputs } from "#ui/agents/listing.ts";
-import { SORTS, type Command, type Model, type Msg, type SortId } from "#ui/agents/model.ts";
+import { SORTS, inUse, type Command, type Model, type Msg, type SortId } from "#ui/agents/model.ts";
 
 type Step = readonly [Model, readonly Command[]];
 
@@ -34,6 +34,7 @@ function inputsOf(model: Model): Inputs | undefined {
   return {
     fleet: model.fleet,
     store: model.store,
+    project: model.project,
     sort: model.sort,
     pins: model.pins,
     changed: model.changed,
@@ -83,6 +84,25 @@ function takeFleet(model: Model, msg: Extract<Msg, { type: "fleetRead" }>): Step
   return rederive(next, commands);
 }
 
+/** What a copy that is not in use has read, which is nothing: what it kept would be old by the time it is used again. */
+const UNREAD = {
+  loaded: false,
+  fleet: undefined,
+  store: undefined,
+  pins: [],
+  changed: {},
+  held: undefined,
+  hovered: undefined,
+  derived: undefined,
+  order: undefined,
+} as const satisfies Partial<Model>;
+
+/** Takes in the project in focus: another project lists its agents; a copy that comes into or goes out of use starts unread. */
+function takeProject(model: Model, project: string | undefined): Step {
+  const next = { ...model, project };
+  return inUse(next) === inUse(model) ? rederive(next) : [{ ...next, ...UNREAD }, []];
+}
+
 function toggled(set: ReadonlySet<string>, key: string): Set<string> {
   const next = new Set(set);
   if (!next.delete(key)) next.add(key);
@@ -99,6 +119,49 @@ function togglePin(model: Model, address: string): Step {
   return rederive(endHover({ ...model, pins }), [{ type: "savePins", pins }]);
 }
 
+/** What each message does to the model: one step per message. */
+type Steps = { readonly [K in Msg["type"]]: (model: Model, msg: Extract<Msg, { type: K }>) => Step };
+
+const stay = (model: Model): Step => [model, []];
+
+const handlers: Steps = {
+  storedLoaded: (model, { stored, at }) =>
+    stay({ ...model, loaded: true, now: at, pins: stored.pins, changed: stored.changed }),
+  projectRead: (model, { project }) => takeProject(model, project),
+  lookRead: (model, { look }) => stay({ ...model, look }),
+  layoutRead: (model, { layout }) => stay({ ...model, layout }),
+  sortRead: (model, { id }) => {
+    const sort = sortOf(id);
+    return sort === model.sort ? stay(model) : rederive({ ...model, sort });
+  },
+  storeRead: (model, { store }) => rederive({ ...model, store }),
+  fleetRead: takeFleet,
+  tick: (model, { at, drawn }) => stay(drawn ? { ...model, now: at } : model),
+  hover: (model, { address, on }) => {
+    if ((model.hovered === address) === on) return stay(model);
+    return stay({ ...model, hovered: on ? address : undefined });
+  },
+  toggleFold: (model, { key }) => stay({ ...model, folded: toggled(model.folded, key) }),
+  togglePin: (model, { address }) => togglePin(model, address),
+  focusAgent: (model, { pane }) => [endHover(model), [{ type: "focusPane", pane }]],
+  focusPane: (model, { pane }) => [model, [{ type: "focusPane", pane }]],
+  peek: (model, { terminal }) => [model, [{ type: "peekTerminal", terminal }]],
+  // The chat toggle acts on the focused pane, so the agent's pane takes the focus first and the toggle follows.
+  showChat: (model, { pane, inChat }) => [
+    endHover(model),
+    [{ type: "focusPane", pane }, ...(inChat ? [] : [{ type: "toggleChat" } as const])],
+  ],
+  showTerminal: (model, { pane, inChat }) => [
+    endHover(model),
+    [{ type: "focusPane", pane }, ...(inChat ? [{ type: "toggleChat" } as const] : [])],
+  ],
+  openSortMenu: (model) => [model, [{ type: "openOverlay", spec: SORT_MENU }]],
+  toggleSidebar: (model) => [model, [{ type: "toggleSidebar" }]],
+  pickSort: (model, { id }) => [model, [{ type: "setShared", key: SORT_KEY, value: id }, ...closeMenu(model)]],
+  openLookSettings: (model) => [model, [...closeMenu(model), { type: "openSettings", section: "look" }]],
+  commandFailed: stay,
+};
+
 /**
  * The model after one message and the commands it asks for. A message that changes nothing gives back the same model.
  *
@@ -107,61 +170,9 @@ function togglePin(model: Model, address: string): Step {
  * @returns {Step} The model after it, and the commands to run once it is drawn.
  */
 export function update(model: Model, msg: Msg): Step {
-  switch (msg.type) {
-    case "storedLoaded":
-      return [{ ...model, loaded: true, now: msg.at, pins: msg.stored.pins, changed: msg.stored.changed }, []];
-    case "lookRead":
-      return [{ ...model, look: msg.look }, []];
-    case "layoutRead":
-      return [{ ...model, layout: msg.layout }, []];
-    case "sortRead": {
-      const sort = sortOf(msg.id);
-      return sort === model.sort ? [model, []] : rederive({ ...model, sort });
-    }
-    case "storeRead":
-      return rederive({ ...model, store: msg.store });
-    case "fleetRead":
-      return takeFleet(model, msg);
-    case "tick":
-      return msg.drawn ? [{ ...model, now: msg.at }, []] : [model, []];
-    case "hover": {
-      if (msg.on) return model.hovered === msg.address ? [model, []] : [{ ...model, hovered: msg.address }, []];
-      return model.hovered === msg.address ? [{ ...model, hovered: undefined }, []] : [model, []];
-    }
-    case "toggleFold":
-      return [{ ...model, folded: toggled(model.folded, msg.key) }, []];
-    case "togglePin":
-      return togglePin(model, msg.address);
-    case "focusAgent":
-      return [endHover(model), [{ type: "focusPane", pane: msg.pane }]];
-    case "focusPane":
-      return [model, [{ type: "focusPane", pane: msg.pane }]];
-    case "peek":
-      return [model, [{ type: "peekTerminal", terminal: msg.terminal }]];
-    // The chat toggle acts on the focused pane, so the agent's pane takes the focus first and the toggle follows.
-    case "showChat":
-      return [
-        endHover(model),
-        [{ type: "focusPane", pane: msg.pane }, ...(msg.inChat ? [] : [{ type: "toggleChat" } as const])],
-      ];
-    case "showTerminal":
-      return [
-        endHover(model),
-        [{ type: "focusPane", pane: msg.pane }, ...(msg.inChat ? [{ type: "toggleChat" } as const] : [])],
-      ];
-    case "openSortMenu":
-      return [model, [{ type: "openOverlay", spec: SORT_MENU }]];
-    case "toggleSidebar":
-      return [model, [{ type: "toggleSidebar" }]];
-    case "pickSort":
-      return [model, [{ type: "setShared", key: SORT_KEY, value: msg.id }, ...closeMenu(model)]];
-    case "openLookSettings":
-      return [model, [...closeMenu(model), { type: "openSettings", section: "look" }]];
-    case "commandFailed":
-      return [model, []];
-    default: {
-      const unreachable: never = msg;
-      return unreachable;
-    }
-  }
+  // The readings of one draw come one after another, so some may still reach a copy the project just put out of use.
+  if (!inUse(model) && msg.type !== "projectRead") return stay(model);
+  // The table pairs each message type with its own handler; the lookup by a generic type cannot show TypeScript that pairing.
+  const handler = handlers[msg.type] as (model: Model, msg: Msg) => Step;
+  return handler(model, msg);
 }

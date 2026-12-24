@@ -6,6 +6,7 @@ import type { HostCommand, ToggleSidebarCommand } from "#ui/switcher/host-comman
 import { NOT_FOLLOWING, type StoreFollow, type StoreFollowMsg } from "#ui/switcher/store-follow.ts";
 import { UNREAD_THEME, type Theme } from "#ui/switcher/workspace-look.ts";
 import type { OpenWindowCommand } from "#ui/window/command.ts";
+import type { FocusFacts } from "./focus.ts";
 import { railOf, type Rail } from "./rail.ts";
 
 /** Which block of the layout this copy of the chrome draws. */
@@ -20,6 +21,8 @@ export type ChromeModel = StoreFollow & {
   /** The width of the sidebar, which says whether it is the rail. */
   readonly sidebarPx: number | undefined;
   readonly rail: Rail;
+  /** The project in focus and the blocks that follow it; none until the header has read them. */
+  readonly focus: FocusFacts | undefined;
   /** Whether Herdr has an update staged for restart. */
   readonly updateReady: boolean;
   /** The id of the active workspace; null for Default. */
@@ -34,6 +37,7 @@ export type ChromeMsg =
   | { readonly type: "themeRead"; readonly theme: Theme }
   | { readonly type: "platformRead"; readonly platform: string | null }
   | { readonly type: "layoutRead"; readonly sidebarPx: number | undefined; readonly rail: Rail }
+  | { readonly type: "focusRead"; readonly focus: FocusFacts }
   | { readonly type: "updateReadyRead"; readonly ready: boolean }
   | { readonly type: "activeRead"; readonly id: unknown }
   | { readonly type: "openRequestRead"; readonly request: unknown }
@@ -44,7 +48,8 @@ export type ChromeMsg =
   | { readonly type: "machineAddOpened" }
   | { readonly type: "switcherOpened" }
   | { readonly type: "viewSelected"; readonly child: string }
-  | { readonly type: "nextViewSelected" };
+  | { readonly type: "nextViewSelected" }
+  | { readonly type: "focusLeft" };
 
 /** What the chrome asks of Herdr. */
 export type ChromeCommand = HostCommand | OpenWindowCommand | ToggleSidebarCommand;
@@ -67,6 +72,7 @@ export function init(props: unknown): readonly [ChromeModel, readonly ChromeComm
       platform: null,
       sidebarPx: undefined,
       rail: railOf(undefined),
+      focus: undefined,
       updateReady: false,
       activeId: null,
       handledSeq: null,

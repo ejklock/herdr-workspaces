@@ -3,6 +3,7 @@
 // | Case                    | Level                  | Scenario                                          | Asserts                                                       |
 // | space items             | mounted, scripted host | remote space, local space, a core's, an unlisted  | Move to workspace… only for a space on an unnamed machine     |
 // | separators              | mounted                | the space menu                                    | a rule above Close only                                       |
+// | focus                   | mounted                | click Focus on this space                         | the switch goes on first; then the menu closes and the space shows |
 // | checkout                | mounted                | a folder read; main, linked, refused, unreachable | one look at git; worktree items follow its answer             |
 // | group of the space      | mounted                | a worktree drawn in its main space's group        | Move to group… names the space the group is drawn on         |
 // | move list               | mounted                | two workspaces, one assigned                      | icon, color and name per row; the current one checked         |
@@ -24,6 +25,7 @@ import { mountOnScriptedHost } from "@herdr-ade/view-program/testing";
 import { THEME, noFailureExpected } from "../switcher/rig.ts";
 import { byId, callArgs, click, hoverStyle, ids, texts, type ElementNode } from "../switcher/tree.ts";
 import { core, groupedStore, grp, space, storeOf, term, workspace } from "../../kernel/fixtures.ts";
+import { PROJECT_FOCUS_KEY } from "#kernel/focus.ts";
 import { FOLDER_SPACE_REQUEST_KEY } from "#kernel/new-space.ts";
 
 const { menuProgram } = await import("#ui/menu/index.ts");
@@ -192,7 +194,13 @@ const placed = (state: ReturnType<typeof hostState>) => {
 describe("the items of a space's menu", () => {
   it("offers Move to workspace… for a space on a machine no workspace names", () => {
     const { host } = mountMenu(spaceMenu);
-    assert.deepEqual(labelsOf(host.drawn!), ["Rename", "Move to workspace…", "Move to group…", "Close"]);
+    assert.deepEqual(labelsOf(host.drawn!), [
+      "Focus on this space",
+      "Rename",
+      "Move to workspace…",
+      "Move to group…",
+      "Close",
+    ]);
   });
 
   it("leaves Move to workspace… out for a local space, a core's space, and a space Herdr does not list", () => {
@@ -200,7 +208,7 @@ describe("the items of a space's menu", () => {
       const { host } = mountMenu(spaceMenu, (state) => {
         state.spaces = listed;
       });
-      assert.deepEqual(labelsOf(host.drawn!), ["Rename", "Move to group…", "Close"]);
+      assert.deepEqual(labelsOf(host.drawn!), ["Focus on this space", "Rename", "Move to group…", "Close"]);
     }
   });
 
@@ -208,7 +216,7 @@ describe("the items of a space's menu", () => {
     const { host } = mountMenu(spaceMenu);
     assert.deepEqual(
       rowsOf(host.drawn!).map((row) => row.ruled),
-      [false, false, false, true],
+      [false, false, false, false, true],
     );
   });
 
@@ -217,6 +225,7 @@ describe("the items of a space's menu", () => {
     assert.deepEqual(
       rowsOf(host.drawn!).map((row) => row.icon),
       [
+        "mods/workspaces/focus.svg",
         "mods/workspace-chrome/square-pen.svg",
         "mods/workspace-chrome/layers.svg",
         "mods/workspace-chrome/layers.svg",
@@ -237,6 +246,18 @@ describe("the items of a space's menu", () => {
     };
     assert.deepEqual(asked({ id: "wt", groupSpace: "main" }), [closeThen(groupMovePopup("main"))]);
     assert.deepEqual(asked({ id: "s1" }), [closeThen(groupMovePopup("s1"))]);
+  });
+});
+
+describe("focusing on a space", () => {
+  it("turns the window's focus on before it closes the menu and shows the space", () => {
+    const { host, seen } = mountMenu(spaceMenu);
+    click(rowOf(host, "Focus on this space"));
+    host.settle();
+    assert.deepEqual(seen, [
+      { type: "setShared", key: PROJECT_FOCUS_KEY, value: true },
+      closeThen({ type: "run", name: "space.select", args: { id: "s1" } }),
+    ]);
   });
 });
 
@@ -264,6 +285,7 @@ describe("the checkout of a space", () => {
     const { host } = checkedWith({ kind: "read", top: "/work/app\n", common: "/work/app/.git\n" });
     await host.idle();
     assert.deepEqual(labelsOf(host.drawn!), [
+      "Focus on this space",
       "Rename",
       "Move to workspace…",
       "Move to group…",
@@ -276,14 +298,20 @@ describe("the checkout of a space", () => {
   it("also offers Remove worktree for a linked worktree", async () => {
     const { host } = checkedWith({ kind: "read", top: "/work/app-wt", common: "/work/app/.git" });
     await host.idle();
-    assert.deepEqual(labelsOf(host.drawn!).slice(3, 6), ["New worktree", "Open worktree", "Remove worktree"]);
+    assert.deepEqual(labelsOf(host.drawn!).slice(4, 7), ["New worktree", "Open worktree", "Remove worktree"]);
   });
 
   it("offers no worktree item when git refuses or cannot be reached", async () => {
     const mounts = [{ kind: "refused" }, { kind: "unreachable" }].map(checkedWith);
     await Promise.all(mounts.map(({ host }) => host.idle()));
     for (const { host } of mounts)
-      assert.deepEqual(labelsOf(host.drawn!), ["Rename", "Move to workspace…", "Move to group…", "Close"]);
+      assert.deepEqual(labelsOf(host.drawn!), [
+        "Focus on this space",
+        "Rename",
+        "Move to workspace…",
+        "Move to group…",
+        "Close",
+      ]);
   });
 
   it("asks nothing of git for a menu that is not a space's", async () => {
@@ -666,13 +694,14 @@ describe("the keyboard", () => {
     assert.equal(selected(), 1);
     press(host, "up");
     press(host, "up");
-    assert.equal(selected(), 3);
+    assert.equal(selected(), 4);
     press(host, "down");
     assert.equal(selected(), 0);
   });
 
   it("chooses the selected item on Enter", () => {
     const { host, seen } = mountMenu(spaceMenu);
+    press(host, "down");
     press(host, "down");
     press(host, "enter");
     assert.equal(seen.length, 1);
@@ -693,7 +722,7 @@ describe("the keyboard", () => {
   it("chooses the item whose row was clicked, whatever the selection", () => {
     const { host, seen } = mountMenu(spaceMenu);
     press(host, "down");
-    click(byId(host.drawn!, "mi-0"));
+    click(byId(host.drawn!, "mi-1"));
     host.settle();
     assert.deepEqual(seen, [closeThen({ type: "run", name: "space.rename", args: { id: "s1" } })]);
   });

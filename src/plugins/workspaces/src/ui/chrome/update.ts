@@ -1,8 +1,10 @@
 // What a message does to the window chrome's model, and the commands it asks for. Pure: no Herdr, no kit.
-import { isNewWindowRequest, nextSidebarView, tabPanelsNeedReset } from "#kernel/window.ts";
+import { PROJECT_FOCUS_KEY } from "#kernel/focus.ts";
+import { SPACES_VIEW, isNewWindowRequest, nextSidebarView, tabPanelsNeedReset } from "#kernel/window.ts";
 import { storeHome } from "#kernel/store.ts";
 import { followStore, isStoreFollowMsg } from "#ui/switcher/store-follow.ts";
 import { switcherHeight } from "#ui/switcher/workspace-look.ts";
+import { layoutFor, selectView, viewsOf } from "./focus.ts";
 import { PANELS_KEY } from "./keys.ts";
 import type { ChromeCommand, ChromeModel, ChromeMsg } from "./model.ts";
 
@@ -32,7 +34,7 @@ function openRequested(model: ChromeModel, request: unknown): readonly [ChromeMo
 type ValueMsg = Extract<
   ChromeMsg,
   {
-    type: "themeRead" | "platformRead" | "layoutRead" | "updateReadyRead" | "activeRead";
+    type: "themeRead" | "platformRead" | "layoutRead" | "focusRead" | "updateReadyRead" | "activeRead";
   }
 >;
 
@@ -45,6 +47,8 @@ function readValue(model: ChromeModel, msg: ValueMsg): ChromeModel {
       return { ...model, platform: msg.platform };
     case "layoutRead":
       return { ...model, sidebarPx: msg.sidebarPx, rail: msg.rail };
+    case "focusRead":
+      return { ...model, focus: msg.focus };
     case "updateReadyRead":
       return { ...model, updateReady: msg.ready };
     case "activeRead":
@@ -106,17 +110,27 @@ function clickCommands(model: ChromeModel, msg: ClickMsg): readonly ChromeComman
         },
       ];
     case "viewSelected":
-      return [{ type: "run", name: "layout.select", args: { stack: "sidebar-views", child: msg.child } }];
+      return [selectView(msg.child)];
     case "nextViewSelected":
       // The wide sidebar draws every view icon; the narrow rail draws only the shown view's, which moves on to the next view.
-      return [
-        {
-          type: "run",
-          name: "layout.select",
-          args: { stack: "sidebar-views", child: nextSidebarView(model.rail.shown, model.rail.views) },
-        },
-      ];
+      return [selectView(nextSidebarView(model.rail.shown, viewsOf(model.rail, model.focus?.project !== undefined)))];
   }
+}
+
+/**
+ * Leaves the focus. The model forgets the project at once: the shared switch and the shown view reach the header as two
+ * readings, and the Spaces view read while the project still counted as in focus would be put back to Files.
+ */
+function leaveFocus(model: ChromeModel): readonly [ChromeModel, readonly ChromeCommand[]] {
+  const focus = model.focus === undefined ? undefined : { ...model.focus, project: undefined };
+  return [{ ...model, focus }, [{ type: "setShared", key: PROJECT_FOCUS_KEY, value: null }, selectView(SPACES_VIEW)]];
+}
+
+/** The model after a value was read, with what the layout still needs when the value is about the layout or the focus. */
+function observed(model: ChromeModel, msg: ValueMsg): readonly [ChromeModel, readonly ChromeCommand[]] {
+  const next = readValue(model, msg);
+  const aboutLayout = msg.type === "layoutRead" || msg.type === "focusRead";
+  return [next, aboutLayout ? layoutFor(next.focus, next.rail) : []];
 }
 
 /**
@@ -134,7 +148,9 @@ export function update(model: ChromeModel, msg: ChromeMsg): readonly [ChromeMode
     case "panelsRead":
       // The sidebar's views replace the tab bar's Files and Changes buttons, which read this shared list.
       return [model, tabPanelsNeedReset(msg.value) ? [{ type: "setShared", key: PANELS_KEY, value: [] }] : []];
+    case "focusLeft":
+      return leaveFocus(model);
     default:
-      return isClick(msg) ? [model, clickCommands(model, msg)] : [readValue(model, msg), []];
+      return isClick(msg) ? [model, clickCommands(model, msg)] : observed(model, msg);
   }
 }

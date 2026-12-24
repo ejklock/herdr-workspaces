@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { arrangeRows } from "#kernel/rows.ts";
 import { menuIcon, menuItems } from "#ui/menu/items.ts";
 import { core, cores, groupedStore, grp, listed, space, storeOf, term } from "../../kernel/fixtures.ts";
@@ -22,6 +23,7 @@ const remoteSpaces = [space("s1", "abby-stg")];
 test("menu: the space tab lists rename, move, worktree items for a repo and close", () => {
   const items = (git) => menuItems(menuProps("space"), git, core, "base", [], remoteSpaces).map((i) => i.slice(0, 3));
   assert.deepEqual(items(null), [
+    ["Focus on this space", "workspaces.focus", { space: "s1" }],
     ["Rename", "space.rename", { id: "s1" }],
     ["Move to workspace…", "workspaces.move", { space: "s1" }],
     ["Move to group…", "workspaces.group-move", { space: "s1" }],
@@ -29,7 +31,16 @@ test("menu: the space tab lists rename, move, worktree items for a repo and clos
   ]);
   assert.deepEqual(
     items("linked").map((i) => i[0]),
-    ["Rename", "Move to workspace…", "Move to group…", "New worktree", "Open worktree", "Remove worktree", "Close"],
+    [
+      "Focus on this space",
+      "Rename",
+      "Move to workspace…",
+      "Move to group…",
+      "New worktree",
+      "Open worktree",
+      "Remove worktree",
+      "Close",
+    ],
   );
 });
 
@@ -50,9 +61,15 @@ test("menu: Move to workspace is offered for a space on another machine only", (
   assert.ok(!labels([]).includes("Move to workspace…"));
 });
 
+test("menu: the focus item draws the focus icon, which ships with the mod", () => {
+  const icon = menuIcon("workspaces.focus");
+  assert.ok(existsSync(new URL(`../../../${icon}`, import.meta.url)), icon);
+});
+
 test("menu: a space's menu offers Move to group… after rename", () => {
   const items = menuItems(menuProps("space"), null, core, "base", [], []).map((i) => i.slice(0, 3));
   assert.deepEqual(items, [
+    ["Focus on this space", "workspaces.focus", { space: "s1" }],
     ["Rename", "space.rename", { id: "s1" }],
     ["Move to group…", "workspaces.group-move", { space: "s1" }],
     ["Close", "space.close", { id: "s1" }],

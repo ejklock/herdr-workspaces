@@ -1,0 +1,39 @@
+---
+type: Issue
+title: The sidebar can show one project at a time
+description: "Focus turns the sidebar into one project's own: its files, agents and terminals, with a notice for the others."
+status: open
+timestamp: 2026-12-24T02:48:58Z
+---
+
+## 0068. The sidebar can show one project at a time
+
+With several projects in one window their spaces, agents and terminals are listed together. Focus turns the sidebar into the project's own: its files first, then its agents and terminals, and nothing of the others but a notice when one of their agents needs the person.
+
+### Scope
+
+- In: the Workspaces layout's sidebar and header, the space menu, the space card, the status bar, the sidebar's agents list, and the editor plugin's opening of a file.
+- Out: a window per project and a Home tab per space, the two other designs the owner saw on 2026-12-23. A window per project can come later on top of this one.
+
+### Decision
+
+- 2026-12-23 (owner) Focus is the same window showing one space, chosen over a window per project and over a Home tab per space. It opens on the project's files; the terminal is an option.
+- Focus is one switch per window, and the project in focus is the space the window shows, so Files, Changes, Search and the tabs, which follow the shown space today, never disagree with the header. S2, S3 and S4 obey it.
+
+### Acceptance
+
+
+- A1: "Focus on this space" in a space's menu shows that space, its files in the sidebar, its name in the header and only its own agents below; the exit in the header brings back every space.
+- A2: focus outlives a restart of the window, and each window has its own.
+- A3: with an agent of another space blocked, the sidebar in focus says how many need the person and in which space, and a click goes there.
+- A4: in focus the terminals of the space are listed under its agents, and each list starts a new one with `+`.
+- A5: the project's name in the header changes to another project without leaving focus, and a key does what the menu item does.
+- A6: entering focus shows the file last open in that space, when there was one, in a tab of its own.
+
+### Plan
+
+- S1: focus is entered from the space's menu and left from the header; the sidebar shows the space's files and, under them, its agents | files: layouts/Workspaces.json, src/plugins/workspaces/src/kernel/, src/plugins/workspaces/src/ui/chrome/, src/plugins/workspaces/src/ui/agents/, src/plugins/workspaces/src/ui/menu/, src/plugins/workspaces/src/roles/, src/plugins/workspaces/tests/, test/agents/ | after: none | proof: `sh test/agents/run.sh sidebar` 46/46 in real Herdr, the check "Focus on this space shows one project's files and agents"; the restart of A2 is read from the shared state, not run
+- S2: the footer in focus goes back to all spaces and tells of agents of other spaces that need the person | files: src/plugins/workspaces/src/ui/chrome/, src/plugins/workspaces/src/ui/status/, src/plugins/workspaces/src/roles/ | after: S1
+- S3: the terminals of the space under its agents, each list with a `+` | files: src/plugins/workspaces/src/ui/agents/, src/plugins/workspaces/src/ui/terminals/, layouts/Workspaces.json | after: S1
+- S4: the name in the header changes project, the space card has a focus icon, and `workspaces.focus` can have a key | files: src/plugins/workspaces/src/ui/chrome/, src/plugins/workspaces/src/ui/spaces/, src/plugins/workspaces/src/ui/switcher/ | after: S1
+- S5: the file last open in a space comes back with focus, in a tab of its own | files: src/plugins/editor/src/, src/plugins/workspaces/src/ui/chrome/ | after: S1

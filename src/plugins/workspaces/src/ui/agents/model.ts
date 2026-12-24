@@ -132,6 +132,10 @@ export type Model = {
   mode: "list" | "menu";
   /** The overlay this copy runs in, which the menu closes. */
   overlay: string | undefined;
+  /** Whether this copy lists one project's agents, under its files, or the ones of every listed space. */
+  scope: "project" | "all";
+  /** The id of the space in focus; none while the window shows every space. */
+  project: string | undefined;
   /** Whether the pins and stamps have been read from the person's storage. */
   loaded: boolean;
   /** The time of the last reading or tick, in milliseconds. */
@@ -179,6 +183,7 @@ export type Command =
 /** What reaches `update`: what the host holds, what the person did, and a command that failed. */
 export type Msg =
   | { type: "storedLoaded"; stored: Stored; at: number }
+  | { type: "projectRead"; project: string | undefined }
   | { type: "lookRead"; look: Look }
   | { type: "layoutRead"; layout: Layout }
   | { type: "sortRead"; id: unknown }
@@ -202,7 +207,8 @@ export type Msg =
 /**
  * The model before any reading.
  *
- * @param {unknown} props - What the host gave the view: `sortMenu` makes the menu, and `overlay` names the overlay it closes.
+ * @param {unknown} props - What the host gave the view: `sortMenu` makes the menu, `overlay` names the overlay it closes, and
+ *   `focus` makes the list of the project in focus.
  * @returns {Model} The model of the list, or of the menu when `sortMenu` is set.
  */
 export function initialModel(props: unknown): Model {
@@ -210,6 +216,8 @@ export function initialModel(props: unknown): Model {
   return {
     mode: given["sortMenu"] ? "menu" : "list",
     overlay: typeof given["overlay"] === "string" ? given["overlay"] : undefined,
+    scope: given["focus"] ? "project" : "all",
+    project: undefined,
     loaded: false,
     now: 0,
     look: undefined,
@@ -226,3 +234,13 @@ export function initialModel(props: unknown): Model {
     order: undefined,
   };
 }
+
+/**
+ * Whether this copy of the list is the one in use. The layout holds two copies, one for every space and one for the project in
+ * focus, and both keep the pins, the stamps and the order Herdr navigates the agents in: only the one shown reads and writes them.
+ *
+ * @param {Pick<Model, "mode" | "scope" | "project">} model - The model.
+ * @returns {boolean} True for the menu, for the list of a project while one is in focus, and for the other list while none is.
+ */
+export const inUse = ({ mode, scope, project }: Pick<Model, "mode" | "scope" | "project">): boolean =>
+  mode === "menu" || (scope === "project") === (project !== undefined);

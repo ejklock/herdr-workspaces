@@ -16,6 +16,11 @@
 #   sidebar-done.png           after the turn ended, with the light appearance and the task style back
 # (menu-open.png, the whole screen with the menu open, settings-agent-cards*.png, the dialog before and after the
 # choice, and task-again.png, the noise shot, are kept beside them.)
+#   focus-before.png            two spaces, none in focus
+#   focus-first.png             the first space in focus: its files, and its agent under them
+#   focus-changes.png           the Changes view chosen in the header in focus
+#   focus-other.png             the second space in focus: no agent
+#   focus-left-again.png        after the exit: every space again
 # Each of these is a check of the run's report (/out/report.md) that fails with its message and the shot it left; a check that
 # waits on another is skipped when it fails. The run fails when
 #   - the window reports errors at the end,
@@ -36,6 +41,8 @@
 #     layout in the app's settings.json,
 #   - the sidebar's background does not turn dark with the dark appearance, or light again with the light one, or the
 #     card style written into settings.json does not redraw the sidebar,
+#   - no row's "Focus on this space" puts its space in focus, the header in focus does not change the view, the exit does
+#     not end the focus, or the sidebar after the exits differs from the one before the focus,
 # The dark shots are set up by writing settings.json, never by Settings > Look: a Settings dialog opened after an outside
 # write of settings.json took no click and did not close (seen twice on Herdr 0.1.21; the cause is not proven).
 #   - the harness's own setup breaks (no X display, the layout or the agents plugin does not install or load, the app does
@@ -76,6 +83,14 @@ AWAY_POINT=(900 500)
 MENU_BUTTON=(245 495)
 CHAT_ACTION=(201 577)
 STYLE_ROW=(298 643)
+# The focus on one project: the column the spaces' cards are in, the heights their rows are tried at, where the menu's first
+# item is from the pointer, and the exit and the Changes view in the header of the project in focus.
+SPACE_X=120
+SPACE_ROWS="190 170 215 240 265 290"
+FOCUS_ITEM=(60 20)
+FOCUS_EXIT=(240 74)
+FOCUS_CHANGES=(110 108)
+SIDEBAR_AREA=268x780+0+46
 WINDOW_W=1440
 WINDOW_H=900
 # Settings > Look: the dialog sits in the middle of the window, over it dimmed, and its corner is the first pure white
@@ -640,6 +655,85 @@ shot sidebar-done "after the turn ended; hc reports $(status_of "$TERM_ID")"
   return 0
 }
 unit "Escape ends the held turn and the card says Done" --needs "Claude Code runs the held turn and the first tab is shown" check_turn_ends
+
+# focus_flag_is <true|off>: true when the window's shared state holds the focus switch that way.
+# shellcheck disable=SC2329 # called through wait_for
+focus_flag_is() {
+  node -e '
+    const shared = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    process.exit((shared["workspaces.project-focus"] === true ? "true" : "off") === process.argv[2] ? 0 : 1);
+  ' "$HERDR_APP_HOME/shared.json" "$1"
+}
+
+# focus_on <space> <shot name>: right-clicks the spaces' rows until the menu's first item puts that space in focus.
+focus_on() {
+  local y
+  for y in $SPACE_ROWS; do
+    point "$SPACE_X" "$y"
+    sleep 0.3
+    xdotool click 3
+    wait_for "the space menu at $y" 2 status_is 's.overlays.length > 0' || continue
+    sleep 0.5
+    import -window root "$SHOTS/$2-menu.png"
+    click_at $((SPACE_X + FOCUS_ITEM[0])) $((y + FOCUS_ITEM[1]))
+    wait_for "the focus switch" 5 focus_flag_is true || { xdotool key Escape; continue; }
+    if wait_for "space $1 to be shown" 5 status_is "s.space === \"$1\""; then
+      echo "focus: space $1 is in focus, from its row at $y"
+      return 0
+    fi
+    leave_focus || return 1
+  done
+  return 1
+}
+
+# leave_focus: clicks the exit in the header and waits until the switch is off.
+leave_focus() {
+  click_at "${FOCUS_EXIT[@]}"
+  wait_for "the focus to end" 5 focus_flag_is off || return 1
+  point "${AWAY_POINT[@]}"
+  sleep 1
+}
+
+check_focus() {
+
+# --- One project at a time: a second space with no agent, the first one in focus with the agent under its files, and back.
+FIRST_SPACE=$($H status | field space)
+echo notes > /work/notes.md
+app_do space.new '{"name":"other","argv":["bash","-c","cd /tmp; exec sleep infinity"]}' > /dev/null
+wait_for "the second space" 20 status_is "s.space !== \"$FIRST_SPACE\"" || harness_fails "no second space"
+OTHER_SPACE=$($H status | field space)
+point "${AWAY_POINT[@]}"
+sleep 1
+shot focus-before "two spaces, none in focus"
+if ! focus_on "$FIRST_SPACE" focus-first; then
+  fails "no row's menu put space $FIRST_SPACE in focus"
+  return 0
+fi
+point "${AWAY_POINT[@]}"
+sleep 2
+shot focus-first "the first space in focus: its files, and its agent under them"
+click_at "${FOCUS_CHANGES[@]}"
+point "${AWAY_POINT[@]}"
+sleep 1
+shot focus-changes "the Changes view chosen in the header in focus"
+VIEW=$(differs "$SHOTS/focus-first.png" "$SHOTS/focus-changes.png" "$SIDEBAR_AREA")
+[ "$VIEW" -ge "$STYLE_PIXELS" ] || fails "Changes in the header in focus changed only $VIEW pixels of the sidebar"
+leave_focus || { fails "the exit in the header did not end the focus"; return 0; }
+shot focus-left "after the exit: every space again"
+focus_on "$OTHER_SPACE" focus-other || { fails "no row's menu put space $OTHER_SPACE in focus"; return 0; }
+point "${AWAY_POINT[@]}"
+sleep 2
+shot focus-other "the second space in focus: its own files, and no agent"
+leave_focus || { fails "the exit in the header did not end the second focus"; return 0; }
+shot focus-left-again "after the second exit"
+BACK_TO_ALL=$(differs "$SHOTS/focus-before.png" "$SHOTS/focus-left-again.png" "$SIDEBAR_AREA")
+echo "focus: $BACK_TO_ALL pixels of the sidebar differ between the shot before any focus and the one after both exits"
+[ "$BACK_TO_ALL" -lt "$STYLE_PIXELS" ] || fails "after both exits the sidebar differs in $BACK_TO_ALL pixels from the one before the focus (under $STYLE_PIXELS)"
+app_do space.select "{\"id\":\"$FIRST_SPACE\"}" > /dev/null 2>&1
+show_tab "$HOME_TAB"
+  return 0
+}
+unit "Focus on this space shows one project's files and agents, and the header's exit brings every space back" --needs "Claude Code runs the held turn and the first tab is shown" check_focus
 
 check_no_errors() {
 

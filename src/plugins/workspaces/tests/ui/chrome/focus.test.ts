@@ -1,0 +1,144 @@
+// Test design: the workspace header while one project is in focus, driven through the chrome's public entry.
+//
+// | Case                    | Level                  | Scenario                                               | Asserts                                             |
+// | layout follows focus    | unit (update)          | focus on and off, sizes right, wrong and missing       | only a size that is wrong is asked for              |
+// | a size a person set     | unit (update)          | the agents block taller than the default               | it stays                                            |
+// | Spaces hidden in focus  | unit (update)          | the Spaces view shown, another view shown              | Files is selected, another view is left alone       |
+// | leaving                 | unit (update)          | the exit, then the layout read before the shared value | switch cleared, Spaces selected, never undone       |
+// | next view on the rail   | unit (update)          | the last view in focus                                 | wraps to Files, never to Spaces                     |
+// | drawn                   | mounted, scripted host | wide and rail                                          | the project, the exit and the views without Spaces  |
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { driveUpdate } from "@herdr-ade/view-program/testing";
+import { THEME } from "../switcher/rig.ts";
+import { byId, callArgs, click, ids, texts } from "../switcher/tree.ts";
+import { RAIL, chromeOver, commandsOf, hostState, mountChrome } from "./rig.ts";
+
+const PROJECT = { id: "s1", name: "Herdr workspaces", color: "ansi4" };
+const NEXT_PROJECT = { id: "s2", name: "Other", color: undefined };
+
+const rail = (shown: string) => ({ ...RAIL, shown });
+const layoutRead = (shown = "files", sidebarPx = 268) => ({ type: "layoutRead", sidebarPx, rail: rail(shown) });
+const focusRead = (project: object | undefined, headerPx?: number, agentsPx?: number) => ({
+  type: "focusRead",
+  focus: { project, headerPx, agentsPx },
+});
+const resize = (id: string, px: number) => ({ type: "run", name: "layout.resize", args: { id, px } });
+const select = (child: string) => ({
+  type: "run",
+  name: "layout.select",
+  args: { stack: "sidebar-views", child },
+});
+
+const asked = (...msgs: object[]) => commandsOf({ header: true }, msgs);
+
+describe("the sidebar's layout follows the focus", () => {
+  it("opens the agents block and makes room for two rows when a project comes into focus", () => {
+    assert.deepEqual(asked(layoutRead(), focusRead(PROJECT, 64, 0)), [
+      resize("sidebar-header", 88),
+      resize("focus-agents", 240),
+    ]);
+  });
+
+  it("closes them when no project is in focus", () => {
+    assert.deepEqual(asked(layoutRead(), focusRead(undefined, 88, 240)), [
+      resize("sidebar-header", 64),
+      resize("focus-agents", 0),
+    ]);
+  });
+
+  it("asks for nothing when the sizes are right, or when the layout has no such blocks", () => {
+    assert.deepEqual(asked(layoutRead(), focusRead(PROJECT, 88, 240)), []);
+    assert.deepEqual(asked(layoutRead("sidebar-spaces"), focusRead(undefined, 64, 0)), []);
+    assert.deepEqual(asked(layoutRead(), focusRead(PROJECT)), []);
+  });
+
+  it("keeps the height a person gave the agents block", () => {
+    assert.deepEqual(asked(layoutRead(), focusRead(PROJECT, 88, 311)), []);
+  });
+
+  it("asks for nothing before it knows whether a project is in focus", () => {
+    assert.deepEqual(asked(layoutRead("sidebar-spaces")), []);
+  });
+
+  it("shows Files in place of the Spaces view, and leaves another view as it is", () => {
+    assert.deepEqual(asked(layoutRead("sidebar-spaces"), focusRead(PROJECT, 88, 240)), [select("files")]);
+    assert.deepEqual(asked(layoutRead("files"), focusRead(PROJECT, 88, 240), layoutRead("sidebar-spaces")), [
+      select("files"),
+    ]);
+    assert.deepEqual(asked(layoutRead("changes"), focusRead(PROJECT, 88, 240)), []);
+  });
+
+  it("does not choose a view when the shown project changes", () => {
+    assert.deepEqual(asked(layoutRead("changes"), focusRead(PROJECT, 88, 240), focusRead(NEXT_PROJECT, 88, 240)), []);
+  });
+});
+
+describe("leaving the focus", () => {
+  it("clears the switch, shows Spaces, and does not go back to Files while the switch is still read as on", () => {
+    const { program } = chromeOver();
+    const [model] = program.init({ header: true });
+    const run = driveUpdate(program.update as never, model, [
+      layoutRead("files"),
+      focusRead(PROJECT, 88, 240),
+      { type: "focusLeft" },
+      layoutRead("sidebar-spaces"),
+    ]);
+    const views = run.commands.filter((command) => (command as { name?: string }).name !== "layout.resize");
+    assert.equal(views.length, 2);
+    const [cleared, shown] = views as [{ type: string; value: unknown }, object];
+    assert.equal(cleared.type, "setShared");
+    assert.equal(cleared.value, null);
+    assert.deepEqual(shown, select("sidebar-spaces"));
+  });
+});
+
+describe("the rail's one view icon in focus", () => {
+  it("wraps from the last view to Files, never to Spaces", () => {
+    assert.deepEqual(asked(layoutRead("changes", 44), focusRead(PROJECT, 88, 240), { type: "nextViewSelected" }), [
+      select("files"),
+    ]);
+  });
+});
+
+describe("the header drawn in focus", () => {
+  const inFocus = (sidebarPx = 268) => {
+    const state = hostState();
+    state.layout = { sidebarPx, rail: rail("files") };
+    state.focus = { project: PROJECT, headerPx: 88, agentsPx: 240 };
+    return state;
+  };
+
+  it("shows the project's badge and name, the exit, and the views by name without Spaces", () => {
+    const { host } = mountChrome({ header: true }, inFocus());
+    assert.deepEqual(ids(host.drawn!), ["focus-project", "focus-leave", "view-files", "view-changes"]);
+    assert.deepEqual(texts(host.drawn!), ["HW", "Herdr workspaces", "Files", "Changes"]);
+    assert.deepEqual(callArgs(byId(host.drawn!, "view-files"), "bg"), [THEME.selected]);
+    assert.equal(callArgs(byId(host.drawn!, "view-changes"), "bg"), undefined);
+  });
+
+  it("stacks the badge, the exit and the shown view on the rail", () => {
+    const { host } = mountChrome({ header: true }, inFocus(44));
+    assert.deepEqual(ids(host.drawn!), ["focus-project", "focus-leave", "view-files"]);
+    assert.deepEqual(texts(host.drawn!), ["HW"]);
+  });
+
+  it("leaves with the exit and changes view with a name", () => {
+    const { host, seen } = mountChrome({ header: true }, inFocus());
+    click(byId(host.drawn!, "view-changes"));
+    host.settle();
+    assert.deepEqual(seen, [select("changes")]);
+    click(byId(host.drawn!, "focus-leave"));
+    host.settle();
+    assert.deepEqual(seen.at(-1), select("sidebar-spaces"));
+  });
+
+  it("goes back to the workspace header when the focus ends", () => {
+    const state = inFocus();
+    const { host } = mountChrome({ header: true }, state);
+    state.focus = { project: undefined, headerPx: 64, agentsPx: 0 };
+    host.invalidate();
+    host.settle();
+    assert.equal(ids(host.drawn!)[0], "workspace-switcher");
+  });
+});
