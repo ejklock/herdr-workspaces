@@ -56,6 +56,7 @@ export const props = (): unknown => undefined;
 export const focused = () => world.focused;
 export const panes = () => world.panes;
 export const spaces = () => world.spaces;
+export const terminals = (): unknown[] => [];
 export const theme = () => world.theme;
 export const settings = () => ({});
 export const window = () => ({ platform: "linux" });

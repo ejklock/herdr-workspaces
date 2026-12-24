@@ -8,6 +8,7 @@
 // | the watch          | mounted                | one wake, a burst of wakes, wakes spread apart        | a read 200 ms after the last wake: none before, one per burst   |
 // | a read that runs   | mounted                | a tick, or two, while a read is held                  | no second read starts; one more starts when the first ends      |
 // | another folder     | mounted                | the focus moves to a terminal in another folder       | the list reads that folder and forgets the first's files        |
+// | a chat pane        | mounted                | the chat of a terminal in another folder gets the focus, then a pane of another mod | the list reads the terminal's folder and stays there |
 // | the view closes    | mounted                | the view is closed, then twenty seconds and a wake pass | the watch is cancelled; no read starts                          |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -204,5 +205,28 @@ describe("the focus moves to another folder", () => {
     await work(host);
     assert.equal(repo.reads, 2);
     assert.deepEqual(keys(host), ["header:changes", "changes:other.ts"]);
+  });
+
+  it("reads the folder and the machine of the terminal behind a chat pane, and stays there for another mod's pane", async () => {
+    const host = await mountChanges();
+    const lastRead = () => fake.execCalls.filter((call) => call.command === "git").at(-1)?.options;
+    const focusMod = async (pane: string, mod: string) => {
+      fake.world.spaces = [
+        { id: "space-2", folder: "/opened-from", machine: "box", active: true, tabs: [{ id: "tab-2" }] },
+      ];
+      fake.world.focused = { space: "space-2", tab: "tab-2", pane, terminal: null, cwd: null };
+      fake.world.panes = [{ pane, mod, tab: "tab-2", cwd: null }];
+      fake.world.terminals = [{ address: "box/7", cwd: "/project" }];
+      fake.world.shared["chat.panes"] = [["chat-1", "box/7"]];
+      host.invalidate();
+      await work(host);
+    };
+    const first = fake.execCalls.length;
+    await focusMod("chat-1", "chat-view");
+    assert.deepEqual(fake.execCalls[first]?.options, { cwd: "/project", on: "box" });
+    const read = repo.reads;
+    await focusMod("editor-1", "editor");
+    assert.equal(repo.reads, read);
+    assert.deepEqual(lastRead(), { cwd: ROOT, on: "box" });
   });
 });

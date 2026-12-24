@@ -17,6 +17,7 @@ import {
   settings,
   shared,
   spaces,
+  terminals,
   theme,
   watchFolder,
   window,
@@ -33,6 +34,7 @@ export type HostCommand =
   | { verb: "focused" }
   | { verb: "panes" }
   | { verb: "spaces" }
+  | { verb: "terminals" }
   | { verb: "theme" }
   | { verb: "settings" }
   | { verb: "window" }
@@ -55,6 +57,7 @@ export type HostResults = {
   focused: ReturnType<typeof focused>;
   panes: ReturnType<typeof panes>;
   spaces: ReturnType<typeof spaces>;
+  terminals: ReturnType<typeof terminals>;
   theme: Record<string, string>;
   settings: Record<string, unknown>;
   window: ReturnType<typeof window>;
@@ -78,6 +81,7 @@ const verbs: { [V in HostCommand["verb"]]: (command: Extract<HostCommand, { verb
   focused: () => focused(),
   panes: () => panes(),
   spaces: () => spaces(),
+  terminals: () => terminals(),
   theme: () => theme(),
   settings: () => settings(),
   window: () => window(),

@@ -35,7 +35,7 @@ export function openTarget({
 
 /**
  * The folder and machine the tree shows. A terminal pane gives its own folder; a layout terminal block on another machine gives that machine;
- * a mod pane (an editor) leaves the tree where it was, falling back to the active space's folder only when nothing was shown yet.
+ * a mod pane (an editor) leaves the tree where it was, falling back to the active space's folder only when nothing was shown yet in it.
  */
 export function treeLocation({
   pane,

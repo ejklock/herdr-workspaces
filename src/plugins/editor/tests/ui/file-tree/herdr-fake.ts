@@ -15,7 +15,16 @@ export const world = {
     cwd: string | null;
   } | null,
   panes: [] as { pane: string; mod?: string; tab: string; cwd: string | null }[],
-  spaces: [] as { active: boolean; folder: string | null; machine: string | null }[],
+  spaces: [] as {
+    id?: string;
+    active: boolean;
+    folder: string | null;
+    machine: string | null;
+    tabs?: { id: string }[];
+  }[],
+  terminals: [] as { address: string; cwd: string | null }[],
+  /** The [chat pane, terminal] pairs the chat toggle shares. */
+  chatPanes: undefined as [string, string][] | undefined,
   /** What the editor recorded about which of its panes shows which file, whatever key it is read under. */
   claims: undefined as Record<string, { token: string; path: string }> | undefined,
   theme: {
@@ -46,6 +55,8 @@ export function resetWorld(): void {
   world.focused = null;
   world.panes = [];
   world.spaces = [];
+  world.terminals = [];
+  world.chatPanes = undefined;
   world.claims = undefined;
   world.settings = { dark: true };
   world.exec = () => ({ code: 0, stdout: "", stderr: "" });
@@ -59,10 +70,11 @@ export const props = (): unknown => undefined;
 export const focused = () => world.focused;
 export const panes = () => world.panes;
 export const spaces = () => world.spaces;
+export const terminals = () => world.terminals;
 export const theme = () => world.theme;
 export const settings = () => world.settings;
 export const window = () => ({ platform: "linux" });
-export const shared = (_key: string): unknown => world.claims;
+export const shared = (key: string): unknown => (key === "chat.panes" ? world.chatPanes : world.claims);
 export const setShared = (): null => null;
 export const run = (name: string, args?: Record<string, unknown>): null => {
   if (world.failRun) throw world.failRun;

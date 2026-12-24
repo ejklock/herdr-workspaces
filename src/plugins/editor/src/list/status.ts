@@ -75,6 +75,24 @@ export const STAGED_NUMSTAT_ARGS = ["diff", "--cached", "--numstat", "-z", "--no
 /** The count command of the unstaged side: the working tree against the index. */
 export const WORKTREE_NUMSTAT_ARGS = ["diff", "--numstat", "-z", "--no-renames"];
 
+/**
+ * The count command of the unstaged side for the files a status listing names. Git reads every file whose index entry is out of date
+ * to count it, and a read of the list never writes the index, so without the paths each load read all of them again.
+ *
+ * @param {string} statusText - What the status listing printed.
+ * @param {number} limit - How many entries of it are listed.
+ * @returns {string[] | undefined} The arguments, for the whole tree when the paths do not fit one command; undefined when none of the
+ *   listed files has a change to count.
+ */
+export function worktreeNumstatArgs(statusText: string, limit: number): string[] | undefined {
+  const paths = entriesOf(statusText)
+    .slice(0, limit)
+    .filter((entry) => !entry.startsWith("??") && entry[1] !== " ")
+    .map((entry) => `:(top,literal)${entry.slice(3)}`);
+  if (paths.length === 0) return undefined;
+  return chunkPaths(paths).length > 1 ? WORKTREE_NUMSTAT_ARGS : [...WORKTREE_NUMSTAT_ARGS, "--", ...paths];
+}
+
 /** The status listing split in three groups, whether more entries existed than were read, and whether any entry (listed or not) is conflicted. */
 export type SplitChanges = {
   staged: FileChange[];
