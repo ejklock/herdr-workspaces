@@ -5,6 +5,7 @@
 import { LogWriter } from "@herdr-ade/kernel";
 import { themeHexColors } from "@herdr-ade/look";
 import { programDelegate, startProgram } from "@herdr-ade/view-program";
+import { readFocusedPlace } from "#adapters/focused-place.ts";
 import { hostExec, runHost } from "#adapters/host.ts";
 import { Confirm, Menu } from "#list/dialogs.ts";
 import { panelLocation } from "#list/target.ts";
@@ -29,9 +30,7 @@ let lastTerminal: { space: string; at: Place } | undefined;
 
 /** Where the focus is: the folder and the machine the list shows. */
 function readPlace(): Place {
-  const space = runHost({ verb: "spaces" }).find((s) => s.active),
-    focus = runHost({ verb: "focused" });
-  const pane = focus?.pane ? runHost({ verb: "panes" }).find((p) => p.pane === focus.pane) : undefined;
+  const { focus, pane, space } = readFocusedPlace();
   const on =
     focus?.pane === null
       ? focus.terminal?.includes("/")

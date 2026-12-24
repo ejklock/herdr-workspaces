@@ -28,9 +28,17 @@ export async function mountTree(): Promise<ScriptedHost> {
 
 /** The pane that has the focus in a terminal of the tab `tab-1`, in the space whose folder is `folder`. */
 export function focusTerminalIn(folder: string): void {
-  fake.world.spaces = [{ active: true, folder, machine: null }];
+  fake.world.spaces = [{ id: "space-1", active: true, folder, machine: null, tabs: [{ id: "tab-1" }] }];
   fake.world.focused = { space: "space-1", tab: "tab-1", pane: "pane-1", terminal: "term-1", cwd: null };
   fake.world.panes = [{ pane: "pane-1", tab: "tab-1", cwd: null }];
+}
+
+/** The pane that has the focus is a mod's, in the space `space`, whose own folder is `folder`; the space has the tab `tab-<space>`. */
+export function focusModIn(space: string, folder: string, mod: string): void {
+  const tab = `tab-${space}`;
+  fake.world.spaces = [{ id: space, active: true, folder, machine: null, tabs: [{ id: tab }] }];
+  fake.world.focused = { space, tab, pane: `pane-${space}`, terminal: null, cwd: null };
+  fake.world.panes = [{ pane: `pane-${space}`, mod, tab, cwd: null }];
 }
 
 /** One entry of a folder as the shell listing prints it: a kind letter and the name, each ended by NUL. */

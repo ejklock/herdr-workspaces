@@ -25,6 +25,10 @@ export const spaces = (): { id: string }[] => {
   record("spaces", []);
   return [{ id: "s1" }];
 };
+export const terminals = (): { address: string }[] => {
+  record("terminals", []);
+  return [{ address: "7" }];
+};
 export const theme = (): Record<string, string> => {
   record("theme", []);
   return { foreground: "#ffffff" };
