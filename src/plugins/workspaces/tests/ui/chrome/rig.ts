@@ -37,6 +37,7 @@ export function hostState() {
     panels: [] as unknown,
     storeCache: undefined as unknown,
     focus: { project: undefined, headerPx: undefined, agentsPx: undefined } as FocusState,
+    needs: undefined as { count: number; place: string; space: string; pane: string | null } | undefined,
     homes: HOMES as typeof HOMES & { sharedHome: unknown },
   };
 }
@@ -57,6 +58,7 @@ export function chromeOver(state = hostState()) {
     panels: () => state.panels,
     storeCache: () => state.storeCache,
     focus: () => state.focus,
+    needs: () => state.needs,
     homes: () => state.homes,
   };
   const source = (paths: Followed["paths"], previous: unknown, onStore: Followed["onStore"]) => {

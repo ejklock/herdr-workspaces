@@ -6,6 +6,7 @@ import type { HostCommand, ToggleSidebarCommand } from "#ui/switcher/host-comman
 import { NOT_FOLLOWING, type StoreFollow, type StoreFollowMsg } from "#ui/switcher/store-follow.ts";
 import { UNREAD_THEME, type Theme } from "#ui/switcher/workspace-look.ts";
 import type { OpenWindowCommand } from "#ui/window/command.ts";
+import type { NeedsElsewhere } from "#kernel/focus.ts";
 import type { FocusFacts } from "./focus.ts";
 import { railOf, type Rail } from "./rail.ts";
 
@@ -21,8 +22,10 @@ export type ChromeModel = StoreFollow & {
   /** The width of the sidebar, which says whether it is the rail. */
   readonly sidebarPx: number | undefined;
   readonly rail: Rail;
-  /** The project in focus and the blocks that follow it; none until the header has read them. */
+  /** The project in focus and the blocks that follow it; none until they are read. */
   readonly focus: FocusFacts | undefined;
+  /** The agents of other spaces that need the person while a project is in focus; the footer alone reads them. */
+  readonly needs: NeedsElsewhere | undefined;
   /** Whether Herdr has an update staged for restart. */
   readonly updateReady: boolean;
   /** The id of the active workspace; null for Default. */
@@ -38,6 +41,7 @@ export type ChromeMsg =
   | { readonly type: "platformRead"; readonly platform: string | null }
   | { readonly type: "layoutRead"; readonly sidebarPx: number | undefined; readonly rail: Rail }
   | { readonly type: "focusRead"; readonly focus: FocusFacts }
+  | { readonly type: "needsRead"; readonly needs: NeedsElsewhere | undefined }
   | { readonly type: "updateReadyRead"; readonly ready: boolean }
   | { readonly type: "activeRead"; readonly id: unknown }
   | { readonly type: "openRequestRead"; readonly request: unknown }
@@ -49,7 +53,8 @@ export type ChromeMsg =
   | { readonly type: "switcherOpened" }
   | { readonly type: "viewSelected"; readonly child: string }
   | { readonly type: "nextViewSelected" }
-  | { readonly type: "focusLeft" };
+  | { readonly type: "focusLeft" }
+  | { readonly type: "needsOpened"; readonly needs: NeedsElsewhere };
 
 /** What the chrome asks of Herdr. */
 export type ChromeCommand = HostCommand | OpenWindowCommand | ToggleSidebarCommand;
@@ -73,6 +78,7 @@ export function init(props: unknown): readonly [ChromeModel, readonly ChromeComm
       sidebarPx: undefined,
       rail: railOf(undefined),
       focus: undefined,
+      needs: undefined,
       updateReady: false,
       activeId: null,
       handledSeq: null,

@@ -3,6 +3,7 @@
 import { agents, panes, shared, spaces, terminals, theme, window } from "herdr";
 import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import { programDelegate, startProgram } from "@herdr-ade/view-program";
+import { PROJECT_FOCUS_KEY } from "#kernel/focus.ts";
 import { statusFacts, statusProgram, type StatusReads } from "#ui/status/index.ts";
 import { roleWarning, startWarningLog } from "#adapters/host.ts";
 import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
@@ -19,6 +20,7 @@ const reads: StatusReads = {
       panes(),
       spaces(),
       shared(CHAT_PANES_SHARED),
+      shared(PROJECT_FOCUS_KEY),
     ),
 };
 

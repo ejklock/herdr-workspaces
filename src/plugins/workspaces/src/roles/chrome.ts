@@ -1,9 +1,11 @@
 // The chrome role: the brand row, the workspace header and the footer, as one program on the shared view loop. This is where
 // the program meets Herdr: its readings read from Herdr's functions and its commands run through the host interpreter.
-import { appHome, home, layout, shared, spaces, theme, updates, window } from "herdr";
+import { agents, appHome, home, layout, panes, shared, spaces, terminals, theme, updates, window } from "herdr";
+import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import { programDelegate, startProgram } from "@herdr-ade/view-program";
 import { find } from "#adapters/sidebar.ts";
-import { PROJECT_FOCUS_KEY, focusedSpace } from "#kernel/focus.ts";
+import { withChatAgents } from "#kernel/rows.ts";
+import { PROJECT_FOCUS_KEY, focusedSpace, needsElsewhere, type NeedsElsewhere } from "#kernel/focus.ts";
 import { spaceColors } from "#adapters/space-colors.ts";
 import {
   PANELS_KEY,
@@ -37,6 +39,16 @@ function readFocus(): FocusFacts {
   };
 }
 
+/** The agents of other spaces that need the person while a project is in focus. */
+function readNeeds(): NeedsElsewhere | undefined {
+  const all = spaces();
+  const project = focusedSpace(shared(PROJECT_FOCUS_KEY), all);
+  if (project === undefined) return undefined;
+  // `terminals()` lists plain records, each with the address and the state the rule reads.
+  const live = terminals() as unknown as Parameters<typeof withChatAgents>[1];
+  return needsElsewhere(withChatAgents(agents(), live, panes(), all, shared(CHAT_PANES_SHARED)), project.id);
+}
+
 const reads: ChromeReads = {
   theme: () => theme() as Theme,
   platform: () => window()?.platform ?? null,
@@ -46,6 +58,7 @@ const reads: ChromeReads = {
     rail: railOf(block("sidebar-views")),
   }),
   focus: readFocus,
+  needs: readNeeds,
   updateReady: () => Boolean(updates().app.ready),
   activeId: () => shared(ACTIVE_KEY),
   openRequest: () => shared(OPEN_REQUEST_KEY),

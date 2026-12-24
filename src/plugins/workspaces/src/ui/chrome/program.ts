@@ -5,6 +5,7 @@ import { reading, type Program, type Sub } from "@herdr-ade/view-program";
 import { followSubscriptions, type StoreSource } from "#ui/store-follow/program.ts";
 import type { FollowReads } from "#ui/switcher/store-follow.ts";
 import type { Theme } from "#ui/switcher/workspace-look.ts";
+import type { NeedsElsewhere } from "#kernel/focus.ts";
 import type { FocusFacts } from "./focus.ts";
 import { init, type ChromeCommand, type ChromeModel, type ChromeMsg } from "./model.ts";
 import type { LayoutFacts } from "./rail.ts";
@@ -20,6 +21,8 @@ export type ChromeReads = FollowReads & {
   readonly layout: () => LayoutFacts;
   /** The project in focus, and the height of the blocks that follow it. */
   readonly focus: () => FocusFacts;
+  /** The agents of other spaces that need the person; none while no project is in focus. */
+  readonly needs: () => NeedsElsewhere | undefined;
   /** Whether Herdr has an update staged for restart. */
   readonly updateReady: () => boolean;
   /** What the shared state holds for the active workspace. */
@@ -43,11 +46,12 @@ function subscriptionsOf(reads: ChromeReads, source: StoreSource): (model: Chrom
       reading("theme", reads.theme, (theme): ChromeMsg => ({ type: "themeRead", theme })),
       reading("layout", reads.layout, ({ sidebarPx, rail }): ChromeMsg => ({ type: "layoutRead", sidebarPx, rail })),
     ];
+    const focus = reading("focus", reads.focus, (facts): ChromeMsg => ({ type: "focusRead", focus: facts }));
     switch (model.variant) {
       case "header":
         return [
           ...shared,
-          reading("focus", reads.focus, (focus): ChromeMsg => ({ type: "focusRead", focus })),
+          focus,
           reading("active", reads.activeId, (id): ChromeMsg => ({ type: "activeRead", id })),
           reading("open-request", reads.openRequest, (request): ChromeMsg => ({ type: "openRequestRead", request })),
           reading("panels", reads.panels, (value): ChromeMsg => ({ type: "panelsRead", value })),
@@ -56,6 +60,8 @@ function subscriptionsOf(reads: ChromeReads, source: StoreSource): (model: Chrom
       case "footer":
         return [
           ...shared,
+          focus,
+          reading("needs", reads.needs, (needs): ChromeMsg => ({ type: "needsRead", needs })),
           reading("update-ready", reads.updateReady, (ready): ChromeMsg => ({ type: "updateReadyRead", ready })),
         ];
       case "brand":

@@ -27,5 +27,8 @@ export type StatusCommand = RunCommand;
  * @returns {readonly [StatusModel, readonly StatusCommand[]]} The starting model and no commands.
  */
 export function init(): readonly [StatusModel, readonly StatusCommand[]] {
-  return [{ theme: UNREAD_THEME, platform: null, facts: { machine: null, branch: null, total: 0, needs: 0 } }, []];
+  return [
+    { theme: UNREAD_THEME, platform: null, facts: { project: null, machine: null, branch: null, total: 0, needs: 0 } },
+    [],
+  ];
 }
