@@ -239,7 +239,7 @@ describe("what the field says while empty", () => {
 describe("Enter in the field", () => {
   it("is the card's before it is the field's, so no line break is put in, and Shift and Enter stays the field's", () => {
     const enters = boundKeys.filter(
-      ({ context, keystroke }) => context.endsWith("> Input") && /enter$/.test(keystroke),
+      ({ context, keystroke }) => context.endsWith("> Input") && keystroke.endsWith("enter"),
     );
     assert.deepEqual(
       enters.filter(({ context }) => context.startsWith("ChatCardField")).map(({ keystroke }) => keystroke),
