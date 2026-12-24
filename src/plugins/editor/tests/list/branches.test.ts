@@ -149,14 +149,15 @@ describe("branch groups", () => {
     );
   });
 
-  /** The fastest of three groupings of `count` branches in one folder, in milliseconds. */
+  /** The processor time of the fastest of three groupings of `count` branches in one folder, in milliseconds: a clock would also count the wait for a busy processor. */
   const groupingTime = (count: number): number => {
     const branches = Array.from({ length: count }, (_, i) => local(`feat/b${i}`));
     let best = Infinity;
     for (let run = 0; run < 3; run++) {
-      const start = performance.now();
+      const start = process.threadCpuUsage();
       groupBranches(branches);
-      best = Math.min(best, performance.now() - start);
+      const { user, system } = process.threadCpuUsage(start);
+      best = Math.min(best, (user + system) / 1000);
     }
     return best;
   };
