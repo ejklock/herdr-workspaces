@@ -86,12 +86,13 @@ describe("the menu role's items", () => {
     assert.deepEqual(labels(host), ["Focus on this space", "Rename", "Move to workspace…", "Move to group…", "Close"]);
   });
 
-  it("shows the key the host binds to a command", () => {
+  it("shows the key the host binds to a command, as the platform writes it", () => {
+    stub.state.platform = "macos";
     stub.bindings.push({ section: "global", keys: "cmd-/", action: "app.help" });
     stub.bindings.push({ section: "terminal", keys: "cmd-k", action: "app.help" });
     const host = mountMenu({});
     const keybinds = byId(host.drawn!, "mi-1");
-    assert.deepEqual(texts(keybinds!), ["Keybinds", "cmd-/"]);
+    assert.deepEqual(texts(keybinds!), ["Keybinds", "⌘/"]);
   });
 
   it("looks at git in the folder of the space's first terminal, on the space's machine", async () => {
@@ -301,12 +302,13 @@ describe("the menu role's new space", () => {
 
 describe("the menu role's terminal removal", () => {
   const paneProps = { tab: "pane", target: { pane: "p1", terminal: "t4m" } };
-  it("clears the terminal's space label through hc, then closes", async () => {
+  it("clears the terminal's space label through hc, then closes and parks the terminal", async () => {
     placed();
     const host = mountMenu(paneProps);
     clickLabel(host, "Remove from space");
     await host.idle();
     assert.deepEqual(called("hc"), [[["label", "t4m", "herdr.space="]]]);
+    assert.deepEqual(called("run"), [["terminal.park", { terminal: "t4m" }]]);
     assert.deepEqual(called("notify"), []);
     assert.deepEqual(called("closeOverlay"), [["ov1"]]);
   });
@@ -325,6 +327,7 @@ describe("the menu role's terminal removal", () => {
       called("notify").map(([notice]) => (notice as { body: string }).body),
       ["no such label", "hc exited 3"],
     );
+    assert.deepEqual(called("run"), [], "a terminal that keeps its label keeps its pane");
   });
 
   it("shows the thrown message as a toast when hc cannot be started", async () => {

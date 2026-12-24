@@ -34,6 +34,8 @@ export type MenuTarget = {
   readonly groupSpace?: string | undefined;
   readonly pane?: string | undefined;
   readonly terminal?: string | undefined;
+  /** False for a terminal shown outside a tab, whose `pane` is a block of the layout: it cannot be renamed, split, zoomed or closed. */
+  readonly inTab?: boolean | undefined;
 };
 
 /** Which menu to list and what it is about. */
@@ -50,7 +52,7 @@ export type MenuTerminal = {
 /** A space as the menu reads it: its name too, which the list of projects draws. */
 export type NamedSpace = SpaceRef & { readonly name?: string | undefined };
 
-/** The key bound to one of Herdr's actions. */
+/** The key bound to one of Herdr's actions, as a person reads it. */
 export type Shortcut = { readonly action: string; readonly keys: string };
 
 /** The command of the "Focus on this space" item; the menu handles it itself. */
@@ -104,30 +106,36 @@ function labelOf(term: MenuTerminal | undefined, key: string): string | undefine
   return typeof value === "string" ? value : undefined;
 }
 
-function paneItems(tg: MenuTarget, terms: readonly MenuTerminal[]): MenuItem[] {
+/** What a pane's menu offers on its terminal: where right-clicks go, the way back to its parent, and out of its space. */
+function terminalItems(term: MenuTerminal, terms: readonly MenuTerminal[]): MenuItem[] {
+  const terminal = term.address;
   // A kept sub-agent can go back under its parent, still running.
-  const term = terms.find((t) => t.address === tg.terminal);
-  const parent = term?.parent === undefined ? undefined : terms.find((t) => t.address === term.parent);
-  const placed = (labelOf(term, "herdr.space") ?? "") !== "";
+  const parent = term.parent === undefined ? undefined : terms.find((t) => t.address === term.parent);
   // Once they go to the program, Shift+right-click still opens this menu.
   const toProgram = labelOf(term, "herdr.right-click") === "program";
+  const items: MenuItem[] = [
+    toProgram
+      ? ["Use Herdr right-click menu", "terminal.right_click", { terminal, to: "menu" }]
+      : ["Send right-clicks to pane", "terminal.right_click", { terminal, to: "program" }],
+  ];
+  if (parent !== undefined)
+    items.push([`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal }]);
+  if (labelOf(term, "herdr.space")) items.push(["Remove from space", "workspaces.unplace", { terminal }]);
+  return items;
+}
+
+function paneItems({ pane, terminal, inTab }: MenuTarget, terms: readonly MenuTerminal[]): MenuItem[] {
+  const term = terms.find((t) => t.address === terminal);
+  const onTerminal = term === undefined ? [] : terminalItems(term, terms);
+  if (inTab === false) return onTerminal;
   return [
-    ["Split right", "pane.split", { direction: "right", pane: tg.pane }],
-    ["Split down", "pane.split", { direction: "down", pane: tg.pane }],
-    ["Zoom", "pane.zoom", { pane: tg.pane }],
-    ...(term
-      ? [
-          toProgram
-            ? ["Use Herdr right-click menu", "terminal.right_click", { terminal: term.address, to: "menu" }]
-            : ["Send right-clicks to pane", "terminal.right_click", { terminal: term.address, to: "program" }],
-        ]
-      : []),
-    ...(parent
-      ? [[`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term?.address }]]
-      : []),
-    ...(placed ? [["Remove from space", "workspaces.unplace", { terminal: term?.address }]] : []),
-    ["Close pane", "pane.close", { pane: tg.pane }],
-  ] as MenuItem[];
+    ["Rename", "pane.rename", { pane }],
+    ["Split right", "pane.split", { direction: "right", pane }],
+    ["Split down", "pane.split", { direction: "down", pane }],
+    ["Zoom", "pane.zoom", { pane }],
+    ...onTerminal,
+    ["Close pane", "pane.close", { pane }],
+  ];
 }
 
 function tabItems(tg: MenuTarget): MenuItem[] {
@@ -212,9 +220,11 @@ const SUFFIX_ICONS: readonly (readonly [string, string])[] = [
  * The icon file of a menu item's command.
  *
  * @param {string} command - The item's command.
+ * @param {ItemArgs} [args] - Its arguments, which tell a split down from a split right.
  * @returns {string} The icon's path under the mods.
  */
-export function menuIcon(command: string): string {
+export function menuIcon(command: string, args: ItemArgs = {}): string {
+  if (command === "pane.split" && args["direction"] === "down") return "mods/workspace-chrome/panel-bottom.svg";
   if (command === NEW_SPACE_FROM_FOLDER) return "mods/workspaces/folder-plus.svg";
   if (command === FOCUS_SPACE) return "mods/workspaces/focus.svg";
   if (command === "space.select") return "mods/workspaces/folder.svg";

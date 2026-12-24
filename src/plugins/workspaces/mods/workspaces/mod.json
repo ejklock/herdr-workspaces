@@ -1,6 +1,7 @@
 {
   "place": "none",
   "title": "Workspaces",
+  "overlay": { "width": 220, "height": 310 },
   "cloned_from": {
     "name": "spaces",
     "version": "0.1.9"

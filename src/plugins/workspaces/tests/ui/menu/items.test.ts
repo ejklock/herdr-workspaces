@@ -135,6 +135,11 @@ test("menu icon: every group command shows its own icon, never the close one", (
   }
 });
 
+test("menu icon: a split down has its own icon", () => {
+  assert.equal(menuIcon("pane.split", { direction: "down" }), "mods/workspace-chrome/panel-bottom.svg");
+  assert.equal(menuIcon("pane.split", { direction: "right" }), "mods/workspace-chrome/panel-right.svg");
+});
+
 test("menu icon: close is x, space.rename is square-pen and an unknown command is terminal", () => {
   assert.equal(menuIcon("space.close"), "mods/workspace-chrome/x.svg");
   assert.equal(menuIcon("tab.close"), "mods/workspace-chrome/x.svg");

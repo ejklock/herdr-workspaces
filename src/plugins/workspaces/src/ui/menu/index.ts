@@ -14,4 +14,5 @@ export type {
   WriteStoreCommand,
 } from "./model.ts";
 export type { MenuTerminal, Shortcut } from "./items.ts";
+export { shortcutLabel } from "./shortcut-label.ts";
 export { applyMenuChange, type StoreChange } from "./store-change.ts";

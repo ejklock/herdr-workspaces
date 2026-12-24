@@ -4,7 +4,8 @@
 //   agents    the sidebar's agents list, filtered by the active workspace, (focus: true) the list of the project in focus, and its sort popup
 //   chrome    the brand row, (header: true) the workspace chip with the view icons, and (footer: true) Settings and Add machine
 //   status    the status bar
-//   menu      a popup menu: a space's right-click menu, and the workspace list to move it to
+//   menu      a popup menu: a space's right-click menu, the workspace list to move it to, and a terminal's right-click
+//             menu, which Herdr opens with no role (the layout's terminal_menu)
 //   switcher  the popup that picks, creates and edits workspaces
 //   dialog    the create, edit and delete dialog
 //   group-dialog  the dialog that names a new group or renames one
@@ -37,13 +38,22 @@ const ROLES: Readonly<Record<string, new () => Delegate>> = {
   "folder-chooser": FolderChooser,
 };
 
+/**
+ * The role a copy's props ask for. Herdr opens the layout's `terminal_menu` with a menu's `tab` and `target` and no role.
+ *
+ * @param {Record<string, unknown>} given - The props of the copy.
+ * @returns {unknown} The role's name, or whatever the props hold in its place.
+ */
+const roleOf = (given: Record<string, unknown>): unknown =>
+  given["role"] ?? (given["tab"] === "pane" ? "menu" : undefined);
+
 export default class Workspaces extends View {
   #role: Delegate | null = null;
 
   /** Starts the role the host's props name, or the one named by the argument when the host gives none. */
   override init(given: Record<string, unknown> | undefined, cx: AsyncContext): void {
     const pr: Record<string, unknown> = props() ?? given ?? {};
-    const name = pr["role"];
+    const name = roleOf(pr);
     const Role = typeof name === "string" && Object.hasOwn(ROLES, name) ? ROLES[name] : undefined;
     this.#role = Role ? new Role() : null;
     this.#role?.init?.(pr, cx);

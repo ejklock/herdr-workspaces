@@ -1,7 +1,7 @@
 // The menu role: a space's right-click menu, the lists of workspaces and groups to move it to, and the pane, tab, group and
 // "+" menus, as one program on the shared view loop. This is where the program meets Herdr: its readings read from Herdr's
 // functions and its commands run through the host interpreter.
-import { appHome, home, keys, panes, shared, spaces, terminals, theme } from "herdr";
+import { appHome, home, keys, panes, shared, spaces, terminals, theme, window } from "herdr";
 import { programDelegate, startProgram, type Adapters } from "@herdr-ade/view-program";
 import { roleWarning, runHost } from "#adapters/host.ts";
 import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
@@ -14,6 +14,7 @@ import { unplaceLabelArgs } from "#kernel/rows.ts";
 import {
   applyMenuChange,
   menuProgram,
+  shortcutLabel,
   type CheckoutAnswer,
   type MenuCommand,
   type MenuMsg,
@@ -51,10 +52,11 @@ const reads: MenuReads = {
   activeId: () => shared(ACTIVE_KEY),
   spaces: () => spaces().map((s) => ({ id: s.id, name: s.name, machine: s.machine })),
   terminals: () => terminals().map(terminalFacts),
+  inTab: (pane) => panes().some((p) => p.pane === pane),
   shortcuts: () =>
     keys()
       .filter((b) => b.section === "global")
-      .map((b) => ({ action: b.action, keys: b.keys })),
+      .map((b) => ({ action: b.action, keys: shortcutLabel(b.keys, window()?.platform === "macos") })),
   folderRequest: () => shared(FOLDER_SPACE_REQUEST_KEY),
   placeOf,
   storeCache: () => shared(STORE_CACHE_KEY),
@@ -129,6 +131,7 @@ const adapters: Adapters<MenuCommand, MenuMsg> = {
   }),
   unplaceTerminal: async (command) => ({
     type: "terminalUnplaced",
+    terminal: command.terminal,
     error: await clearSpaceLabel(command.terminal),
   }),
   lookAtCheckout: async (command) => ({

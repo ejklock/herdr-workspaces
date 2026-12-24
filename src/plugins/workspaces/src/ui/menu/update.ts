@@ -150,6 +150,21 @@ function settled(model: MenuModel, title: string, error: string | undefined): St
 }
 
 /**
+ * A terminal whose space label is gone leaves its pane, still running, and the menu closes. The label goes first: Herdr
+ * puts a terminal that has a space label and no pane into a pane of that space. A label that could not be cleared leaves the
+ * terminal where it is, with a toast.
+ *
+ * @param {MenuModel} model - The menu's model.
+ * @param {string} terminal - The terminal.
+ * @param {string | undefined} error - Why its label could not be cleared; undefined when it was.
+ * @returns {Step} The model and the commands.
+ */
+function unplaced(model: MenuModel, terminal: string, error: string | undefined): Step {
+  if (error !== undefined) return settled(model, UNPLACE_TITLE, error);
+  return [model, [closingThen(model, { type: "run", name: "terminal.park", args: { terminal } })]];
+}
+
+/**
  * The model after a reading of the host changed, or undefined when the message is not a reading.
  *
  * @param {MenuModel} model - The menu's model.
@@ -166,6 +181,8 @@ function withReading(model: MenuModel, msg: MenuMsg): MenuModel | undefined {
       return { ...model, spaces: msg.spaces };
     case "terminalsRead":
       return { ...model, terminals: msg.terminals };
+    case "inTabRead":
+      return { ...model, target: { ...model.target, inTab: msg.inTab } };
     case "shortcutsRead":
       return { ...model, shortcuts: msg.shortcuts };
     case "folderRequestRead":
@@ -241,7 +258,7 @@ export function update(model: MenuModel, msg: MenuMsg): Step {
     case "storeWritten":
       return settled(model, msg.title, msg.error);
     case "terminalUnplaced":
-      return settled(model, UNPLACE_TITLE, msg.error);
+      return unplaced(model, msg.terminal, msg.error);
     default:
       return [model, []];
   }

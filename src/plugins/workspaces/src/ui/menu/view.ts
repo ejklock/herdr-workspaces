@@ -20,8 +20,8 @@ type Send = ViewCtx<MenuMsg, MenuHandles>["dispatch"];
 
 /** The icon at the start of an item: a workspace's own, in its color, for the move list; the command's, muted, for any other. */
 const iconOf = (t: Theme, item: MenuItem) => {
-  const [, command, , , workspace] = item;
-  if (command !== "workspaces.assign") return svg(menuIcon(command)).size(14).flex_none().text_color(t.muted);
+  const [, command, args, , workspace] = item;
+  if (command !== "workspaces.assign") return svg(menuIcon(command, args)).size(14).flex_none().text_color(t.muted);
   return svg(iconPath(workspace?.icon ?? DEFAULT_ICON))
     .size(14)
     .flex_none()

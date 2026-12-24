@@ -55,6 +55,7 @@ export type MenuMsg =
   | { readonly type: "activeRead"; readonly id: unknown }
   | { readonly type: "spacesRead"; readonly spaces: readonly NamedSpace[] }
   | { readonly type: "terminalsRead"; readonly terminals: readonly MenuTerminal[] }
+  | { readonly type: "inTabRead"; readonly inTab: boolean }
   | { readonly type: "shortcutsRead"; readonly shortcuts: readonly Shortcut[] }
   | { readonly type: "folderRequestRead"; readonly request: unknown }
   | { readonly type: "placeRead"; readonly place: Place | undefined }
@@ -63,7 +64,7 @@ export type MenuMsg =
   | { readonly type: "itemChosen"; readonly index: number }
   | { readonly type: "storeSettled"; readonly store: Store }
   | { readonly type: "storeWritten"; readonly title: string; readonly error?: string | undefined }
-  | { readonly type: "terminalUnplaced"; readonly error?: string | undefined };
+  | { readonly type: "terminalUnplaced"; readonly terminal: string; readonly error?: string | undefined };
 
 /** Shows a failure as a toast. */
 export type NotifyErrorCommand = { readonly type: "notifyError"; readonly title: string; readonly body: string };

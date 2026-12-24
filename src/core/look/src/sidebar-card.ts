@@ -6,7 +6,7 @@ export const DEFAULT_SIDEBAR_WIDTH = 268;
 /**
  * The task card's measures, in pixels: its padding, the gap between its lines, the space above and below it, how wide
  * a character of its title is, the list's padding around it and the box of its time (three monospaced characters,
- * right-aligned, so the logo before it stays put while the time grows).
+ * right-aligned, so the logo before it stays put until the time passes an hour and takes more).
  */
 export const TASK_CARD = {
   padX: 12,
