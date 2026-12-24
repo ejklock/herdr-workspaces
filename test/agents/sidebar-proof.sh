@@ -23,7 +23,7 @@
 #   focus-left-again.png        after the exit: every space again
 #   focus-needs.png             an agent of the first space needs the person while the second is in focus
 #   focus-needs-there.png       after a click on the notice: the first space in focus
-#   focus-terminals.png         the project's terminals under its agents, after the "+" opened one
+#   focus-new-agent.png         the menu the "+" of the project's agents opens
 #   focus-card.png              the pointer over a space's card, with its focus button
 #   focus-projects.png          the list of projects the name in the header opens
 #   focus-changed.png           another project in focus, chosen in that list
@@ -52,7 +52,7 @@
 #   - no row's "Focus on this space" puts its space in focus, the header in focus does not change the view, the exit does
 #     not end the focus, or the sidebar after the exits differs from the one before the focus,
 #   - the footer in focus does not go to the agent of another space that needs the person, or "All spaces" does not end it,
-#   - in focus the "+" of the agents does not open Herdr's menu of a new tab, or the one of the terminals opens no tab,
+#   - in focus the "+" of the agents does not open Herdr's menu of a new tab,
 #   - the button on a space's card does not put it in focus, the list in the header does not move the focus to another
 #     project, or the key command does not end it and start it again,
 #   - after a restart of the app the window shows another space, or the sidebar is no longer the one in focus,
@@ -106,9 +106,8 @@ FOCUS_CHANGES=(110 108)
 # The footer's two rows in focus: "All spaces", and the agents of other spaces that need the person.
 ALL_SPACES=(100 849)
 FOCUS_NEEDS=(100 877)
-# The buttons at the end of the headers in focus that start an agent and a terminal; the second is over one terminal's row.
-NEW_AGENT=(245 554)
-NEW_TERMINAL=(245 777)
+# The button at the end of the agents' header in focus.
+NEW_AGENT=(245 614)
 # The focus button on the first space's card, shown under the pointer; the project's name in the header; and where the second
 # project of the list it opens is from the pointer.
 FOCUS_BUTTON=(243 165)
@@ -790,11 +789,10 @@ show_tab "$HOME_TAB"
 }
 unit "in focus the footer tells of an agent of another space that needs the person, and a click goes there" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_focus_needs
 
-check_focus_terminals() {
+check_focus_new_agent() {
 
-# --- The project's terminals under its agents: the "+" of the agents opens Herdr's menu, the one of the terminals a new tab.
-local tab
-focus_on "$FIRST_SPACE" focus-terminals || { fails "no row's menu put space $FIRST_SPACE in focus"; return 0; }
+# --- The "+" of the project's agents opens Herdr's own menu of what a new tab runs.
+focus_on "$FIRST_SPACE" focus-new-agent || { fails "no row's menu put space $FIRST_SPACE in focus"; return 0; }
 point "${AWAY_POINT[@]}"
 sleep 1
 click_at "${NEW_AGENT[@]}"
@@ -803,18 +801,11 @@ sleep 1
 import -window root "$SHOTS/focus-new-agent.png"
 xdotool key Escape
 wait_for "the menu to close" 5 status_is 's.overlays.length === 0'
-tab=$($H status | field tab)
-click_at "${NEW_TERMINAL[@]}"
-wait_for "a new tab in the project" 10 status_is "s.tab !== \"$tab\" && s.space === \"$FIRST_SPACE\"" || fails "the + of the terminals opened no tab in space $FIRST_SPACE"
-point "${AWAY_POINT[@]}"
-sleep 2
-shot focus-terminals "the project's terminals under its agents, the new one in the shown tab"
-app_do tab.close "{\"id\":\"$($H status | field tab)\"}" > /dev/null 2>&1
 leave_focus || fails "the exit in the header did not end the focus"
 show_tab "$HOME_TAB"
   return 0
 }
-unit "in focus the project's terminals are listed under its agents, and each list starts a new one" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_focus_terminals
+unit "in focus the + of the agents opens Herdr's menu of a new tab" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_focus_new_agent
 
 check_focus_change() {
 

@@ -105,18 +105,6 @@ export const PANEL = {
   sortIcon: 14,
 } as const;
 
-/** The terminals of the project in focus, under its agents. */
-export const TERMINALS = {
-  headerHeight: 34,
-  rowHeight: 28,
-  rowPadX: 8,
-  rowGap: 8,
-  rowRadius: 6,
-  icon: 13,
-  shownRows: 4,
-  padBottom: 6,
-} as const;
-
 /** The popup of the sort and the card style. */
 export const MENU = {
   pad: 5,

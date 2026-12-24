@@ -38,19 +38,19 @@ describe("the sidebar's layout follows the focus", () => {
   it("opens the agents block and makes room for two rows when a project comes into focus", () => {
     assert.deepEqual(asked(layoutRead(), focusRead(PROJECT, 64, 0)), [
       resize("sidebar-header", 88),
-      resize("focus-agents", 300),
+      resize("focus-agents", 240),
     ]);
   });
 
   it("closes them when no project is in focus", () => {
-    assert.deepEqual(asked(layoutRead(), focusRead(undefined, 88, 300)), [
+    assert.deepEqual(asked(layoutRead(), focusRead(undefined, 88, 240)), [
       resize("sidebar-header", 64),
       resize("focus-agents", 0),
     ]);
   });
 
   it("asks for nothing when the sizes are right, or when the layout has no such blocks", () => {
-    assert.deepEqual(asked(layoutRead(), focusRead(PROJECT, 88, 300)), []);
+    assert.deepEqual(asked(layoutRead(), focusRead(PROJECT, 88, 240)), []);
     assert.deepEqual(asked(layoutRead("sidebar-spaces"), focusRead(undefined, 64, 0)), []);
     assert.deepEqual(asked(layoutRead(), focusRead(PROJECT)), []);
   });
@@ -64,29 +64,29 @@ describe("the sidebar's layout follows the focus", () => {
   });
 
   it("shows Files in place of the Spaces view, and leaves another view as it is", () => {
-    assert.deepEqual(asked(layoutRead("sidebar-spaces"), focusRead(PROJECT, 88, 300)), [select("files")]);
-    assert.deepEqual(asked(layoutRead("files"), focusRead(PROJECT, 88, 300), layoutRead("sidebar-spaces")), [
+    assert.deepEqual(asked(layoutRead("sidebar-spaces"), focusRead(PROJECT, 88, 240)), [select("files")]);
+    assert.deepEqual(asked(layoutRead("files"), focusRead(PROJECT, 88, 240), layoutRead("sidebar-spaces")), [
       select("files"),
     ]);
-    assert.deepEqual(asked(layoutRead("changes"), focusRead(PROJECT, 88, 300)), []);
+    assert.deepEqual(asked(layoutRead("changes"), focusRead(PROJECT, 88, 240)), []);
   });
 
   it("does not choose a view when the shown project changes", () => {
-    assert.deepEqual(asked(layoutRead("changes"), focusRead(PROJECT, 88, 300), focusRead(NEXT_PROJECT, 88, 300)), []);
+    assert.deepEqual(asked(layoutRead("changes"), focusRead(PROJECT, 88, 240), focusRead(NEXT_PROJECT, 88, 240)), []);
   });
 });
 
 describe("leaving the focus", () => {
   it("only clears the switch, from the header and from the footer alike", () => {
     for (const props of [{ header: true }, { footer: true }]) {
-      const commands = commandsOf(props, [layoutRead("files"), focusRead(PROJECT, 88, 300), { type: "focusLeft" }]);
+      const commands = commandsOf(props, [layoutRead("files"), focusRead(PROJECT, 88, 240), { type: "focusLeft" }]);
       const [cleared, ...others] = commands as [{ type: string; value: unknown }, ...object[]];
       assert.deepEqual([cleared.type, cleared.value, others], ["setShared", null, []]);
     }
   });
 
   it("shows Spaces once the header reads that the focus ended, whoever ended it, and never goes back to Files", () => {
-    const read = [layoutRead("changes"), focusRead(PROJECT, 88, 300), focusRead(undefined, 88, 300)];
+    const read = [layoutRead("changes"), focusRead(PROJECT, 88, 240), focusRead(undefined, 88, 240)];
     const shown = [select("sidebar-spaces"), resize("sidebar-header", 64), resize("focus-agents", 0)];
     assert.deepEqual(asked(...read), shown);
     assert.deepEqual(
@@ -96,14 +96,14 @@ describe("leaving the focus", () => {
   });
 
   it("leaves the view to the header", () => {
-    const read = [layoutRead("files"), focusRead(PROJECT, 88, 300), focusRead(undefined, 88, 300)];
+    const read = [layoutRead("files"), focusRead(PROJECT, 88, 240), focusRead(undefined, 88, 240)];
     assert.deepEqual(commandsOf({ footer: true }, read), []);
   });
 });
 
 describe("the rail's one view icon in focus", () => {
   it("wraps from the last view to Files, never to Spaces", () => {
-    assert.deepEqual(asked(layoutRead("changes", 44), focusRead(PROJECT, 88, 300), { type: "nextViewSelected" }), [
+    assert.deepEqual(asked(layoutRead("changes", 44), focusRead(PROJECT, 88, 240), { type: "nextViewSelected" }), [
       select("files"),
     ]);
   });
@@ -113,7 +113,7 @@ describe("the header drawn in focus", () => {
   const inFocus = (sidebarPx = 268) => {
     const state = hostState();
     state.layout = { sidebarPx, rail: rail("files") };
-    state.focus = { project: PROJECT, headerPx: 88, agentsPx: 300 };
+    state.focus = { project: PROJECT, headerPx: 88, agentsPx: 240 };
     return state;
   };
 
@@ -174,7 +174,7 @@ describe("the key command of the focus", () => {
     const over = mountChrome({ header: true });
     await press(over, "focus-space");
     assert.deepEqual(over.seen, [{ type: "focusSpace" }]);
-    over.state.focus = { project: PROJECT, headerPx: 88, agentsPx: 300 };
+    over.state.focus = { project: PROJECT, headerPx: 88, agentsPx: 240 };
     over.host.invalidate();
     over.host.settle();
     await press(over, "new-space");

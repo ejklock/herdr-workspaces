@@ -34,8 +34,6 @@ export type ProgramFact = {
   icon?: string | null;
   tint?: boolean;
   agent?: boolean;
-  /** Whether it is a shell, so its terminal waits at a prompt. */
-  shell?: boolean;
 };
 
 /** An agent as the list reads it, or a sub-agent or chat pane standing in for one. */
@@ -103,22 +101,10 @@ export type Group = {
   members: AgentFact[];
 };
 
-/** A terminal of the project as its row draws it. */
-export type TerminalRow = {
-  readonly pane: string;
-  readonly title: string;
-  readonly program: ProgramFact | undefined;
-  /** Whether it runs something, or waits at its shell's prompt. */
-  readonly running: boolean;
-  readonly focused: boolean;
-};
-
 /** What the list shows, worked out from what Herdr lists: the order, the groups and each card's wording. */
 export type Derived = {
   list: readonly AgentFact[];
   groups: readonly Group[];
-  /** The terminals of the project in focus that no agent runs in; none in the list of every space. */
-  terminals: readonly TerminalRow[];
   /** What each agent's tab says, never an automatic tab number unless two rows would otherwise read the same. */
   detail: ReadonlyMap<string, string | null>;
   /** The git branch of each pane. */
@@ -189,7 +175,6 @@ export type Command =
   | { type: "closeOverlay"; id: string }
   | { type: "openSettings"; section: string }
   | { type: "openOverlay"; spec: OverlaySpec }
-  | { type: "newTab"; space: string }
   | { type: "toggleSidebar" }
   | { type: "savePins"; pins: readonly string[] }
   | { type: "saveChanged"; changed: Readonly<Record<string, Mark>> }
@@ -215,7 +200,6 @@ export type Msg =
   | { type: "showTerminal"; pane: string; inChat: boolean }
   | { type: "openSortMenu" }
   | { type: "newAgent" }
-  | { type: "newTerminal" }
   | { type: "toggleSidebar" }
   | { type: "pickSort"; id: SortId }
   | { type: "openLookSettings" }
