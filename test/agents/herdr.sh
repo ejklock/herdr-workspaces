@@ -1606,7 +1606,7 @@ check_shell_mark() {
 # first of which takes several options, and the single prompt with one question. While Claude Code waits, the chat
 # reads its dialog off its screen and draws it in the input card's place, and every answer goes through the card's own
 # keys: on the first question 1 and 3 tick and Enter sends the ticks, on the second 2 chooses, on the review 1 submits;
-# on the single question (in the dark theme, below) the digit after the last option opens the field for the person's
+# on the single question (in the dark theme, below) a click chooses the field for the person's
 # own words. Claude Code's screen moving on after each key, and its transcript's answer, prove the keys came from the chat.
 QUESTIONS_PROMPT=$(node -p 'require("/agents/replies.json").requests.find(r => r.name === "questions").prompt')
 SINGLE_PROMPT=$(node -p 'require("/agents/replies.json").requests.find(r => r.name === "single").prompt')
@@ -3171,12 +3171,16 @@ app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
 sleep 1.5
 settled_shot "$SHOTS/dark-claude-chat.png"
 echo "shot: dark-claude-chat.png"
-# The request card in the dark theme: one question, answered in the person's own words from the card's field.
+# The request card in the dark theme: one question, answered in the person's own words from the card's field, which a click
+# chooses. A click anywhere in the chat asks for the keyboard, so the words reach Claude Code only when the field keeps it.
 chat_sends "$SINGLE_PROMPT"
 request_dialog "Which color should the badge be?"
 card_shot "$SHOTS/dark-request-question.png"
-xdotool key 4
+at_chat 560 776
+sleep 0.3
+xdotool click 1
 sleep 0.8
+at_chat 560 634
 xdotool type --delay 60 -- "teal"
 sleep 0.8
 card_shot "$SHOTS/dark-request-own.png"

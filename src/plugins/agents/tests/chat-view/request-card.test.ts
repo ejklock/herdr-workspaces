@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   choiceFor,
   clickOption,
+  clickOwnWords,
+  onOwnWords,
   OWN_FIELD_CONTEXT,
   pressCardKey,
   REQUEST_ACTIONS,
@@ -90,6 +92,16 @@ describe("choiceFor", () => {
     assert.deepEqual(choiceFor(several, mine), mine);
   });
 
+  it("keeps the person on their own words while the same question is read again", () => {
+    const mine: CardChoice = { same: "one", highlighted: 2, ticked: [] };
+    assert.deepEqual(choiceFor(one, mine), mine);
+  });
+
+  it("puts the person back on the last option once the question takes no own words", () => {
+    const mine: CardChoice = { same: "one", highlighted: 2, ticked: [] };
+    assert.equal(choiceFor({ ...one, ownAnswer: false } as AgentRequest, mine).highlighted, 1);
+  });
+
   it("starts over when another request is read", () => {
     assert.deepEqual(choiceFor(permission, { same: "several", highlighted: 2, ticked: [0, 2] }), {
       same: "permission",
@@ -137,8 +149,25 @@ describe("pressCardKey", () => {
     const press = pressCardKey(one, start(one), "3");
     assert.equal(press.answer, undefined);
     assert.equal(press.own, true);
+    assert.equal(onOwnWords(one, press.choice), true, "no option stays highlighted");
     assert.equal(pressCardKey(permission, start(permission), "4").own, false, "a permission takes no own words");
     assert.equal(pressCardKey(permission, start(permission), "4").answer, undefined, "no fourth option");
+  });
+
+  it("reaches the person's own words with ↓ from the last option, stops there, and leaves them with ↑", () => {
+    const last = pressCardKey(one, start(one), "down");
+    assert.deepEqual([last.choice.highlighted, last.own], [1, false]);
+    const own = pressCardKey(one, last.choice, "down");
+    assert.deepEqual([onOwnWords(one, own.choice), own.own], [true, true]);
+    const still = pressCardKey(one, own.choice, "down");
+    assert.deepEqual([onOwnWords(one, still.choice), still.own], [true, true]);
+    const back = pressCardKey(one, own.choice, "up");
+    assert.deepEqual([back.choice.highlighted, back.own], [1, false]);
+  });
+
+  it("chooses no option with Enter or Space while the person is on their own words", () => {
+    const own = pressCardKey(one, start(one), "3").choice;
+    for (const pressed of ["enter", "space"] as const) assert.equal(pressCardKey(one, own, pressed).answer, undefined);
   });
 
   it("goes back from a later question and the review, never from the first question or a permission", () => {
@@ -177,6 +206,13 @@ describe("clickOption", () => {
     assert.deepEqual(press.choice, { same: "several", highlighted: 2, ticked: [1, 2] });
   });
 
+  it("puts the person on their own words at a click on their field, giving no answer", () => {
+    const press = clickOwnWords(one, choiceFor(one, undefined));
+    assert.deepEqual([onOwnWords(one, press.choice), press.answer, press.own], [true, undefined, true]);
+    const none = clickOwnWords(permission, choiceFor(permission, undefined));
+    assert.deepEqual([onOwnWords(permission, none.choice), none.own], [false, false]);
+  });
+
   it("ignores a click past the options", () => {
     assert.equal(clickOption(permission, choiceFor(permission, undefined), 5).answer, undefined);
   });
@@ -191,8 +227,9 @@ describe("REQUEST_BINDINGS", () => {
     for (const binding of inCard) assert.equal(binding.action, `chat-request-card.${binding.keystroke}`);
   });
 
-  it("brings Esc from the own-words field's input to the card's escape action, and no other key", () => {
+  it("brings Esc and ↑ from the own-words field's input to the card's actions, and no other key", () => {
     assert.deepEqual(inField, [
+      { keystroke: "up", action: REQUEST_ACTIONS.up, context: `${OWN_FIELD_CONTEXT} > Input` },
       { keystroke: "escape", action: REQUEST_ACTIONS.escape, context: `${OWN_FIELD_CONTEXT} > Input` },
     ]);
   });

@@ -14,6 +14,7 @@ import {
   OWN_FIELD_CONTEXT,
   REQUEST_ACTIONS,
   REQUEST_CONTEXT,
+  onOwnWords,
   type CardChoice,
   type CardKey,
 } from "#chat-view/request-card.ts";
@@ -50,6 +51,10 @@ export type RequestCardEnv = {
   key(key: CardKey, cx: Context): void;
   /** An option was clicked: its index. */
   click(index: number, cx: Context): void;
+  /** The mouse went down in the field for the person's own words. */
+  clickOwn(): void;
+  /** ↑ was pressed in that field. */
+  ownUp(): void;
 };
 
 /** One short chip: a question's name, in the accent while it is the one shown, with a check once answered. */
@@ -262,23 +267,38 @@ function optionRow(env: RequestCardEnv, option: RequestOption, index: number): E
         .on_click((_event, cx) => env.click(index, cx));
 }
 
-/** The field for the person's own words, where the question takes them; Esc in it is the card's Esc. */
+/**
+ * The field for the person's own words, where the question takes them, drawn as the place after the last option: its
+ * number, and the highlight while the person is on it. Esc in it is the card's Esc. The mouse going down in it is heard
+ * here before the chat's root hears it, whose ask for the keyboard then goes to this field and not to the card.
+ */
 function ownField(env: RequestCardEnv): Element[] {
-  const { own, palette, request } = env;
+  const { own, palette, request, choice } = env;
   if (own === undefined || request.kind !== "question" || !request.ownAnswer) return [];
+  const highlighted = onOwnWords(request, choice);
   return [
-    div()
+    h_flex()
       .id("chat-request-own")
       .key_context(OWN_FIELD_CONTEXT)
       .on_action(REQUEST_ACTIONS.escape, (_event, cx) => env.key("escape", cx))
+      .on_action(REQUEST_ACTIONS.up, () => env.ownUp())
+      .on_mouse_down("left", () => env.clickOwn())
       .w_full()
-      .px(12)
+      .items_start()
+      .gap(10)
+      .px(10)
       .py(8)
       .rounded(OPTION_RADIUS)
       .border(1)
-      .border_color(palette.get("border"))
-      .bg(palette.get("background"))
-      .child(Textarea.new(own).w_full().text_size(BODY_TEXT).text_color(palette.get("foreground"))),
+      .border_color(palette.get(highlighted ? "accent" : "border"))
+      .bg(palette.get(highlighted ? "selected" : "background"))
+      .child(mark(env, request.options.length, false, false))
+      .child(
+        div()
+          .flex_1()
+          .min_w(0)
+          .child(Textarea.new(own).w_full().text_size(BODY_TEXT).text_color(palette.get("foreground"))),
+      ),
   ];
 }
 
@@ -302,9 +322,11 @@ function action(env: RequestCardEnv, id: string, label: string, key: CardKey, pr
   return env.sending ? button.opacity(0.6) : button.cursor_pointer().on_click((_event, cx) => env.key(key, cx));
 }
 
-/** The keys the card takes, as a hint at the start of its last line. */
-function hint(request: AgentRequest): string {
-  const count = Math.min(9, request.options.length);
+/** The keys the card or the field for the own words takes, as a hint at the start of its last line. */
+function hint(request: AgentRequest, choice: CardChoice): string {
+  if (onOwnWords(request, choice)) return "Enter send · ↑ options · Esc cancel";
+  const own = request.kind === "question" && request.ownAnswer ? 1 : 0;
+  const count = Math.min(9, request.options.length + own);
   const digits = count > 1 ? `1–${count}` : "1";
   if (request.kind === "question" && request.multiple)
     return `↑↓ move · ${digits} or Space tick · Enter next · Esc cancel`;
@@ -332,7 +354,7 @@ function actions(env: RequestCardEnv): Element {
         .truncate()
         .text_size(LABEL_TEXT)
         .text_color(palette.get("muted"))
-        .child(env.sending ? "Sending…" : hint(request)),
+        .child(env.sending ? "Sending…" : hint(request, env.choice)),
     )
     .children(buttons);
 }
