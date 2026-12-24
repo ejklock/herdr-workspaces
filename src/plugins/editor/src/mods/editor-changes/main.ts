@@ -7,6 +7,7 @@ import { themeHexColors } from "@herdr-ade/look";
 import { programDelegate, startProgram } from "@herdr-ade/view-program";
 import { readFocusedPlace } from "#adapters/focused-place.ts";
 import { hostExec, runHost } from "#adapters/host.ts";
+import { readShown } from "#adapters/shown.ts";
 import { Confirm, Menu } from "#list/dialogs.ts";
 import { panelLocation } from "#list/target.ts";
 import { changesPanel, commandFailed, type Place } from "#ui/changes-list/index.ts";
@@ -49,6 +50,8 @@ const Changes = programDelegate("the changes list", (props, cx) => {
     exec: hostExec,
     readPlace,
     watchFolder: (path) => runHost({ verb: "watchFolder", path }),
+    watchesGitOutside: () => runHost({ verb: "window" })?.platform === "linux",
+    readShown: () => readShown("editor-changes"),
     readColors: () => themeHexColors(runHost({ verb: "theme" })),
     readAlways: () => runHost({ verb: "shared", key: SMART_COMMIT_KEY }) === true,
     rememberAlways: () => {

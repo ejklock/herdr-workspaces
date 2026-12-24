@@ -36,6 +36,8 @@ export type Repository = {
   /** Names the place the list shows; the lists below are of it. */
   readonly context: string | undefined;
   readonly root: string | null;
+  /** Whether its git folder lies inside `root`, where the folder watch sees it on every system; a linked worktree's does not. */
+  readonly gitInside: boolean;
   readonly on: string | null;
   readonly staged: readonly FileChange[];
   readonly changes: readonly FileChange[];
@@ -64,6 +66,7 @@ export type Repository = {
 export const EMPTY_REPOSITORY: Repository = {
   context: undefined,
   root: null,
+  gitInside: false,
   on: null,
   staged: [],
   changes: [],
@@ -122,6 +125,8 @@ export type ChangesModel = {
   readonly loading: boolean;
   /** Whether a read was asked while one ran, so one more runs when it ends. */
   readonly pending: boolean;
+  /** Whether a read was asked while the window was not on screen, so one runs when it is back. */
+  readonly owed: boolean;
   /** Whether the next read must read the history logs whatever the refs say: set by every own change, cleared when a read starts. */
   readonly full: boolean;
   /** The refs fingerprint of the last applied read, with the place and pages it was read at; its logs are the ones on screen. */
@@ -203,6 +208,8 @@ export type ChangesCommand =
       readonly commitPages: number;
       /** The fingerprint whose logs are on screen when this read can reuse them. */
       readonly known: string | undefined;
+      /** Whether the folder was in no repository at the last read, so git is asked that alone before the rest. */
+      readonly probe: boolean;
     }
   | {
       readonly type: "openCommit";
@@ -278,7 +285,8 @@ export type ChangesCommand =
 /** What the program is told: what Herdr holds, what a person did, and how its commands ended. */
 export type ChangesMsg =
   | { readonly type: "placeRead"; readonly place: Place }
-  | { readonly type: "refreshAsked"; readonly place: Place }
+  | { readonly type: "refreshAsked"; readonly place: Place; readonly shown: boolean }
+  | { readonly type: "shownRead"; readonly place: Place; readonly shown: boolean }
   | {
       readonly type: "loaded";
       readonly context: string;
@@ -364,6 +372,7 @@ export function init(_props: unknown): readonly [ChangesModel, readonly ChangesC
       place: undefined,
       loading: false,
       pending: false,
+      owed: false,
       full: false,
       known: undefined,
       watchLost: false,

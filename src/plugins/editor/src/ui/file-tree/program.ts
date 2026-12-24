@@ -28,6 +28,10 @@ export type FileTreeWorld = FileTreeEffects & {
   readonly readLook: () => { readonly theme: Theme; readonly dark: boolean };
   /** Starts waiting for a change in a folder. */
   readonly watchFolder: (root: string) => FolderWatch;
+  /** Whether that watch also tells of the repository's git folder when it lies outside the folder. */
+  readonly watchesGitOutside: () => boolean;
+  /** Whether the window is on screen. */
+  readonly readShown: () => boolean;
 };
 
 /** The program and the adapters of its own commands. */
@@ -36,15 +40,30 @@ export type FileTree = {
   readonly adapters: Adapters<FileTreeCommand, FileTreeMsg>;
 };
 
+/** The message that asks for a refresh, which waits while the window is not on screen. */
+const refreshNow = (world: FileTreeWorld, changed: boolean): FileTreeMsg => ({
+  type: "refreshAsked",
+  shown: world.readShown(),
+  changed,
+});
+
+/** The tick: the slow one while the watch tells of every change the tree shows. */
+const tick = (world: FileTreeWorld, watched: boolean): Sub<FileTreeMsg> => ({
+  key: watched ? "refresh:watched" : "refresh",
+  kind: "tick",
+  ms: watched ? REFRESH_MS.watched : REFRESH_MS.alone,
+  toMsg: () => refreshNow(world, false),
+});
+
 /**
  * The source that waits for the folder's changes, one after the other, and sends a message for each. A watch that fails ends the
  * source with a message that says which folder. It is released when the source stops.
  *
  * @param {string} root - The folder to watch.
- * @param {FileTreeWorld["watchFolder"]} watchFolder - Starts waiting for a change in a folder.
+ * @param {FileTreeWorld} world - Starts waiting for a change in a folder, and says whether the window is on screen.
  * @returns {SourceSub<FileTreeMsg>} The subscription to want while the folder is to be watched.
  */
-function folderSource(root: string, watchFolder: FileTreeWorld["watchFolder"]): SourceSub<FileTreeMsg> {
+function folderSource(root: string, world: FileTreeWorld): SourceSub<FileTreeMsg> {
   return {
     key: `watch:${root}`,
     kind: "source",
@@ -54,10 +73,10 @@ function folderSource(root: string, watchFolder: FileTreeWorld["watchFolder"]): 
       host.spawn(async () => {
         try {
           while (live) {
-            waiting = watchFolder(root);
+            waiting = world.watchFolder(root);
             // oxlint-disable-next-line eslint/no-await-in-loop -- each change is waited for after the last one was sent
             await waiting.wake;
-            if (live) send({ type: "folderChanged" });
+            if (live) send(refreshNow(world, true));
           }
         } catch {
           if (live) send({ type: "watchLost", root });
@@ -79,14 +98,17 @@ function folderSource(root: string, watchFolder: FileTreeWorld["watchFolder"]): 
  * @returns {(model: FileTreeModel) => readonly Sub<FileTreeMsg>[]} The subscriptions wanted for a model.
  */
 function subscriptionsOf(world: FileTreeWorld): (model: FileTreeModel) => readonly Sub<FileTreeMsg>[] {
-  return (model) => [
+  const always: readonly Sub<FileTreeMsg>[] = [
     reading("where", world.readWhere, (where): FileTreeMsg => ({ type: "whereRead", where })),
     reading("look", world.readLook, ({ theme, dark }): FileTreeMsg => ({ type: "lookRead", theme, dark })),
-    { key: "refresh", kind: "tick", ms: REFRESH_MS, toMsg: (): FileTreeMsg => ({ type: "refreshTicked" }) },
-    ...(model.root !== undefined && model.on === null && model.lostWatch !== model.root
-      ? [folderSource(model.root, world.watchFolder)]
-      : []),
   ];
+  // Read only while a refresh is owed: the first draw that finds the window back pays it.
+  const shownAgain = reading("shown", world.readShown, (shown): FileTreeMsg => ({ type: "shownRead", shown }));
+  return ({ root, on, lostWatch, owed, gitInside }) => {
+    const subs = owed ? [...always, shownAgain] : always;
+    if (root === undefined || on !== null || lostWatch === root) return [...subs, tick(world, false)];
+    return [...subs, tick(world, gitInside || world.watchesGitOutside()), folderSource(root, world)];
+  };
 }
 
 /**

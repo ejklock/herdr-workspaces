@@ -266,7 +266,7 @@ describe("Enter in a row while the list reads the repository", () => {
     await pick(host, stashHeader, "stash");
     await typeInRow(host, "stash-message", "wip");
     const release = repo.holdReads();
-    host.advance(10000);
+    host.advance(30000);
     await work(host);
     await fireInRow(host, "stash-message", "submit");
     assert.deepEqual(repo.writes, []);

@@ -380,4 +380,41 @@ describe("keeping the diff current", () => {
     await local.idle();
     assert.equal(diffCalls(), before);
   });
+
+  it("reads nothing while the window is not on screen, and once when it is back", async () => {
+    answerGit({ "a.ts": ok(TWO_CHANGES) });
+    showTarget(diffTarget("a.ts", 1));
+    const host = await mountPane();
+    const from = fake.execCalls.length;
+    fake.world.window.visible = false;
+    for (const watch of [0, 1]) {
+      fake.watches[watch]?.wake(["/w/a.ts"]);
+      await host.idle();
+    }
+    assert.equal(fake.execCalls.length, from);
+    const before = diffCalls();
+    fake.world.window.visible = true;
+    host.invalidate();
+    host.settle();
+    await host.idle();
+    assert.equal(diffCalls(), before + 1);
+  });
+
+  it("reads nothing while another tab is shown, and once when its tab is shown again", async () => {
+    answerGit({ "a.ts": ok(TWO_CHANGES) });
+    showTarget(diffTarget("a.ts", 1));
+    const { focused } = fake.world;
+    fake.world.panes = [{ pane: "pane-9", mod: "editor-diff", tab: focused?.tab ?? "" }];
+    const host = await mountPane();
+    const from = fake.execCalls.length;
+    fake.world.focused = { space: "space-1", tab: "tab-2", pane: "pane-2" };
+    fake.watches[0]?.wake(["/w/a.ts"]);
+    await host.idle();
+    assert.equal(fake.execCalls.length, from);
+    fake.world.focused = focused;
+    host.invalidate();
+    host.settle();
+    await host.idle();
+    assert.equal(diffCalls(), 2);
+  });
 });

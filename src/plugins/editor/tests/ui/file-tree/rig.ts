@@ -49,27 +49,39 @@ export const machine = {
   folders: new Map<string, string>(),
   /** The `git status --porcelain=v1 -z` output of the repository at `/w`, or none when `/w` is no repository. */
   status: undefined as string | undefined,
+  /** The repository's git folder, as git prints its paths from `/w`. */
+  gitFolder: ".git",
 };
 
 /** Forgets what the fake machine held. */
 export function emptyMachine(): void {
   machine.folders = new Map();
   machine.status = undefined;
+  machine.gitFolder = ".git";
 }
 
-/** Makes `exec` answer as the machine does: the listing script by the folder it names, and git by `machine.status`. */
+/** What the listing script prints for the folders it is given: each one's entries, then whether it could be listed. */
+function listings(paths: readonly string[]): string {
+  return paths
+    .map((path) => {
+      const entries = machine.folders.get(path);
+      return entries === undefined ? "=\0gone\0" : `${entries}=\0ok\0`;
+    })
+    .join("");
+}
+
+/** The folders a call of the listing script names: what follows the script and its own name. */
+export const foldersOf = (call: { command: string; args: string[] }): string[] =>
+  call.command === "sh" ? call.args.slice(3) : [];
+
+/** Makes `exec` answer as the machine does: the listing script for the folders it names, and git by `machine.status`. */
 export function answerMachine(): void {
   fake.world.exec = (call) => {
-    if (call.command === "sh") {
-      const text = machine.folders.get(call.args.at(-1) ?? "");
-      return text === undefined
-        ? { code: 1, stdout: "", stderr: "no such folder" }
-        : { code: 0, stdout: text, stderr: "" };
-    }
+    if (call.command === "sh") return { code: 0, stdout: listings(foldersOf(call)), stderr: "" };
     if (call.args.includes("rev-parse")) {
       return machine.status === undefined
         ? { code: 128, stdout: "", stderr: "not a repository" }
-        : { code: 0, stdout: "/w\n", stderr: "" };
+        : { code: 0, stdout: `/w\n${machine.gitFolder}/HEAD\n`, stderr: "" };
     }
     return { code: 0, stdout: machine.status ?? "", stderr: "" };
   };

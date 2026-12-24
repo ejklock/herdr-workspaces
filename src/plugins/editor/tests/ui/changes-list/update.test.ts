@@ -601,7 +601,7 @@ describe("a request or a pick that waits for the list", () => {
   };
   const idle = (): ChangesMsg[] => read({ changes: [file("a.ts")], ...lists });
   /** A read of the repository starts, and has not answered. */
-  const busy = (): ChangesMsg => ({ type: "refreshAsked", place: HERE });
+  const busy = (): ChangesMsg => ({ type: "refreshAsked", place: HERE, shown: true });
   /** What the commands ask other than a read of the repository. */
   const ranOnly = (commands: readonly ChangesCommand[]) => commands.filter((command) => command.type !== "read");
 

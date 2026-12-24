@@ -29,7 +29,7 @@ const dirty = { path: "a.ts", status: "M", add: 1, del: 0 } as const;
 /** A read of the repository ends, and shows it idle, with a change to stash. */
 const idle = (): ChangesMsg[] => read({ branches: [main, topic], changes: [dirty] });
 /** A read of the repository starts, and has not answered. */
-const busy = (): ChangesMsg => ({ type: "refreshAsked", place: HERE });
+const busy = (): ChangesMsg => ({ type: "refreshAsked", place: HERE, shown: true });
 /** What the commands ask other than a read of the repository. */
 const ranOnly = (commands: readonly ChangesCommand[]) => commands.filter((command) => command.type !== "read");
 const typesOf = (commands: readonly ChangesCommand[]) => commands.map((command) => command.type);

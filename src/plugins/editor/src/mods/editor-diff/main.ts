@@ -4,6 +4,7 @@ import hljs from "@highlightjs/cdn-assets/es/highlight.js";
 import { LogWriter } from "@herdr-ade/kernel";
 import { mountEachCopy } from "@herdr-ade/view-program";
 import { hostExec, hostReadTextFile, runHost } from "#adapters/host.ts";
+import { readShown } from "#adapters/shown.ts";
 import { wrapsLines, type EditorClaims } from "#changes/nav.ts";
 import {
   EARLIER_TARGETS_KEY,
@@ -52,6 +53,7 @@ export default mountEachCopy(HostView, () => {
       const watch = runHost({ verb: "watchFolder", path: root });
       return { wake: watch, cancel: () => watch.cancel() };
     },
+    readShown: () => readShown("editor-diff"),
     exec: hostExec,
     readTextFile: hostReadTextFile,
     highlight: (text, path) => syntaxLines(hljs, text, path),

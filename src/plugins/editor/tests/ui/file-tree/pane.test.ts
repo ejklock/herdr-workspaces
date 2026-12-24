@@ -5,7 +5,7 @@
 // | the first draw     | mounted, scripted host | a space with a folder of two files and a folder       | the rows in order, each with its icon; the folder's name in the header |
 // | expanding          | mounted                | a click on a folder row                               | its children drawn under it, indented, with the open chevron and icon |
 // | opening a file     | mounted                | a click on a file row                                 | one run that splits an editor pane right of the focused pane     |
-// | a refresh          | mounted                | ten seconds pass, a watch wakes                       | a file added on the machine appears each time                    |
+// | a refresh          | mounted                | the clock passes, a watch wakes                       | a file added on the machine appears each time                    |
 // | the git marks      | mounted                | a repository with a modified and an untracked file    | each row carries its mark                                        |
 // | the states         | mounted                | no folder; a folder that cannot be listed             | "No folder"; the error                                           |
 // | the watch          | mounted                | a local folder, a folder on a machine, the view closing | watched locally only; cancelled when the view closes             |
@@ -24,6 +24,7 @@ import {
   fake,
   focusModIn,
   focusTerminalIn,
+  foldersOf,
   iconsOf,
   listed,
   machine,
@@ -76,7 +77,7 @@ describe("a folder row is clicked", () => {
 
   it("lists the folder once however often it is folded and opened while the listing is coming", async () => {
     const host = await mountTree();
-    const before = fake.execCalls.filter((call) => call.args.at(-1) === "/w/src").length;
+    const before = fake.execCalls.filter((call) => foldersOf(call).includes("/w/src")).length;
     const handler = callArgs(byId(drawn(host), "file-src"), "on_click")?.[0] as (e: object, cx: object) => void;
     const cx = { notify: () => host.invalidate() };
     handler({}, cx);
@@ -84,7 +85,7 @@ describe("a folder row is clicked", () => {
     handler({}, cx);
     host.settle();
     await host.idle();
-    assert.equal(fake.execCalls.filter((call) => call.args.at(-1) === "/w/src").length - before, 1);
+    assert.equal(fake.execCalls.filter((call) => foldersOf(call).includes("/w/src")).length - before, 1);
   });
 
   it("folds it again, drawing the rows it had before", async () => {
@@ -99,7 +100,7 @@ describe("a folder row is clicked", () => {
     const host = await mountTree();
     await clickRow(host, "src");
     assert.deepEqual(rowIds(host), ["file-src", "file-a.ts", "file-package.json"]);
-    assert.ok(texts(drawn(host)).includes("Error: no such folder"));
+    assert.ok(texts(drawn(host)).includes("Error: Cannot list this folder"));
   });
 });
 
@@ -135,10 +136,10 @@ describe("a file row is clicked", () => {
 });
 
 describe("the tree is refreshed", () => {
-  it("lists the folders again every ten seconds", async () => {
+  it("lists the folders again every thirty seconds while the folder is watched", async () => {
     const host = await mountTree();
     machine.folders.set("/w", listed("f", "a.ts") + listed("f", "new.ts"));
-    host.advance(9_999);
+    host.advance(29_999);
     await host.idle();
     assert.equal(rowIds(host).includes("file-new.ts"), false);
     host.advance(1);
@@ -173,7 +174,7 @@ describe("the tree is refreshed", () => {
     assert.ok(rowIds(host).includes("file-src/index.ts"));
     machine.folders.delete("/w/src");
     machine.folders.set("/w", listed("f", "package.json") + listed("f", "a.ts") + listed("f", "new.ts"));
-    host.advance(10_000);
+    host.advance(30_000);
     await host.idle();
     assert.deepEqual(rowIds(host), ["file-a.ts", "file-new.ts", "file-package.json"]);
     assert.equal(
@@ -187,7 +188,7 @@ describe("the tree is refreshed", () => {
     await clickRow(host, "src");
     machine.folders.delete("/w/src");
     machine.folders.set("/w", listed("f", "package.json") + listed("d", "src") + listed("f", "new.ts"));
-    host.advance(10_000);
+    host.advance(30_000);
     await host.idle();
     assert.deepEqual(rowIds(host), [
       "file-src",
@@ -196,13 +197,13 @@ describe("the tree is refreshed", () => {
       "file-new.ts",
       "file-package.json",
     ]);
-    assert.ok(texts(drawn(host)).includes("Error: no such folder"));
+    assert.ok(texts(drawn(host)).includes("Error: Cannot list this folder"));
   });
 
   it("draws the rows without git marks when git cannot be read", async () => {
     fake.world.exec = (call) => {
       if (call.command === "git") throw new Error("git is not installed");
-      return { code: 0, stdout: machine.folders.get(call.args.at(-1) ?? "") ?? "", stderr: "" };
+      return { code: 0, stdout: `${machine.folders.get("/w")}=\0ok\0`, stderr: "" };
     };
     const host = await mountTree();
     assert.deepEqual(rowIds(host), ["file-src", "file-a.ts", "file-package.json"]);
@@ -210,6 +211,76 @@ describe("the tree is refreshed", () => {
       texts(drawn(host)).some((text) => text.startsWith("Error")),
       false,
     );
+  });
+});
+
+describe("the programs a refresh runs", () => {
+  /** What the tree ran since the call `from`: git's first argument, or the folders one listing named. */
+  const ranSince = (from: number): string[] =>
+    fake.execCalls.slice(from).map((call) => (call.command === "git" ? "git" : foldersOf(call).join(" ")));
+
+  it("are one listing for the root and every open folder, and git's", async () => {
+    machine.status = "";
+    machine.folders.set("/w/src/lib", "");
+    const host = await mountTree();
+    await clickRow(host, "src");
+    await clickRow(host, "src/lib");
+    const from = fake.execCalls.length;
+    fake.watches[0]?.wake(["/w/a.ts"]);
+    await host.idle();
+    assert.deepEqual(ranSince(from).sort(), ["/w /w/src /w/src/lib", "git", "git"]);
+  });
+
+  it("are none while the window is not on screen, and one refresh once it is back", async () => {
+    const host = await mountTree();
+    const from = fake.execCalls.length;
+    fake.world.window.visible = false;
+    host.advance(30_000);
+    await host.idle();
+    fake.watches[0]?.wake(["/w/a.ts"]);
+    await host.idle();
+    assert.deepEqual(ranSince(from), []);
+    machine.folders.set("/w", listed("f", "later.ts"));
+    fake.world.window.visible = true;
+    host.invalidate();
+    host.settle();
+    await host.idle();
+    assert.deepEqual(rowIds(host), ["file-later.ts"]);
+    assert.equal(ranSince(from).length, 2);
+  });
+
+  it("are none while the sidebar shows another view, and one refresh once it shows the tree again", async () => {
+    const stack = (active: string) => ({
+      type: "stack",
+      active,
+      children: [
+        { id: "files", type: "block", content: { mod: "editor-files" } },
+        { id: "changes", type: "block", content: { mod: "editor-changes" } },
+      ],
+    });
+    fake.world.layout = stack("files");
+    const host = await mountTree();
+    const from = fake.execCalls.length;
+    fake.world.layout = stack("changes");
+    fake.watches[0]?.wake(["/w/a.ts"]);
+    await host.idle();
+    assert.deepEqual(ranSince(from), []);
+    fake.world.layout = stack("files");
+    host.invalidate();
+    host.settle();
+    await host.idle();
+    assert.equal(ranSince(from).length, 2);
+  });
+
+  it("come every ten seconds where the watch does not see the git folder, as a worktree's on macOS", async () => {
+    machine.status = "";
+    machine.gitFolder = "/main/.git/worktrees/w";
+    fake.world.window.platform = "macos";
+    const host = await mountTree();
+    const from = fake.execCalls.length;
+    host.advance(10_000);
+    await host.idle();
+    assert.equal(ranSince(from).length, 3);
   });
 });
 
@@ -240,7 +311,7 @@ describe("the states", () => {
   it("shows the error when the folder cannot be listed", async () => {
     machine.folders.delete("/w");
     const host = await mountTree();
-    assert.ok(texts(drawn(host)).includes("Error: no such folder"));
+    assert.ok(texts(drawn(host)).includes("Error: Cannot list this folder"));
   });
 
   it("says the list is limited when a folder holds more than 500 entries", async () => {

@@ -43,6 +43,9 @@ export const world = {
     blocked: "#ffaa00",
   } as Record<string, string>,
   settings: {} as Record<string, unknown>,
+  window: { platform: "linux", visible: true },
+  /** The shown layout; none counts every view as on screen. */
+  layout: undefined as unknown,
   /** Answers one `exec`; the default answers every command with an empty success. */
   exec: (_call: ExecCall): Promise<ExecReply> | ExecReply => ({ code: 0, stdout: "", stderr: "" }),
   /** Throws from `run` when set. */
@@ -64,6 +67,8 @@ export function resetWorld(): void {
   world.spaces = [];
   world.terminals = [];
   world.settings = {};
+  world.window = { platform: "linux", visible: true };
+  world.layout = undefined;
   world.exec = () => ({ code: 0, stdout: "", stderr: "" });
   world.failRun = undefined;
   for (const list of [execCalls, runs, setShares, overlays, watches] as unknown[][]) list.length = 0;
@@ -77,7 +82,8 @@ export const spaces = () => world.spaces;
 export const terminals = () => world.terminals;
 export const theme = () => world.theme;
 export const settings = () => world.settings;
-export const window = () => ({ platform: "linux" });
+export const window = () => world.window;
+export const layout = () => world.layout;
 export const shared = (key: string): unknown => world.shared[key];
 export const setShared = (key: string, value: unknown): null => {
   setShares.push({ key, value });

@@ -97,6 +97,7 @@ describe("a place shown again", () => {
         graphPages: 1,
         commitPages: 1,
         known: undefined,
+        probe: false,
       },
       error: "unreachable",
     }) as const;
@@ -115,7 +116,12 @@ describe("a place shown again", () => {
   });
 
   it("keeps the files of the place already shown when a later read fails", () => {
-    const again = after(back.model, read({ changes: [FILE] }), { type: "refreshAsked", place: HERE }, failure(HERE));
+    const again = after(
+      back.model,
+      read({ changes: [FILE] }),
+      { type: "refreshAsked", place: HERE, shown: true },
+      failure(HERE),
+    );
     assert.deepEqual(again.model.repository.changes, [FILE]);
   });
 

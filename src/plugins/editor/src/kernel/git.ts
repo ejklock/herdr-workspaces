@@ -22,6 +22,19 @@ export function failureMessage(result: ExecResult): string {
   return text || `git exited with code ${result.code}`;
 }
 
+/**
+ * Whether a path of the git folder, as `rev-parse --git-path` prints it, lies inside the repository's top folder. Git prints
+ * it from the folder it ran in when that folder's own `.git` is a folder, and in full for a linked worktree or a submodule.
+ *
+ * @param {string} printed - What git printed, one path a line.
+ * @param {string} root - The repository's top folder.
+ * @returns {boolean} False also when git printed nothing.
+ */
+export function liesInside(printed: string, root: string): boolean {
+  const path = printed.split("\n")[0] ?? "";
+  return /^(\.\.\/)*\.git\//.test(path) || path.startsWith(`${root}/`);
+}
+
 /** Git in one repository on one machine. */
 export type Git = {
   /** One read-only command with the read flags in front; the result as is, a failure included. */

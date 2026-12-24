@@ -35,6 +35,7 @@ test("host: the reads of Herdr's state give its answer and ask for nothing else"
     result: { platform: "linux" },
     call: { verb: "window", args: [] },
   });
+  assert.deepEqual(await seen({ verb: "layout" }), { result: { id: "root" }, call: { verb: "layout", args: [] } });
 });
 
 test("host: a shared read passes its key and gives the value, or undefined when none is kept", async () => {
@@ -151,6 +152,7 @@ const SYNCHRONOUS_COMMANDS: HostCommand[] = [
   { verb: "theme" },
   { verb: "settings" },
   { verb: "window" },
+  { verb: "layout" },
   { verb: "appHome" },
   { verb: "openOverlay", spec: { mod: "editor-changes", kind: "dialog", modal: true, props: {} } },
   { verb: "closeOverlay", id: "o1" },

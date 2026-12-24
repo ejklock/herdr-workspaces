@@ -26,7 +26,7 @@ import {
   rowSubmitted,
   takeRows,
 } from "./input-rows.ts";
-import { afterEnded, loadedRead, placeRead, refresh, reload, readFailed } from "./load.ts";
+import { afterEnded, loadedRead, placeRead, refresh, refreshAsked, reload, readFailed, shownRead } from "./load.ts";
 import type { ChangeOp, ChangesCommand, ChangesModel, ChangesMsg } from "./model.ts";
 import { entriesOf, filesOf, folded, rowsOf } from "./rows.ts";
 import { pickedRow, runGitAction, sectionClicked, sectionMenuAsked } from "./sections.ts";
@@ -341,7 +341,8 @@ type Handlers = {
 /** What each message does: the readings store what Herdr holds, the rest are what a person did and how a command ended. */
 const HANDLERS: Handlers = {
   placeRead: (model, msg) => placeRead(model, msg.place),
-  refreshAsked: (model, msg) => refresh(model, msg.place),
+  refreshAsked: (model, msg) => refreshAsked(model, msg.place, msg.shown),
+  shownRead: (model, msg) => shownRead(model, msg.place, msg.shown),
   loaded: (model, msg) => settle(loadedRead(model, msg)),
   watchFailed: (model) => [{ ...model, watchLost: true }, []],
   commitFilesRead: (model, msg) => commitFilesRead(model, msg),

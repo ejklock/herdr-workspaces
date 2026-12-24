@@ -70,12 +70,27 @@ export function gitMarks(top: string, status: string): Record<string, string> {
   return marks;
 }
 
-/** Entries of the shell listing: a kind letter and a name, each NUL-terminated. */
-export function parseDirectory(out: string): Entry[] {
+/**
+ * The folders of the shell listing, in the order they were asked: each entry is a kind letter and a name, NUL-terminated, and
+ * each folder ends with "=" and "ok", or anything else when it could not be listed.
+ *
+ * @param {string} out - What the listing printed.
+ * @returns {(Entry[] | undefined)[]} The entries of each folder; undefined for one that could not be listed.
+ */
+export function parseListings(out: string): (Entry[] | undefined)[] {
   const fields = out.split("\0");
-  const entries: Entry[] = [];
-  for (let i = 0; i + 1 < fields.length; i += 2) entries.push({ name: fields[i + 1] ?? "", dir: fields[i] === "d" });
-  return entries;
+  const folders: (Entry[] | undefined)[] = [];
+  let entries: Entry[] = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const [kind, name = ""] = [fields[i], fields[i + 1]];
+    if (kind !== "=") {
+      entries.push({ name, dir: kind === "d" });
+      continue;
+    }
+    folders.push(name === "ok" ? entries : undefined);
+    entries = [];
+  }
+  return folders;
 }
 
 /** Keeps the folder within the per-folder and total limits (`used` entries are already loaded elsewhere), folders first, then by name. */

@@ -85,3 +85,4 @@
 * [0078 — A chat off screen costs the app little](0078-a-chat-off-screen-costs-the-app-little.md) - closed
 * [0079 — The window at rest costs less](0079-the-window-at-rest-costs-less.md) - closed
 * [0080 — The marks of a working agent draw nothing again](0080-the-marks-of-a-working-agent-draw-nothing-again.md) - closed
+* [0081 — Files and Git read nothing while nothing changes](0081-files-and-git-read-nothing-while-nothing-changes.md) - closed

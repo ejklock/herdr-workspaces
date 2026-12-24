@@ -91,6 +91,8 @@ export class FakeRepo {
   refuseCommit: string | undefined;
   /** Whether the folder is a repository. */
   isRepository = true;
+  /** The repository's git folder, as git prints its paths: from the folder, or in full for a linked worktree. */
+  gitFolder = ".git";
   private readGate: Promise<void> | undefined;
   private commitGate: Promise<void> | undefined;
   private writeGate: Promise<void> | undefined;
@@ -198,12 +200,14 @@ export class FakeRepo {
     return "";
   }
 
-  /** What `rev-parse` answers: the stash commit a `--verify` asks for, or a plain commit id. */
+  /** What `rev-parse` answers: the stash commit a `--verify` asks for, the paths of files in the git folder, or a plain commit id. */
   private revParse(args: string[]): string {
     if (args[1] === "--verify") {
       const stash = this.stashes.find((_, index) => `stash@{${index}}` === args[2]);
       return `${stash?.sha ?? "abc1234"}\n`;
     }
+    if (args[1] === "--git-path")
+      return args.flatMap((arg, at) => (args[at - 1] === "--git-path" ? [`${this.gitFolder}/${arg}\n`] : [])).join("");
     return "abc1234\n";
   }
 

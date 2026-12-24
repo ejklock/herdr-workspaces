@@ -3,6 +3,7 @@ import { limitEntries, openTarget, PER_FOLDER, treeLocation, type Entry } from "
 import type { FailedListing, FileTreeCommand, FileTreeModel, FileTreeMsg, Placement } from "./model.ts";
 
 type Step = readonly [FileTreeModel, readonly FileTreeCommand[]];
+type Msg<T extends FileTreeMsg["type"]> = Extract<FileTreeMsg, { type: T }>;
 
 /** The step that changes nothing: the same model object asks for no redraw. */
 const stay = (model: FileTreeModel): Step => [model, []];
@@ -32,10 +33,25 @@ function refresh(model: FileTreeModel): Step {
   const { context, root } = model;
   if (model.loading || context === undefined || root === undefined) return stay(model);
   return [
-    { ...model, loading: true, limited: false },
+    { ...model, loading: true, changedMeanwhile: false, owed: false, limited: false },
     [{ type: "refresh", context, root, on: model.on, folders: [...model.folders] }],
   ];
 }
+
+/** What the tick or a change of the folder does: a refresh, or, while nobody sees the window, only the note that one is owed. */
+function refreshAsked(model: FileTreeModel, { shown, changed }: Msg<"refreshAsked">): Step {
+  if (!shown) return stay(model.owed ? model : { ...model, owed: true });
+  if (model.loading) return stay(changed && !model.changedMeanwhile ? { ...model, changedMeanwhile: true } : model);
+  return refresh(model);
+}
+
+/** The window came on screen or left it: the refresh owed since it left runs at once when it is back. */
+const shownRead = (model: FileTreeModel, { shown }: Msg<"shownRead">): Step =>
+  shown && model.owed ? refreshAsked(model, { type: "refreshAsked", shown, changed: true }) : stay(model);
+
+/** The step once a refresh ended, whatever it came to: one more runs when the folder changed meanwhile. */
+const refreshEnded = (model: FileTreeModel): Step =>
+  model.changedMeanwhile ? refresh({ ...model, loading: false }) : stay({ ...model, loading: false });
 
 /**
  * The folder Herdr's focus gives: a different folder or machine starts afresh and asks for its listing; the same one, or an
@@ -62,6 +78,9 @@ function whereRead(model: FileTreeModel, where: Extract<FileTreeMsg, { type: "wh
     pending: new Set(),
     marks: {},
     loading: false,
+    changedMeanwhile: false,
+    owed: false,
+    gitInside: false,
     limited: false,
     error: undefined,
     lostWatch: undefined,
@@ -138,7 +157,15 @@ function refreshed(model: FileTreeModel, msg: Extract<FileTreeMsg, { type: "refr
     limited ||= kept.limited;
   }
   const error = failures.find(({ path }) => open.folders.has(path))?.error;
-  return stay({ ...open, entries, marks: msg.marks, limited, error, loading: false, lostWatch: undefined });
+  return refreshEnded({
+    ...open,
+    entries,
+    marks: msg.marks,
+    gitInside: msg.gitInside,
+    limited,
+    error,
+    lostWatch: undefined,
+  });
 }
 
 /**
@@ -148,7 +175,7 @@ function refreshed(model: FileTreeModel, msg: Extract<FileTreeMsg, { type: "refr
 function failed(model: FileTreeModel, command: FileTreeCommand, error: unknown): Step {
   const reason = String(error);
   if (command.type === "refresh") {
-    return command.context === model.context ? stay({ ...model, loading: false, error: reason }) : stay(model);
+    return command.context === model.context ? refreshEnded({ ...model, error: reason }) : stay(model);
   }
   if (command.type === "listFolder") {
     if (command.context !== model.context) return stay(model);
@@ -178,14 +205,12 @@ function openFile(model: FileTreeModel, path: string, placement: Placement): Ste
   return [model, [{ type: "run", name: "tab.new", args: { mod: "editor", props } }]];
 }
 
-type Msg<T extends FileTreeMsg["type"]> = Extract<FileTreeMsg, { type: T }>;
-
 /** What each kind of message does: one handler for each, so a message the tree gains cannot be left unhandled. */
 const HANDLERS: { readonly [T in FileTreeMsg["type"]]: (model: FileTreeModel, msg: Msg<T>) => Step } = {
   whereRead: (model, msg) => whereRead(model, msg.where),
   lookRead: (model, msg) => stay({ ...model, theme: msg.theme, dark: msg.dark }),
-  refreshTicked: refresh,
-  folderChanged: refresh,
+  refreshAsked,
+  shownRead,
   watchLost: (model, msg) => (msg.root === model.root ? stay({ ...model, lostWatch: msg.root }) : stay(model)),
   folderToggled: (model, msg) =>
     model.folders.has(msg.path) ? stay(collapse(model, msg.path)) : expand(model, msg.path),

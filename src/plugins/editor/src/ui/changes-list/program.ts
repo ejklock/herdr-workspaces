@@ -1,6 +1,6 @@
 // The Changes list as a program for the shared loop, and the adapters of its own commands. What it reads from Herdr, the folder watch
 // and the calls its commands make are handed in; nothing here calls Herdr. The program owns the load of the repository: its
-// ten-second tick and its folder watch are subscriptions that stop with the view.
+// tick and its folder watch are subscriptions that stop with the view.
 import type { AsyncContext } from "gpui-kit";
 import { reading, type Adapters, type Program, type Sub } from "@herdr-ade/view-program";
 import { FOLDED_KEY } from "#list/branches.ts";
@@ -16,8 +16,11 @@ import { update } from "./update.ts";
 import { view } from "./view.ts";
 import type { ChangesHandles } from "./view/handles.ts";
 
-/** How often the repository is read again whatever happened, in milliseconds. */
-const TICK = 10000;
+/**
+ * How often the repository is read again whatever happened, in milliseconds: rarely while a watch tells of each change, which
+ * then leaves out only what Herdr does not watch (a worktree added or a stash dropped in a terminal), often while none does.
+ */
+const TICK = { watched: 30_000, alone: 10_000 } as const;
 
 /** How long after the last watch batch the read waits, so a burst of file events costs one read. */
 const WATCH_WINDOW = 200;
@@ -26,6 +29,10 @@ const WATCH_WINDOW = 200;
 export type ChangesWorld = Omit<ChangesEffects, "ports"> & {
   /** Waits for a change in a folder; the watch ends when its `cancel` is called. */
   readonly watchFolder: (path: string) => FolderWatch;
+  /** Whether that watch also tells of the repository's git folder when it lies outside the folder, as a linked worktree's does. */
+  readonly watchesGitOutside: () => boolean;
+  /** Whether the window is on screen. */
+  readonly readShown: () => boolean;
   /** The theme's colors, every one as hex. */
   readonly readColors: () => Colors;
   /** Whether Commit with nothing staged stages all without asking. */
@@ -53,6 +60,27 @@ async function followFolder(world: ChangesWorld, root: string, state: WatchState
   }
 }
 
+/** The message that asks for a read of where the focus is now, which waits while the window is not on screen. */
+const refreshNow = (world: ChangesWorld): ChangesMsg => ({
+  type: "refreshAsked",
+  place: world.readPlace(),
+  shown: world.readShown(),
+});
+
+/** Whether the window is on screen, read only while a read is owed: the first draw that finds it back pays it, even one no draw came before while it was away. */
+const shownAgain = (world: ChangesWorld): Sub<ChangesMsg> =>
+  reading("shown", world.readShown, (shown) => ({ type: "shownRead", shown, place: world.readPlace() }));
+
+/** The tick: the slow one while the watch tells of every change of the repository, so nothing is read twice for one change. */
+function tick(world: ChangesWorld, watched: boolean): Sub<ChangesMsg> {
+  return {
+    key: watched ? "refresh:watched" : "refresh",
+    kind: "tick",
+    ms: watched ? TICK.watched : TICK.alone,
+    toMsg: () => refreshNow(world),
+  };
+}
+
 /** The folder watch of one repository root: a source that asks for a refresh once the folder was quiet for a moment, and says when the watch failed. */
 function folderWatch(world: ChangesWorld, root: string): Sub<ChangesMsg> {
   return {
@@ -66,7 +94,7 @@ function folderWatch(world: ChangesWorld, root: string): Sub<ChangesMsg> {
             cx.timer.after(ms, fire);
           },
           () => {
-            if (!state.ended) send({ type: "refreshAsked", place: world.readPlace() });
+            if (!state.ended) send(refreshNow(world));
           },
           WATCH_WINDOW,
         );
@@ -116,12 +144,6 @@ export function changesPanel(world: ChangesWorld): ChangesPanel {
       (value): ChangesMsg => ({ type: "splitRead", value }),
     ),
     reading("place", world.readPlace, (place): ChangesMsg => ({ type: "placeRead", place })),
-    {
-      key: "tick",
-      kind: "tick",
-      ms: TICK,
-      toMsg: (): ChangesMsg => ({ type: "refreshAsked", place: world.readPlace() }),
-    },
     fieldsSource(ports),
   ];
   return {
@@ -129,10 +151,12 @@ export function changesPanel(world: ChangesWorld): ChangesPanel {
       init,
       update,
       view,
-      subscriptions: ({ repository, watchLost }) =>
-        repository.root !== null && repository.on === null && !watchLost
-          ? [...always, folderWatch(world, repository.root)]
-          : always,
+      subscriptions: ({ repository, watchLost, owed }) => {
+        const { root, on, gitInside } = repository;
+        const subs = owed ? [...always, shownAgain(world)] : always;
+        if (root === null || on !== null || watchLost) return [...subs, tick(world, false)];
+        return [...subs, tick(world, gitInside || world.watchesGitOutside()), folderWatch(world, root)];
+      },
       handles: (cx) => {
         const handles = world.makeHandles(cx);
         held.handles = handles;

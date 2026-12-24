@@ -139,7 +139,7 @@ describe("a read that fails", () => {
       "the reason is drawn",
     );
     fake.world.exec = answer;
-    host.advance(10000);
+    host.advance(30000);
     await work(host);
     assert.ok(!allTexts(host).some((text) => text.includes("broken index")));
     assert.deepEqual(

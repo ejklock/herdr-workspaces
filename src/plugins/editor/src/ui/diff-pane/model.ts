@@ -36,6 +36,8 @@ export type DiffPaneModel = {
   /** The number of the newest load; an answer for another number is ignored. */
   readonly generation: number;
   readonly loading: boolean;
+  /** Whether a read was asked while the window was not on screen; one read pays for all of them once it is back. */
+  readonly owed: boolean;
   /** The change block the cursor is on, as an index among the stops. */
   readonly cursor: number | undefined;
   /** The height of the rows' body, as the host measured it. */
@@ -95,8 +97,11 @@ export type DiffPaneMsg =
       readonly cached: Tokens | undefined;
     }
   | { readonly type: "coloured"; readonly generation: number; readonly tokens: Tokens }
-  | { readonly type: "reloadTicked" }
-  | { readonly type: "folderChanged" }
+  /** The tick of a file on another machine. */
+  | { readonly type: "reloadTicked"; readonly shown: boolean }
+  | { readonly type: "folderChanged"; readonly shown: boolean }
+  /** Whether the window is on screen, read only while a read is owed. */
+  | { readonly type: "shownRead"; readonly shown: boolean }
   | { readonly type: "watchLost"; readonly root: string }
   | { readonly type: "stepped"; readonly direction: "previous" | "next" }
   | { readonly type: "stopChosen"; readonly stop: number }
@@ -117,6 +122,7 @@ const START: DiffPaneModel = {
   lostWatch: undefined,
   generation: 0,
   loading: false,
+  owed: false,
   cursor: undefined,
   bodyHeight: 0,
   deleted: false,

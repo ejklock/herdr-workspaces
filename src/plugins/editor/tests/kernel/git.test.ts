@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { READ_FLAGS, failureMessage, gitAt } from "../../src/kernel/git.ts";
+import { READ_FLAGS, failureMessage, gitAt, liesInside } from "../../src/kernel/git.ts";
 import type { Exec, ExecResult, Machine } from "@herdr-ade/kernel";
 
 type Call = { command: string; args: string[] | undefined; options: Record<string, unknown> | undefined };
@@ -94,5 +94,19 @@ describe("git runner", () => {
     assert.equal(failureMessage({ code: 1, stdout: "", stderr: " err \n" }), "err");
     assert.equal(failureMessage({ code: 1, stdout: "\nout\n", stderr: "" }), "out");
     assert.equal(failureMessage({ code: 128, stdout: " ", stderr: "" }), "git exited with code 128");
+  });
+});
+
+describe("where the git folder lies", () => {
+  it("is inside the repository's top folder for a path git prints from it, or in full below it", () => {
+    for (const printed of [".git/HEAD\n", "../.git/HEAD\n", "../../.git/HEAD\n.git/index\n", "/repo/.git/HEAD\n"]) {
+      assert.equal(liesInside(printed, "/repo"), true, printed);
+    }
+  });
+
+  it("is outside for a linked worktree, a folder whose name only starts the same, and no answer", () => {
+    for (const printed of ["/main/.git/worktrees/w/HEAD\n", "/repo-2/.git/HEAD\n", "../main/.git/HEAD\n", ""]) {
+      assert.equal(liesInside(printed, "/repo"), false, printed);
+    }
   });
 });

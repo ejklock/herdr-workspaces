@@ -17,6 +17,9 @@ import {
 import { entriesOf } from "./rows.ts";
 import { stay, type Step } from "./steps.ts";
 
+/** What the list says of a folder in no repository; while it does, a read first asks git whether there is one. */
+const NO_REPOSITORY = "Not a git repository";
+
 type ReadAnswer = Extract<ChangesMsg, { type: "loaded" }>;
 
 /** The history graph laid out from the commits read so far; the lanes are computed over the whole list, so the earlier pages' rows stay. */
@@ -53,6 +56,7 @@ function resetContext(model: ChangesModel, context: string): Step {
     restored: kept !== undefined,
     known: kept?.known,
     pending: false,
+    owed: false,
     watchLost: false,
     commitMode: undefined,
     epoch: model.epoch + 1,
@@ -90,8 +94,35 @@ export function refresh(model: ChangesModel, place: Place): Step {
   if (!place.cwd) return [{ ...fresh, loading: false }, before];
   const [graphPages, commitPages] = pagesToRead(fresh);
   const known = heldFingerprint(fresh, context, graphPages, commitPages);
-  const read: ChangesCommand = { type: "read", cwd: place.cwd, on: place.on, context, graphPages, commitPages, known };
+  const read: ChangesCommand = {
+    type: "read",
+    cwd: place.cwd,
+    on: place.on,
+    context,
+    graphPages,
+    commitPages,
+    known,
+    probe: fresh.repository.error === NO_REPOSITORY,
+  };
   return [{ ...fresh, loading: true, full: false }, [...before, read]];
+}
+
+/**
+ * What a tick or a change of the folder does: a read, or, while nobody sees the window, only the note that one is owed.
+ *
+ * @param {ChangesModel} model - The model before.
+ * @param {Place} place - Where the focus is now.
+ * @param {boolean} shown - Whether the window is on screen.
+ * @returns {Step} The step of the read; the same model when a read was owed already.
+ */
+export function refreshAsked(model: ChangesModel, place: Place, shown: boolean): Step {
+  if (shown) return refresh({ ...model, owed: false }, place);
+  return model.owed ? stay(model) : [{ ...model, owed: true }, []];
+}
+
+/** The window came on screen or left it: the read owed since it left runs at once when it is back. */
+export function shownRead(model: ChangesModel, place: Place, shown: boolean): Step {
+  return shown && model.owed ? refreshAsked(model, place, shown) : stay(model);
 }
 
 /** The place the focus is at, read at a draw: another place than the one held starts a read, the same one only remembers it. */
@@ -128,7 +159,7 @@ function applied(
         context: repository.context,
         on: repository.on,
         limited: repository.limited,
-        error: "Not a git repository",
+        error: NO_REPOSITORY,
       },
       kept: keeping(model.kept, context, undefined),
       restored: false,
@@ -140,6 +171,7 @@ function applied(
   const next: Repository = {
     ...repository,
     root: loaded.root,
+    gitInside: loaded.gitInside,
     on,
     staged: loaded.staged,
     changes: loaded.changes,

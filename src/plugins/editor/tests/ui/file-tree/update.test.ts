@@ -57,6 +57,7 @@ function shown(over: Partial<FileTreeModel> = {}): FileTreeModel {
     context: contextOf(asked),
     listings: [{ path: "", entries: [dir("src"), file("readme.md")] }],
     marks: {},
+    gitInside: true,
   }).model;
   return { ...listed, ...over };
 }
@@ -247,12 +248,15 @@ describe("a listing fails", () => {
   });
 });
 
+const TICK = { type: "refreshAsked", shown: true, changed: false } as const;
+const CHANGE = { type: "refreshAsked", shown: true, changed: true } as const;
+
 describe("the refresh", () => {
   const open = (): FileTreeModel => shown({ folders: new Set(["src", "src/deep"]) });
 
   it("asks the root and every expanded folder again on the tick, and shows it is loading", () => {
     const tree = open();
-    const run = after(tree, { type: "refreshTicked" });
+    const run = after(tree, TICK);
     assert.equal(run.model.loading, true);
     assert.deepEqual(run.commands, [
       { type: "refresh", context: contextOf(tree), root: "/a", on: null, folders: ["src", "src/deep"] },
@@ -261,41 +265,91 @@ describe("the refresh", () => {
 
   it("asks them again when the folder watch wakes", () => {
     const tree = open();
-    const run = after(tree, { type: "folderChanged" });
+    const run = after(tree, CHANGE);
     assert.deepEqual(run.commands, [
       { type: "refresh", context: contextOf(tree), root: "/a", on: null, folders: ["src", "src/deep"] },
     ]);
   });
 
-  it("asks nothing while a refresh is loading", () => {
-    const loading = after(open(), { type: "refreshTicked" }).model;
-    const run = after(loading, { type: "refreshTicked" }, { type: "folderChanged" });
+  it("asks nothing for the tick while a refresh is loading", () => {
+    const loading = after(open(), TICK).model;
+    const run = after(loading, TICK);
     assert.equal(run.model, loading);
     assert.deepEqual(run.commands, []);
   });
 
+  it("asks once more after the refresh that was loading when the folder changed, however often it did", () => {
+    const loading = after(open(), TICK).model;
+    const changed = after(loading, CHANGE, CHANGE);
+    assert.deepEqual(changed.commands, []);
+    const answer = { context: contextOf(loading), listings: [], marks: {}, gitInside: true } as const;
+    const next = after(changed.model, { type: "refreshed", ...answer });
+    assert.deepEqual(
+      next.commands.map((command) => command.type),
+      ["refresh"],
+    );
+    assert.deepEqual(after(next.model, { type: "refreshed", ...answer }).commands, []);
+  });
+
+  it("owes one refresh for all that is asked while the window is not on screen, and pays it when it is back", () => {
+    const hidden = after(
+      open(),
+      { ...TICK, shown: false },
+      { ...CHANGE, shown: false },
+      { type: "shownRead", shown: false },
+    );
+    assert.deepEqual(hidden.commands, []);
+    const back = after(hidden.model, { type: "shownRead", shown: true });
+    assert.deepEqual(
+      back.commands.map((command) => command.type),
+      ["refresh"],
+    );
+    assert.equal(back.model.owed, false);
+  });
+
+  it("pays what it owes after the refresh that still runs when the window is back", () => {
+    const loading = after(open(), TICK).model;
+    const back = after(loading, { ...CHANGE, shown: false }, { type: "shownRead", shown: true });
+    assert.deepEqual(back.commands, []);
+    const answer = { context: contextOf(loading), listings: [], marks: {}, gitInside: true } as const;
+    const next = after(back.model, { type: "refreshed", ...answer });
+    assert.equal(next.commands.length, 1);
+    assert.equal(next.model.owed, false);
+  });
+
+  it("asks nothing when the window is back and nothing is owed", () => {
+    const tree = open();
+    assert.equal(after(tree, { type: "shownRead", shown: true }).model, tree);
+  });
+
   it("asks nothing with no folder to show", () => {
-    const run = after(START, { type: "refreshTicked" }, { type: "folderChanged" });
+    const run = after(START, TICK, CHANGE);
     assert.equal(run.model, START);
     assert.deepEqual(run.commands, []);
   });
 
   it("forgets the limit once it asks again", () => {
-    const run = after({ ...open(), limited: true }, { type: "refreshTicked" });
+    const run = after({ ...open(), limited: true }, TICK);
     assert.equal(run.model.limited, false);
   });
 
   it("watches a folder whose watch was lost again once a refresh succeeds", () => {
-    const asked = after({ ...open(), lostWatch: "/a" }, { type: "refreshTicked" }).model;
+    const asked = after({ ...open(), lostWatch: "/a" }, TICK).model;
     assert.equal(asked.lostWatch, "/a");
-    const answered = after(asked, { type: "refreshed", context: contextOf(asked), listings: [], marks: {} }).model;
+    const answered = after(asked, {
+      type: "refreshed",
+      context: contextOf(asked),
+      listings: [],
+      marks: {},
+      gitInside: true,
+    }).model;
     assert.equal(answered.lostWatch, undefined);
   });
 });
 
 describe("the refresh answers", () => {
   it("replaces the rows and marks, clears the error and stops loading", () => {
-    const asked = after(shown({ folders: new Set(["src"]), error: "old" }), { type: "refreshTicked" }).model;
+    const asked = after(shown({ folders: new Set(["src"]), error: "old" }), TICK).model;
     const run = after(asked, {
       type: "refreshed",
       context: contextOf(asked),
@@ -304,6 +358,7 @@ describe("the refresh answers", () => {
         { path: "src", entries: [file("a.ts")] },
       ],
       marks: { "/a/src/a.ts": "M" },
+      gitInside: true,
     });
     assert.deepEqual(run.model.entries.get(""), [dir("src"), file("z.md")]);
     assert.deepEqual(run.model.entries.get("src"), [file("a.ts")]);
@@ -313,7 +368,7 @@ describe("the refresh answers", () => {
   });
 
   it("drops the listing of a folder collapsed while it was listed", () => {
-    const asked = after(shown({ folders: new Set(["src"]) }), { type: "refreshTicked" }).model;
+    const asked = after(shown({ folders: new Set(["src"]) }), TICK).model;
     const collapsed = after(asked, { type: "folderToggled", path: "src" }).model;
     const run = after(collapsed, {
       type: "refreshed",
@@ -323,6 +378,7 @@ describe("the refresh answers", () => {
         { path: "src", entries: [file("a.ts")] },
       ],
       marks: {},
+      gitInside: true,
     });
     assert.equal(run.model.entries.has("src"), false);
   });
@@ -330,13 +386,19 @@ describe("the refresh answers", () => {
   it("drops the answer of a context no longer shown and keeps the newer refresh loading", () => {
     const first = after(START, { type: "whereRead", where: A }).model;
     const moved = after(first, { type: "whereRead", where: B }).model;
-    const run = after(moved, { type: "refreshed", context: contextOf(first), listings: [], marks: {} });
+    const run = after(moved, {
+      type: "refreshed",
+      context: contextOf(first),
+      listings: [],
+      marks: {},
+      gitInside: true,
+    });
     assert.equal(run.model, moved);
     assert.equal(run.model.loading, true);
   });
 
   it("shows the failure of the refresh and stops loading, and drops the failure of an older context", () => {
-    const asked = after(shown(), { type: "refreshTicked" }).model;
+    const asked = after(shown(), TICK).model;
     const refresh = (context: string): FileTreeMsg => ({
       type: "commandFailed",
       command: { type: "refresh", context, root: "/a", on: null, folders: [] },
@@ -361,12 +423,18 @@ describe("the refresh lists some folders and not others", () => {
       ...(deep ? ([["src/deep", [file("x.ts")]]] as const) : []),
     ]);
     const open = new Set(deep ? ["src", "src/deep"] : ["src"]);
-    return after({ ...shown({ folders: open, entries }), error }, { type: "refreshTicked" }).model;
+    return after({ ...shown({ folders: open, entries }), error }, TICK).model;
   }
 
   /** The model after the refresh answers with `listings`. */
   const answered = (asked: FileTreeModel, listings: Extract<FileTreeMsg, { type: "refreshed" }>["listings"]) =>
-    after(asked, { type: "refreshed", context: contextOf(asked), listings, marks: { "/a/new.ts": "A" } }).model;
+    after(asked, {
+      type: "refreshed",
+      context: contextOf(asked),
+      listings,
+      marks: { "/a/new.ts": "A" },
+      gitInside: true,
+    }).model;
 
   it("folds an open folder the root no longer holds, applies the root's new rows and shows no error", () => {
     const run = answered(asking(), [{ path: "", entries: [file("new.ts"), file("readme.md")] }, failure("src")]);
@@ -480,6 +548,7 @@ describe("the refresh lists some folders and not others", () => {
       context: contextOf(first),
       listings: [{ path: "", entries: [file("a")] }, failure("src")],
       marks: {},
+      gitInside: true,
     });
     assert.equal(run.model, moved);
   });

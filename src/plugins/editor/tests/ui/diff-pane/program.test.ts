@@ -25,6 +25,7 @@ type World = {
   readWrap: () => boolean;
   readTheme: () => Record<string, string>;
   readFont: () => string;
+  readShown: () => true;
   watchFolder: (root: string) => { wake: PromiseLike<unknown>; cancel: () => void };
   exec: (
     command: string,
@@ -64,6 +65,7 @@ function mount(scene: Scene, highlight: World["highlight"] = plainLines): Script
     readWrap: () => scene.wrap,
     readTheme: () => fake.world.theme,
     readFont: () => "JetBrains Mono",
+    readShown: () => true,
     watchFolder: (root) => {
       const watch = fake.watchFolder(root);
       return { wake: watch, cancel: () => watch.cancel() };
@@ -305,6 +307,7 @@ function stubWorld(): World {
     readWrap: () => true,
     readTheme: () => ({}),
     readFont: () => "JetBrains Mono",
+    readShown: () => true,
     watchFolder: () => ({ wake: new Promise(() => {}), cancel: () => {} }),
     exec: () => Promise.resolve(ok("")),
     readTextFile: () => Promise.resolve(null),
