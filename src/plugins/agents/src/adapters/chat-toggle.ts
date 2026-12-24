@@ -120,6 +120,18 @@ export function toggleAdapters(host: ToggleHost): ToggleAdapters {
     return JSON.stringify(host.shared(PANE_BUTTONS_SHARED) ?? {}) === JSON.stringify(buttons) ? undefined : buttons;
   };
 
+  const look = (): ToggleMsg => {
+    const panes = host.panes();
+    return {
+      type: "looked",
+      seen: { panes, chats: memory.chats() },
+      buttons: changedButtons(panes),
+      unsaved: memory.unsaved(),
+      placed: memory.leftPlaced(panes),
+      machines: host.machines(),
+    };
+  };
+
   return {
     world: {
       hear: (send, { spawn }) =>
@@ -137,17 +149,7 @@ export function toggleAdapters(host: ToggleHost): ToggleAdapters {
             (ms) => cx.sleep(ms),
           ),
         ),
-      look: () => {
-        const panes = host.panes();
-        return {
-          type: "looked",
-          seen: { panes, chats: memory.chats() },
-          buttons: changedButtons(panes),
-          unsaved: memory.unsaved(),
-          placed: memory.leftPlaced(panes),
-          machines: host.machines(),
-        };
-      },
+      look,
       lookAtIntents: () => {
         const now = Date.now();
         return {
@@ -167,6 +169,8 @@ export function toggleAdapters(host: ToggleHost): ToggleAdapters {
             progressed: () => send({ type: "progressed", id: run.id, now: Date.now() }),
           });
           send({ type: "ended", id: run.id, intentsLeft });
+          // The header of the pane the toggle left takes its button now, not at the next look of a list at rest.
+          send(look());
         }),
     },
     adapters: {

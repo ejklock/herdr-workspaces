@@ -162,11 +162,13 @@ describe("the agents role in the sidebar", () => {
     assert.deepEqual(listIds(host), ["pinned", "ag-t1"]);
   });
 
-  it("does not draw again each second while the window is hidden", () => {
+  it("does not draw a card's new time while the window is hidden", (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
     twoMachines();
     const host = startRole();
     world.windowVisible = false;
     const before = host.renders;
+    t.mock.timers.setTime(1_000_000 + 120_000);
     host.advance(3000);
     assert.equal(host.renders, before);
     world.windowVisible = true;

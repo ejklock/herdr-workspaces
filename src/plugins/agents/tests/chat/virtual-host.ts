@@ -127,6 +127,8 @@ export class VirtualHost implements Herdr {
   readonly stored: Map<string, string>;
   readonly shared = new Map<string, unknown>();
   readonly notes: string[] = [];
+  /** How often the block read the list of panes. */
+  paneReads = 0;
   /** The key of every write of a shared value, in order. */
   readonly sharedWrites: string[] = [];
   /** What the block's timer threw. */
@@ -349,6 +351,7 @@ export class VirtualHost implements Herdr {
   }
 
   panes(): HostPane[] {
+    this.paneReads += 1;
     if (this.panesFail !== undefined) throw new Error(this.panesFail);
     if (this.restoring) return [];
     const listed = this.late.panes ? this.rows.filter((row) => row.tab === OTHER.tab) : this.rows;

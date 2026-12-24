@@ -6,8 +6,15 @@ import { initialModel, type ToggleCommand, type ToggleModel, type ToggleMsg, typ
 import { update } from "./update.ts";
 import { view } from "./view.ts";
 
-/** How often the pane list is looked at, to forget closed chat panes and to share the pane headers' chat buttons. */
+/** How often the pane list is looked at while a toggle runs or an intent may wait, each of which changes it at any moment. */
 const WATCH_MS = 100;
+
+/**
+ * How often the pane list is looked at the rest of the time, to forget closed chat panes and to share the pane headers' chat
+ * buttons. A look reads every pane and key binding, which takes Herdr 0.1.21 about a millisecond with five panes, and no
+ * event of Herdr stands for it: a block of no size may be drawn late or never.
+ */
+const REST_MS = 500;
 
 type Send = (msg: ToggleMsg) => void;
 
@@ -19,7 +26,7 @@ export type ToggleWorld = {
   readonly look: () => ToggleMsg;
   /** Reads what a look at the intents left needs. */
   readonly lookAtIntents: () => ToggleMsg;
-  /** Runs the steps of one toggle, sending its progress and its end, until its task ends. */
+  /** Runs the steps of one toggle, sending its progress, its end and a look at the panes it left, until its task ends. */
   readonly run: (run: ToggleRun, send: Send, host: SourceHost) => void;
 };
 
@@ -38,7 +45,9 @@ const subscriptionsOf =
         return nothingElse;
       },
     },
-    { key: "looks", kind: "tick", ms: WATCH_MS, toMsg: world.look },
+    repairDue || runs.length > 0
+      ? { key: "looks.often", kind: "tick", ms: WATCH_MS, toMsg: world.look }
+      : { key: "looks", kind: "tick", ms: REST_MS, toMsg: world.look },
     ...(repairDue ? [{ key: "intents", kind: "tick", ms: WATCH_MS, toMsg: world.lookAtIntents } as const] : []),
     ...runs.map((run): Sub<ToggleMsg> => ({
       key: `run:${run.id}`,

@@ -78,3 +78,4 @@
 * [0071 — The request card's own-answer field takes text at a click](0071-the-request-card-s-own-answer-field-takes-text-at-a-click.md) - closed
 * [0072 — The list of sub-agents under the card folds and scrolls](0072-the-list-of-sub-agents-under-the-card-folds-and-scrolls.md) - closed
 * [0073 — The chat reads a tool's output once and never inside a draw](0073-the-chat-reads-a-tool-s-output-once-and-never-inside-a-draw.md) - closed
+* [0079 — The window at rest costs less](0079-the-window-at-rest-costs-less.md) - closed
