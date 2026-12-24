@@ -102,8 +102,6 @@ type Answers = {
   machines?: HcMachine[] | null;
   /** What git says for a place; without it a look at git never ends. */
   git?: (cmd: Extract<Command, { type: "checkGit" }>) => GitAnswer;
-  /** Resolves the pending wait for a key command. */
-  keyCommands: ((name: string) => void)[];
 };
 
 /** A command whose adapter never answers, as a look at git that is still running. */
@@ -113,7 +111,6 @@ const never = () => new Promise<void>(() => {});
 function start(over: Partial<HostState> = {}, answers: Partial<Answers> = {}) {
   const state = hostState(over);
   const commands: Command[] = [];
-  const waiting: ((name: string) => void)[] = answers.keyCommands ?? [];
   const adapters: Adapters<Command, Msg> = {
     run: (cmd) => void commands.push(cmd),
     setShared: (cmd) => void commands.push(cmd),
@@ -124,15 +121,9 @@ function start(over: Partial<HostState> = {}, answers: Partial<Answers> = {}) {
       commands.push(cmd);
       return { type: "machinesListed", machines: answers.machines ?? null };
     },
-    awaitKeyCommand: (cmd) => {
-      commands.push(cmd);
-      return new Promise<Msg>((resolve) => {
-        waiting.push((name) => resolve({ type: "keyCommand", name }));
-      });
-    },
     settleStore: (cmd) => {
       commands.push(cmd);
-      return { type: "storeSettled", store: cmd.store, flow: cmd.flow };
+      return { type: "storeSettled", store: cmd.store };
     },
     pickFolder: (cmd) => {
       commands.push(cmd);
@@ -156,7 +147,7 @@ function start(over: Partial<HostState> = {}, answers: Partial<Answers> = {}) {
     commandFailed: (cmd) => ({ type: "commandFailed", command: cmd.type }),
   });
   host.settle();
-  return { host, state, commands, waiting };
+  return { host, state, commands };
 }
 
 const root = (host: { drawn: ElementNode | string | null }): ElementNode => {
@@ -737,23 +728,13 @@ describe("the terminals no space holds", () => {
 });
 
 describe("what the list does on its own", () => {
-  it("asks for the machine list at the start and the key command, and asks for the machines again every 15 seconds", async () => {
+  it("asks for the machine list at the start, and asks for the machines again every 15 seconds", async () => {
     const { host, commands } = start();
     await host.idle();
     assert.equal(only(commands, "listMachines").length, 1);
     host.advance(15000);
     await host.idle();
     assert.equal(only(commands, "listMachines").length, 2);
-  });
-
-  it("makes a space on the active workspace's core when the new-space key command arrives, then waits for the next", async () => {
-    const { host, commands, waiting } = start({ active: "acme", store });
-    await host.idle();
-    assert.equal(waiting.length, 1);
-    waiting[0]?.("new-space");
-    await host.idle();
-    assert.deepEqual(only(commands, "run"), [{ type: "run", name: "space.new", args: { machine: "acme-core" } }]);
-    assert.equal(waiting.length, 2, "the next key command is awaited");
   });
 
   it("makes a space in the folder the picker answers, when the folder request arrives", async () => {

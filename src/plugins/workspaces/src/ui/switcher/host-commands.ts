@@ -1,5 +1,6 @@
 // The commands the chrome and the switcher ask of Herdr, as plain data: `update` returns them and the adapters in
 // `adapters/host-adapters.ts` run them after the screen is drawn.
+import type { Store } from "#kernel/store.ts";
 
 /** What an overlay (a popup or a dialog) is opened with. */
 export type OverlayRequest = {
@@ -27,6 +28,9 @@ export type ToggleSidebarCommand = { readonly type: "toggleSidebar" };
 
 /** Puts a space in focus, with the file last open in it; no space means the one the window shows. */
 export type FocusSpaceCommand = { readonly type: "focusSpace"; readonly space?: string };
+
+/** Reads the store file when the followed store holds no workspace yet, and answers with the store to make a space against. */
+export type SettleStoreCommand = { readonly type: "settleStore"; readonly store: Store; readonly path: string };
 
 /** Every command the chrome and the switcher have in common. */
 export type HostCommand = SetSharedCommand | RunCommand | OpenOverlayCommand | CloseOverlayCommand;

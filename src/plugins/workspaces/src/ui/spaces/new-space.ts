@@ -1,10 +1,10 @@
-// What the new space flows ask of the host, step by step: the store is read first, then the space is made, Edit opens when the
-// active workspace names no core, and a folder is picked on this computer or chosen on a remote machine. Pure: it imports no
-// Herdr and no kit.
+// What a new space from a folder asks of the host, step by step: the store is read first, then Edit opens when the active
+// workspace names no core, or a folder is picked on this computer or chosen on a remote machine. Pure: it imports no Herdr
+// and no kit.
 
 import { newSpaceIsLocal, newSpaceStep } from "#kernel/new-space.ts";
 import { storeHome, storePaths } from "#kernel/store.ts";
-import type { Command, Model, NewSpaceFlow } from "#ui/spaces/model.ts";
+import type { Command, Model } from "#ui/spaces/model.ts";
 
 /**
  * The workspace store file this window uses.
@@ -19,30 +19,25 @@ export const storeFile = (model: Model): string => storePaths(storeHome(model.ho
  * making the space on this computer's core.
  *
  * @param {Model} model - The model.
- * @param {NewSpaceFlow} flow - Which new space flow asked.
  * @returns {Command} The command.
  */
-export const settleStore = (model: Model, flow: NewSpaceFlow): Command => ({
+export const settleStore = (model: Model): Command => ({
   type: "settleStore",
   store: model.store,
   path: storeFile(model),
-  flow,
 });
 
 /**
- * What a new space does once its store is settled: it opens Edit when the active workspace names no core; otherwise the plain
- * flow makes the space on the core, and the folder flow asks the system picker on this computer or opens the folder chooser
- * for a remote machine.
+ * What a new space from a folder does once its store is settled: it opens Edit when the active workspace names no core;
+ * otherwise it asks the system picker on this computer or opens the folder chooser for a remote machine.
  *
  * @param {Model} model - The model.
  * @param {Model["store"]} store - The settled store.
- * @param {NewSpaceFlow} flow - Which new space flow asked.
  * @returns {readonly Command[]} The commands.
  */
-export function afterSettled(model: Model, store: Model["store"], flow: NewSpaceFlow): readonly Command[] {
+export function afterSettled(model: Model, store: Model["store"]): readonly Command[] {
   const step = newSpaceStep(store, model.active);
   if ("edit" in step) return [{ type: "openWorkspaceDialog", workspace: step.edit }];
-  if (flow === "plain") return [{ type: "run", name: "space.new", args: step.create }];
   if (!newSpaceIsLocal(store, model.active, model.machines)) {
     return [
       {

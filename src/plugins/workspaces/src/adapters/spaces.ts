@@ -6,10 +6,11 @@ import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import type { Adapters } from "@herdr-ade/view-program";
 import { runHost } from "#adapters/host.ts";
 import { focusSpaceAdapter } from "#adapters/project-focus.ts";
+import { settleStore } from "#adapters/settle-store.ts";
 import { changeStoreFile } from "#adapters/store-file.ts";
 import { followWorkspaceStore } from "#adapters/store-source.ts";
 import { FOLDER_PICKER_BUTTON } from "#kernel/folders.ts";
-import { moveToGroup, settledStore, storeFromShared } from "#kernel/store.ts";
+import { moveToGroup, storeFromShared } from "#kernel/store.ts";
 import { FOCUS_KEY } from "#kernel/window.ts";
 import { FOLDER_SPACE_REQUEST_KEY } from "#kernel/new-space.ts";
 import { narrow } from "#adapters/sidebar.ts";
@@ -107,8 +108,6 @@ export const spacesReads: Reads = {
   storeCache: () => storeFromShared(shared(STORE_CACHE_KEY)),
   followStore: followWorkspaceStore,
 };
-
-const readFile = (path: string): Promise<string | null> => runHost({ verb: "readTextFile", path });
 
 /** One machine of `hc machine ls --json`, with the fields the list reads. */
 function hcMachineOf(listed: Record<string, unknown>): HcMachine {
@@ -213,11 +212,9 @@ export const spacesAdapters: Adapters<Command, Msg> = {
   },
   focusSpace: focusSpaceAdapter,
   listMachines: async () => ({ type: "machinesListed", machines: await listMachines() }),
-  awaitKeyCommand: async () => ({ type: "keyCommand", name: await runHost({ verb: "nextCommand" }) }),
   settleStore: async (cmd) => ({
     type: "storeSettled",
-    flow: cmd.flow,
-    store: await settledStore(cmd.store, readFile, cmd.path).catch(() => cmd.store),
+    store: await settleStore(cmd.store, cmd.path),
   }),
   pickFolder: async (cmd) => ({
     type: "folderPicked",

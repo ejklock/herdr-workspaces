@@ -341,12 +341,4 @@ describe("the commands that reach Herdr and the person's storage", () => {
     spacesAdapters.saveFolds({ type: "saveFolds", key: "groups.folded", ids: ["g1", "g2"] });
     assert.deepEqual(JSON.parse(saved["groups.folded"] ?? ""), ["g1", "g2"]);
   });
-
-  it("waits for the next key command and gives its name", async () => {
-    stub.state.keyCommands = ["new-space"];
-    assert.deepEqual(await spacesAdapters.awaitKeyCommand({ type: "awaitKeyCommand" }), {
-      type: "keyCommand",
-      name: "new-space",
-    });
-  });
 });

@@ -4,6 +4,9 @@
 import { runsOnThisComputer, type MachineRow } from "#kernel/rows.ts";
 import { activeWorkspace, type Store, type Workspace } from "#kernel/store.ts";
 
+/** The key command that makes a space, bound in keys.json as `workspaces.new-space`. */
+export const NEW_SPACE_COMMAND = "new-space";
+
 /** The shared key the "New space from folder…" menu item writes (`{ seq }`), so the Spaces block, which outlives the popup, opens the folder picker. */
 export const FOLDER_SPACE_REQUEST_KEY = "workspaces.folder-space-request";
 
