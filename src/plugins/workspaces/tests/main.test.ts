@@ -89,6 +89,12 @@ describe("the mod's entry picks a role", () => {
     assert.deepEqual(started(), ["menu"]);
   });
 
+  it("starts the menu for a terminal's right-click, which the host gives no role", () => {
+    world.roleWorld.props = { tab: "pane", target: { pane: "p1", terminal: "t1" }, overlay: "ov1" };
+    new Workspaces().init(undefined, CX);
+    assert.deepEqual(started(), ["menu"]);
+  });
+
   it("takes the role from the argument when the host has no props", () => {
     new Workspaces().init({ role: "spaces" }, CX);
     assert.deepEqual(started(), ["spaces"]);

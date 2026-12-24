@@ -19,6 +19,8 @@ export type MenuReads = FollowReads & {
   readonly spaces: () => readonly NamedSpace[];
   /** The live terminals, for the pane menu. */
   readonly terminals: () => readonly MenuTerminal[];
+  /** Whether a pane is one of a tab, not a block of the layout that shows a terminal. */
+  readonly inTab: (pane: string) => boolean;
   /** The global key bindings. */
   readonly shortcuts: () => readonly Shortcut[];
   /** What the shared state holds for the folder-picker request. */
@@ -44,6 +46,15 @@ function subscriptionsOf(reads: MenuReads, source: StoreSource): (model: MenuMod
     ];
     if (model.tab === "pane")
       subs.push(reading("terminals", reads.terminals, (terminals): MenuMsg => ({ type: "terminalsRead", terminals })));
+    const pane = model.target.pane;
+    if (model.tab === "pane" && pane !== undefined)
+      subs.push(
+        reading(
+          "in-tab",
+          () => reads.inTab(pane),
+          (inTab): MenuMsg => ({ type: "inTabRead", inTab }),
+        ),
+      );
     if (model.tab === "spaces-new")
       subs.push(
         reading("folder-request", reads.folderRequest, (request): MenuMsg => ({ type: "folderRequestRead", request })),

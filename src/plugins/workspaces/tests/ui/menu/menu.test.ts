@@ -45,6 +45,7 @@ function hostState() {
     shortcuts: [] as { action: string; keys: string }[],
     folderRequest: undefined as unknown,
     place: undefined as Place | undefined,
+    inTab: true,
     storeCache: core as unknown,
   };
 }
@@ -81,6 +82,7 @@ function mountMenu(
         asked.terminals += 1;
         return state.terminals;
       },
+      inTab: () => state.inTab,
       shortcuts: () => state.shortcuts,
       folderRequest: () => state.folderRequest,
       placeOf: () => {
@@ -611,18 +613,20 @@ describe("a new space", () => {
 
 describe("removing a terminal from its space", () => {
   const paneMenu: Props = { tab: "pane", target: { pane: "p1", terminal: "t4m" } };
-  it("asks for the removal of the terminal's space label, and closes once it settles", async () => {
-    const { host, seen } = mountMenu(paneMenu, placed, { unplaceTerminal: () => ({ type: "terminalUnplaced" }) });
+  it("asks for the removal of the terminal's space label, and once it settles closes and takes its pane away", async () => {
+    const { host, seen } = mountMenu(paneMenu, placed, {
+      unplaceTerminal: () => ({ type: "terminalUnplaced", terminal: "t4m" }),
+    });
     click(rowOf(host, "Remove from space"));
     host.settle();
     assert.deepEqual(seen, [{ type: "unplaceTerminal", terminal: "t4m" }]);
     await host.idle();
-    assert.deepEqual(seen.slice(1), [closeOv1]);
+    assert.deepEqual(seen.slice(1), [closeThen({ type: "run", name: "terminal.park", args: { terminal: "t4m" } })]);
   });
 
   it("shows the reason as a toast when hc fails, then closes", async () => {
     const { host, seen } = mountMenu(paneMenu, placed, {
-      unplaceTerminal: () => ({ type: "terminalUnplaced", error: "hc exited 2" }),
+      unplaceTerminal: () => ({ type: "terminalUnplaced", terminal: "t4m", error: "hc exited 2" }),
     });
     click(rowOf(host, "Remove from space"));
     host.settle();
@@ -646,6 +650,7 @@ describe("removing a terminal from its space", () => {
     assert.deepEqual(
       rowsOf(host.drawn!).map((row) => [row.label, row.ruled]),
       [
+        ["Rename", false],
         ["Split right", false],
         ["Split down", false],
         ["Zoom", false],
@@ -654,6 +659,16 @@ describe("removing a terminal from its space", () => {
         ["Close pane", true],
       ],
     );
+  });
+});
+
+describe("the menu of a terminal shown outside a tab", () => {
+  it("offers no item that acts on a pane", () => {
+    const { host } = mountMenu({ tab: "pane", target: { pane: "block", terminal: "t4m" } }, (state) => {
+      placed(state);
+      state.inTab = false;
+    });
+    assert.deepEqual(labelsOf(host.drawn!), ["Send right-clicks to pane", "Remove from space"]);
   });
 });
 

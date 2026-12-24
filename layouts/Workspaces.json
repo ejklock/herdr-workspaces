@@ -359,6 +359,7 @@
     }
   ],
   "background": "canvas",
+  "terminal_menu": "workspaces",
   "terminal_padding": [
     14,
     12

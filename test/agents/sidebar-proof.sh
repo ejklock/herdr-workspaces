@@ -29,6 +29,11 @@
 #   focus-changed.png           another project in focus, chosen in that list
 #   focus-key-off.png           after the key command: every space again
 #   focus-after-restart.png     the second space still in focus after the app quit and started again
+#   time-under-an-hour.png      the agent's card before that restart, its time in minutes
+#   time-over-an-hour.png       the same card after it, its status dated 74 minutes earlier: "1h 14m" on one line
+#   remove-before.png           a terminal in a tab of its own, before "Remove from space"
+#   remove-menu.png             its pane's menu
+#   remove-after.png            after "Remove from space": its tab gone, the terminal under Unplaced
 # Each of these is a check of the run's report (/out/report.md) that fails with its message and the shot it left; a check that
 # waits on another is skipped when it fails. The run fails when
 #   - the window reports errors at the end,
@@ -57,6 +62,8 @@
 #     project, or the key command does not end it and start it again,
 #   - the new-space command makes no space, or more than one, with Files, Changes or the spaces list shown,
 #   - after a restart of the app the window shows another space, or the sidebar is no longer the one in focus,
+#   - a time over an hour in an agent's card draws over the line below it,
+#   - "Remove from space" leaves the terminal in a pane, ends it, or keeps its space label,
 # The dark shots are set up by writing settings.json, never by Settings > Look: a Settings dialog opened after an outside
 # write of settings.json took no click and did not close (seen twice on Herdr 0.1.21; the cause is not proven).
 #   - the harness's own setup breaks (no X display, the layout or the agents plugin does not install or load, the app does
@@ -116,6 +123,10 @@ FOCUS_NAME=(60 74)
 SECOND_PROJECT=(60 48)
 PERMISSION_PROMPT=$(node -p 'require("/agents/replies.json").requests.find(r => r.agent === "claude" && r.name === "permission").prompt')
 SIDEBAR_AREA=268x780+0+46
+# The last line of the agent's task card (space, machine and branch), which nothing above it may draw over; and the end of
+# the line above it, where the time is.
+WHERE_AREA=248x18+14+592
+TIME_AREA=60x16+190+573
 WINDOW_W=1440
 WINDOW_H=900
 # Settings > Look: the dialog sits in the middle of the window, over it dimmed, and its corner is the first pure white
@@ -870,16 +881,76 @@ show_tab "$HOME_TAB"
 }
 unit "the new-space key makes one space with Files, Changes and the spaces shown" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_new_space_key
 
+check_remove_from_space() {
+
+# --- "Remove from space" in a pane's menu: the pane goes, the terminal keeps running and Unplaced lists it.
+local answer tab term
+answer=$(app_do tab.new '{"name":"removed","argv":["bash","-c","cd /work; echo still here; exec sleep infinity"]}' 2>&1)
+tab=$(echo "$answer" | field tab)
+term=$(echo "$answer" | field terminal)
+[ -n "$tab" ] && [ -n "$term" ] || harness_fails "tab.new answered no tab and terminal: $answer"
+show_tab "$tab"
+wait_for "the terminal's words" 20 screen_has "$term" "still here" || harness_fails "the terminal printed nothing"
+wait_for "the probe to list its pane" 10 probe_holds "d.panes.some(p => p.terminal === \"$term\")" || harness_fails "no pane shows $term"
+shot remove-before "a terminal in a tab of its own"
+point "${AWAY_POINT[@]}"
+xdotool click 3
+wait_for "the pane's menu" 5 status_is 's.overlays.length > 0' || { fails "a right-click on the pane opened no menu"; return 0; }
+sleep 0.5
+import -window root "$SHOTS/remove-menu.png"
+# The last item is Close pane and the one before it Remove from space; Up from the first item wraps to the last.
+xdotool key Up
+xdotool key Up
+xdotool key Return
+if ! wait_for "the pane of $term to go" 10 probe_holds "!d.panes.some(p => p.terminal === \"$term\")"; then
+  fails "Remove from space left $term in its pane"
+  status_is 's.overlays.length === 0' || xdotool key Escape
+fi
+sleep 3
+probe_holds "!d.panes.some(p => p.terminal === \"$term\")" || fails "$term is in a pane three seconds later"
+screen_has "$term" "still here" || fails "Remove from space ended $term"
+echo "removed: $(hc get "$term" --json 2>&1 | tr -d '\n ' | cut -c1-600)"
+if hc get "$term" --json 2> /dev/null | tr -d '\n ' | grep -q '"herdr.space":"[^"]'; then fails "$term keeps its space label"; fi
+shot remove-after "after Remove from space"
+app_do terminal.kill "{\"terminal\":\"$term\"}" > /dev/null 2>&1
+show_tab "$HOME_TAB"
+  return 0
+}
+unit "Remove from space takes the terminal out of its tab and keeps it running" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_remove_from_space
+
+# age_stamps: dates every state the agents list keeps 74 minutes earlier, in the file the app keeps a mod's storage in. The
+# app reads it at its start and writes it from memory, so it must not be running.
+age_stamps() {
+  node -e '
+    const fs = require("fs"), path = require("path");
+    let aged = 0;
+    for (const entry of fs.readdirSync(process.argv[1], { recursive: true, withFileTypes: true })) {
+      const file = path.join(entry.parentPath, entry.name);
+      if (!entry.isFile() || fs.statSync(file).size > 1e6) continue;
+      let kept;
+      try { kept = JSON.parse(fs.readFileSync(file, "utf8")); } catch { continue; }
+      if (typeof kept?.changed !== "string") continue;
+      const marks = JSON.parse(kept.changed);
+      for (const mark of Object.values(marks)) { mark.at = Date.now() - 74 * 60_000; aged += 1; }
+      fs.writeFileSync(file, JSON.stringify({ ...kept, changed: JSON.stringify(marks) }));
+      console.log("stamps: " + aged + " dated 74 minutes earlier in " + file);
+    }
+    process.exit(aged > 0 ? 0 : 1);
+  ' "$HERDR_APP_HOME"
+}
+
 check_focus_restart() {
 
 # --- The focus outlives the window: the app quits with the second space in focus and starts again. The core keeps the
 # terminals meanwhile, so what comes back is the same project, drawn the same way, and its exit still works.
 local kept
+shot time-under-an-hour "every space, before the restart: the agent's time in minutes"
 focus_on "$OTHER_SPACE" focus-restart || { fails "no row's menu put space $OTHER_SPACE in focus"; return 0; }
 sleep 2
 shot focus-before-restart "the second space in focus, before the app quits"
 pkill -f "^$H\$" || harness_fails "no app to quit"
 wait_for "the app to quit" 30 bash -c "! $H status > /dev/null 2>&1" || harness_fails "the app did not quit"
+age_stamps || harness_fails "no file under $HERDR_APP_HOME keeps the agents list's stamps: $(grep -rl changed "$HERDR_APP_HOME" /root/.local /root/.cache 2> /dev/null | head -5 | tr '\n' ' ')"
 setsid nohup "$H" >> /tmp/app.log 2>&1 &
 wait_for "the app window after the restart" 60 "$H" status || harness_fails "the app did not start again"
 wait_for "the Workspaces layout after the restart" 30 status_is 's.layout === "Workspaces" && s.overlays.length === 0' || harness_fails "the layout did not load again"
@@ -899,6 +970,21 @@ show_tab "$HOME_TAB"
   return 0
 }
 unit "the focus outlives a restart of the window" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_focus_restart
+
+check_time_over_an_hour() {
+
+# --- The card's time an hour on: the restart above dated the agent's status 74 minutes earlier.
+local over ticked
+sleep 1
+shot time-over-an-hour "the agent's card, its status dated 74 minutes earlier"
+ticked=$(differs "$SHOTS/time-under-an-hour.png" "$SHOTS/time-over-an-hour.png" "$TIME_AREA")
+over=$(differs "$SHOTS/time-under-an-hour.png" "$SHOTS/time-over-an-hour.png" "$WHERE_AREA")
+echo "time: $ticked pixels of the time differ, and $over of the line below it"
+[ "$ticked" -ge "$HOVER_PIXELS" ] || fails "the card's time looks the same after its status was dated 74 minutes earlier ($ticked pixels differ)"
+[ "$over" -eq 0 ] || fails "a time over an hour draws $over pixels over the card's last line"
+  return 0
+}
+unit "a time over an hour stays on its line in the agent's card" --needs "the focus outlives a restart of the window" check_time_over_an_hour
 
 check_no_errors() {
 
