@@ -67,6 +67,9 @@ function noHandles<Handles>(): Handles {
  * and a watchdog notifies again while it stays set, waiting longer after each notify up to two seconds. After three notifies
  * with no render the commands run anyway: they wait only to stay out of a render, and a hidden copy may never draw.
  *
+ * Herdr stops a draw that takes too long from outside (between 50 and 60 ms in 0.1.21), which runs no `finally` of it. The
+ * timers find such a draw and end it (see `renderGoesOn`), so the loop goes on with the next message.
+ *
  * A message whose `update` throws is a defect of the program, not a failed command: it surfaces to whoever sent it (for a
  * command's answer, as the failure of that command's task), after the rest of the queue was handled.
  */
@@ -84,6 +87,8 @@ export class ViewLoop<Model, Msg, Command extends CmdBase, Handles> {
   private watchdog: Task | null = null;
   private draining = false;
   private rendering = false;
+  /** Whether a timer of the host already found the draw of `rendering` going on. */
+  private foundRendering = false;
   private readingPass = false;
   private dirty = true;
   private closed = false;
@@ -129,16 +134,18 @@ export class ViewLoop<Model, Msg, Command extends CmdBase, Handles> {
    */
   render(): Drawn {
     this.rendering = true;
+    this.foundRendering = false;
     this.dirty = false;
     this.unanswered = 0;
     this.refusal = undefined;
+    // Armed before the draw and not after it, so the commands that wait also run after a draw that Herdr stops.
+    this.scheduleFlush();
     try {
       this.pollReadings();
       return this.program.view(this.model, this.ctx);
     } finally {
       this.rendering = false;
       if (!this.dirty) this.stopWatchdog();
-      this.scheduleFlush();
     }
   }
 
@@ -167,7 +174,11 @@ export class ViewLoop<Model, Msg, Command extends CmdBase, Handles> {
   private dispatch(msg: Msg): void {
     if (this.closed) return;
     this.queue.push({ msg });
-    if (this.draining) return;
+    if (!this.draining) this.drain();
+  }
+
+  /** Runs the queued messages through `update`, in order, as `dispatch` says. */
+  private drain(): void {
     this.draining = true;
     const before = this.model;
     let failure: { readonly error: unknown } | undefined;
@@ -233,13 +244,32 @@ export class ViewLoop<Model, Msg, Command extends CmdBase, Handles> {
   private renotify(): void {
     this.watchdog = null;
     if (this.closed) return;
-    if (!this.dirty) {
+    const rendering = this.renderGoesOn();
+    if (!this.dirty && !rendering) {
       this.scheduleFlush();
       return;
     }
-    if (!this.rendering) this.notifyHost();
+    if (!rendering) this.notifyHost();
     this.armWatchdog();
     if (this.rendersAreOverdue()) this.scheduleFlush();
+  }
+
+  /**
+   * Whether a draw goes on while a timer of the host fires. A draw is one call of the host, so one that two timers in a row
+   * find going on was stopped: what it left set is cleared, and the messages that came meanwhile are handled. The message
+   * whose `update` was stopped with it is lost, as one whose `update` throws.
+   */
+  private renderGoesOn(): boolean {
+    if (!this.rendering) return false;
+    if (!this.foundRendering) {
+      this.foundRendering = true;
+      return true;
+    }
+    this.rendering = false;
+    this.readingPass = false;
+    this.draining = false;
+    if (this.queue.length > 0) this.drain();
+    return false;
   }
 
   /** Whether enough notifies went unanswered that the commands no longer wait for a render. */
@@ -286,7 +316,7 @@ export class ViewLoop<Model, Msg, Command extends CmdBase, Handles> {
   private flush(): void {
     this.flushTask = null;
     if (this.closed) return;
-    if (this.rendering) {
+    if (this.renderGoesOn()) {
       this.refuseDuringRender();
       return;
     }
