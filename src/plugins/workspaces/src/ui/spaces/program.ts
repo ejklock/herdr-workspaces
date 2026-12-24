@@ -43,8 +43,10 @@ export type Reads = {
   readonly focusFlag: () => unknown;
   /** The shared request the "New space from folder…" menu item writes. */
   readonly folderRequest: () => unknown;
-  /** Whether the window is in front. */
-  readonly windowActive: () => boolean;
+  /** Whether the window is in front and shows the list. */
+  readonly inFront: () => boolean;
+  /** Whether the list is on screen: the window is, and its sidebar shows the spaces. */
+  readonly seen: () => boolean;
   /** The ids a fold list saved by an earlier run holds. */
   readonly folds: (key: FoldKey) => string[];
   /** The shared copy of the workspace store, which stands for it until the file has been read. */
@@ -56,8 +58,12 @@ export type Reads = {
   readonly followStore: (onStore: (store: Store) => void, source: SourceHost) => () => void;
 };
 
-/** How often the list looks at the host's values that change with no redraw, in milliseconds. */
-const LIVE_MS = 250;
+/**
+ * How often the clock looks at the host, in milliseconds. Herdr draws the list again when a space, a pane or a machine changes,
+ * and that change is looked at at once; the clock is left with what waits for time: often while a new space waits for its git
+ * or a new window for its first space, and rarely for the age of a place's git and for a list that is not drawn.
+ */
+const LIVE_MS = { waiting: 250, atRest: 5000 } as const;
 
 /** How often the list asks for the machine list, in milliseconds. */
 const MACHINES_MS = 15000;
@@ -95,7 +101,7 @@ function liveOf(reads: Reads): LiveFacts {
     spaces: reads.spaces(),
     panes: reads.panes(),
     layouts: reads.layouts(),
-    windowActive: reads.windowActive(),
+    inFront: reads.inFront(),
     active: reads.active(),
     focusFlag: reads.focusFlag(),
   };
@@ -118,13 +124,28 @@ function storeSubscriptions(reads: Reads, model: Model): readonly Sub<Msg>[] {
   ];
 }
 
-/** The subscriptions of the list, which do not depend on its model. */
+/** The message of one look at the host. */
+const lookNow = (reads: Reads): Msg => ({ type: "tick", now: reads.now(), live: liveOf(reads) });
+
+/** Whether something waits for time to pass: a space that is not drawn yet, or a window that has to choose its first space. */
+const waits = (model: Model): boolean =>
+  Boolean(model.focusFlag) || model.spaces.some((space) => !model.shown.has(space.id));
+
+/** The clock's look, often while something waits and rarely at rest. */
+const lookTick = (reads: Reads, waiting: boolean): Sub<Msg> => ({
+  key: waiting ? "live:waiting" : "live",
+  kind: "tick",
+  ms: waiting ? LIVE_MS.waiting : LIVE_MS.atRest,
+  toMsg: () => lookNow(reads),
+});
+
+/** The subscriptions of the list that do not depend on its model. A pane is read before its space, so a new space is looked at where its pane is. */
 function subscriptionsOf(reads: Reads): readonly Sub<Msg>[] {
   return [
     reading("theme", reads.theme, (theme): Msg => ({ type: "themeRead", theme })),
     reading("narrow", reads.narrow, (narrow): Msg => ({ type: "narrowRead", narrow })),
-    reading("spaces", reads.spaces, (spaces): Msg => ({ type: "spacesRead", spaces })),
     reading("panes", reads.panes, (panes): Msg => ({ type: "panesRead", panes })),
+    reading("spaces", reads.spaces, (spaces): Msg => ({ type: "spacesRead", spaces })),
     reading("terminals", reads.terminals, (terminals): Msg => ({ type: "terminalsRead", terminals })),
     reading("chat-panes", reads.chatPanes, (chatPanes): Msg => ({ type: "chatPanesRead", chatPanes })),
     reading("layouts", reads.layouts, (layouts): Msg => ({ type: "layoutsRead", layouts })),
@@ -133,13 +154,14 @@ function subscriptionsOf(reads: Reads): readonly Sub<Msg>[] {
     reading("colors", reads.sharedColors, (colors): Msg => ({ type: "colorsRead", colors })),
     reading("focus-flag", reads.focusFlag, (flag): Msg => ({ type: "focusFlagRead", flag })),
     reading("folder-request", reads.folderRequest, (request): Msg => ({ type: "folderRequestRead", request })),
+    // The first draw, and each that finds the window in front again, looks at everything.
+    reading("front", reads.inFront, () => lookNow(reads)),
     {
-      key: "live",
+      key: "machines",
       kind: "tick",
-      ms: LIVE_MS,
-      toMsg: (): Msg => ({ type: "tick", now: reads.now(), live: liveOf(reads) }),
+      ms: MACHINES_MS,
+      toMsg: (): Msg => ({ type: "machinesRefreshAsked", seen: reads.seen() }),
     },
-    { key: "machines", kind: "tick", ms: MACHINES_MS, toMsg: (): Msg => ({ type: "machinesRefreshAsked" }) },
   ];
 }
 
@@ -151,10 +173,17 @@ function subscriptionsOf(reads: Reads): readonly Sub<Msg>[] {
  */
 export function spacesProgram(reads: Reads): Program<Model, Msg, Command> {
   const subscriptions = subscriptionsOf(reads);
+  // Read only while the machine list is owed: the first draw that finds the list on screen again asks for it.
+  const seenAgain = reading("seen", reads.seen, (seen): Msg => ({ type: "machinesRefreshAsked", seen }));
   return {
     init: () => initModel(seedOf(reads)),
     update,
     view: (model, ctx) => spacesView(model, ctx.dispatch),
-    subscriptions: (model) => [...subscriptions, ...storeSubscriptions(reads, model)],
+    subscriptions: (model) => [
+      ...subscriptions,
+      ...storeSubscriptions(reads, model),
+      lookTick(reads, waits(model)),
+      ...(model.machinesOwed ? [seenAgain] : []),
+    ],
   };
 }

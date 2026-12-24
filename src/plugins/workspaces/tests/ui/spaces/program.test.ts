@@ -23,6 +23,8 @@ const { spacesProgram } = await import("#ui/spaces/program.ts");
 /** What the fake host holds: the values the program reads, and what the host does with the program's source. */
 type HostState = {
   now: number;
+  /** How many looks at the host were stamped with the time. */
+  looks: number;
   narrow: boolean;
   spaces: SpaceFacts[];
   panes: PaneFacts[];
@@ -33,7 +35,8 @@ type HostState = {
   active: string | undefined;
   focusFlag: unknown;
   folderRequest: unknown;
-  windowActive: boolean;
+  inFront: boolean;
+  seen: boolean;
   colors: Record<string, string>;
   folds: Record<FoldKey, string[]>;
   /** The shared copy of the store, which seeds the list until the file is read. */
@@ -49,6 +52,7 @@ type HostState = {
 function hostState(over: Partial<HostState> = {}): HostState {
   return {
     now: 0,
+    looks: 0,
     narrow: false,
     spaces: [],
     panes: [],
@@ -58,7 +62,8 @@ function hostState(over: Partial<HostState> = {}): HostState {
     active: undefined,
     focusFlag: null,
     folderRequest: null,
-    windowActive: false,
+    inFront: false,
+    seen: true,
     colors: {},
     folds: { "machines.folded": [], "groups.folded": [] },
     storeCache: { version: 1, workspaces: [], assign: {} },
@@ -72,7 +77,10 @@ function hostState(over: Partial<HostState> = {}): HostState {
 
 function readsOf(state: HostState): Reads {
   return {
-    now: () => state.now,
+    now: () => {
+      state.looks += 1;
+      return state.now;
+    },
     theme: () => THEME,
     narrow: () => state.narrow,
     spaces: () => state.spaces,
@@ -85,7 +93,8 @@ function readsOf(state: HostState): Reads {
     sharedColors: () => state.colors,
     focusFlag: () => state.focusFlag,
     folderRequest: () => state.folderRequest,
-    windowActive: () => state.windowActive,
+    inFront: () => state.inFront,
+    seen: () => state.seen,
     folds: (key) => state.folds[key],
     storeCache: () => state.storeCache,
     followStore: (onStore) => {
@@ -147,7 +156,7 @@ function start(over: Partial<HostState> = {}, answers: Partial<Answers> = {}) {
     commandFailed: (cmd) => ({ type: "commandFailed", command: cmd.type }),
   });
   host.settle();
-  return { host, state, commands };
+  return { host, state, commands, looks: () => state.looks };
 }
 
 const root = (host: { drawn: ElementNode | string | null }): ElementNode => {
@@ -737,6 +746,49 @@ describe("what the list does on its own", () => {
     assert.equal(only(commands, "listMachines").length, 2);
   });
 
+  it("asks for no machine list while it is not on screen, and for one as soon as it is drawn again", async () => {
+    const { host, state, commands } = start();
+    await host.idle();
+    state.seen = false;
+    host.advance(60_000);
+    await host.idle();
+    assert.equal(only(commands, "listMachines").length, 1);
+    state.seen = true;
+    host.invalidate();
+    host.settle();
+    await host.idle();
+    assert.equal(only(commands, "listMachines").length, 2);
+  });
+
+  it("looks at the host by its clock every five seconds at rest, and four times a second while a space waits", () => {
+    const { host, state, looks } = start({ spaces: [space("s1")] });
+    host.settle();
+    const atRest = looks();
+    host.advance(20_000);
+    assert.equal(looks() - atRest, 4);
+    state.spaces = [space("s1"), space("s2")];
+    host.invalidate();
+    host.settle();
+    const waiting = looks();
+    host.advance(1000);
+    assert.equal(looks() - waiting, 4);
+  });
+
+  it("looks at once at a place whose look is due when the window is in front again", async () => {
+    const { host, state, commands } = start(
+      { spaces: [space("s1")] },
+      { git: () => ({ kind: "read", status: "# branch.head main\n", top: "/work/s1", common: "/work/s1/.git" }) },
+    );
+    await host.idle();
+    const before = only(commands, "checkGit").length;
+    state.now = 70_000;
+    state.inFront = true;
+    host.invalidate();
+    host.settle();
+    await host.idle();
+    assert.equal(only(commands, "checkGit").length, before + 1);
+  });
+
   it("makes a space in the folder the picker answers, when the folder request arrives", async () => {
     const { host, state, commands } = start({ active: undefined, store });
     state.folderRequest = { seq: 1 };
@@ -750,6 +802,8 @@ describe("what the list does on its own", () => {
   it("selects the first listed space when a window opened for a workspace sets the focus flag, and clears the flag", async () => {
     const { host, state, commands } = start({ spaces: [space("s1"), space("s2")], store });
     state.focusFlag = true;
+    host.invalidate();
+    host.settle();
     host.advance(250);
     await host.idle();
     assert.deepEqual(
@@ -766,6 +820,7 @@ describe("what the list does on its own", () => {
     state.spaces = [space("s1"), space("s2")];
     state.now = 1000;
     host.invalidate();
+    host.settle();
     host.advance(250);
     assert.equal(byId(host, "space-s2"), undefined, "a new space is not drawn at once");
     state.now = 2600;

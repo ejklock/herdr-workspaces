@@ -29,6 +29,7 @@ export function initModel(seed: Seed): Step {
     store: { version: 1, workspaces: [], assign: {} },
     storeRead: false,
     machines: [],
+    machinesOwed: false,
     shown: new Set(seed.spaces.map((s) => s.id)),
     born: {},
     git: {},
