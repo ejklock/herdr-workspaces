@@ -72,6 +72,15 @@ function watched(chat: Chat): { draws: Draw[]; outside: () => number } {
   return { draws, outside: () => (scrolls?.length ?? 0) - earlier - inDraws() };
 }
 
+/** The parts of the kit's scroll stand-in a test replaces to lay the area out. */
+type LaidOut = {
+  scrolls: number[];
+  offset(): { x: number; y: number };
+  viewport_size(): { width: number; height: number };
+  content_size(): { width: number; height: number };
+  scroll_to_item(index: number): void;
+};
+
 const scrolled = (draws: readonly Draw[]): Draw[] => draws.filter((draw) => draw.asked.length > 0);
 
 /** Each draw that scrolled, taken once to the end of its own rows. */
@@ -135,6 +144,33 @@ describe("following the newest row of a sub-agent's view", () => {
     const grown = seen.draws.slice(before);
     assert.equal(scrolled(grown).length, 1);
     assert.deepEqual(scrolled(grown), toOwnEnd(grown));
+    assert.equal(seen.outside(), 0);
+  });
+
+  it("scrolls as the rows of the same turn grow, and not once the person scrolled up", async () => {
+    const chat = await mainShown(transcriptWithSubAgent(2, 1));
+    await openFromList(chat);
+    const area = findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "chat-sub-agent-scroll");
+    const handle = area?.calls.find((call) => call.name === "track_scroll")?.args[0] as LaidOut;
+    const stands = { offset: 600, content: 1000 };
+    handle.offset = () => ({ x: 0, y: stands.offset });
+    handle.viewport_size = () => ({ width: 800, height: 400 });
+    handle.content_size = () => ({ width: 800, height: stands.content });
+    handle.scroll_to_item = (index) => {
+      handle.scrolls.push(index);
+      stands.offset = stands.content - 400;
+    };
+    await asksOver(chat, 300, () => undefined);
+    const seen = watched(chat);
+    await asksOver(chat, 500, () => (stands.content = 1300));
+    assert.equal(stands.offset, 900);
+    assert.equal(scrolled(seen.draws).length, 1);
+    assert.deepEqual(scrolled(seen.draws), toOwnEnd(seen.draws));
+
+    await asksOver(chat, 300, () => (stands.offset = 200));
+    await asksOver(chat, 500, () => (stands.content = 1600));
+    assert.equal(stands.offset, 200);
+    assert.equal(scrolled(seen.draws).length, 1);
     assert.equal(seen.outside(), 0);
   });
 
