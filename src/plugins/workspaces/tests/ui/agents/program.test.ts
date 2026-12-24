@@ -159,6 +159,18 @@ describe("the agents list on the loop", () => {
     assert.ok(texts(byId(host, "ag-b")).includes("Write the docs"));
   });
 
+  it("keeps a time over an hour on one line, in a box that grows with it", () => {
+    const { host } = start({}, (world) => {
+      world.now = 100 * 60_000;
+      world.stored = { pins: [], changed: { a: { s: "blocked", at: 26 * 60_000 } } };
+    });
+    const time = nodes(byId(host, "ag-a")).find((n) => n.children.includes("1h 14m"));
+    assert.ok(time, "the card says no 1h 14m");
+    const set = time.calls.map((c) => c.name);
+    assert.ok(set.includes("whitespace_nowrap"), "the time may wrap");
+    assert.ok(!set.includes("w"), "the time's box has a fixed width");
+  });
+
   it("puts a pin kept in the person's storage first, in a Pinned group, from the first draw", () => {
     const { host } = start({}, (world) => {
       world.stored = { pins: ["c"], changed: {} };

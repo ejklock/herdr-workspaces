@@ -110,7 +110,7 @@ function cardFrame(scene: Scene, agent: AgentFact, base: Element, resting: Color
 /**
  * The task card's live line: the status mark, the live text (in the status color while the agent waits for the person),
  * the agent's logo (its monogram when the program has no icon; a click folds the sub-agents), the fold, the pin and the
- * time in its fixed box, which the actions replace while the pointer is over the card.
+ * time in its box, wider only for a time over an hour, which the actions replace while the pointer is over the card.
  */
 function taskLiveRow(scene: Scene, agent: AgentFact, card: CardData, color: Color): Element {
   const { t, dispatch } = scene;
@@ -144,8 +144,9 @@ function taskLiveRow(scene: Scene, agent: AgentFact, card: CardData, color: Colo
         inMono(
           scene,
           div()
-            .w(TASK_CARD.timeWidth)
+            .min_w(TASK_CARD.timeWidth)
             .flex_none()
+            .whitespace_nowrap()
             .text_right()
             .text_size(TYPE_SCALE.small)
             .text_color(color)
