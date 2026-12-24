@@ -1,9 +1,11 @@
 // The sub-agent state's `update`: what each message makes of the model and which commands it asks for. A pane opened for
 // a sub-agent keeps it whatever is chosen, and asks for earlier turns while the loaded ones do not name it, as
 // `#ui/sub-agent/pinned.ts` says. A message that changes nothing gives back the same model, so nothing is drawn for it;
-// so does a press of the pane button and what a command answers, which change nothing shown. A change of the turns drawn
-// asks the next draw to take the view to its newest row, and asks no command for it. Pure: it imports no Herdr and no kit.
-import { scrollAfter } from "#ui/scroll/update.ts";
+// so does a press of the pane button and what a command answers, which change nothing shown. While the view
+// follows its newest row, a change of the turns drawn and a look that finds it short of its end, as after a turn's calls
+// grew, each ask the next draw to take it there, and ask no command for it. Pure: it imports no Herdr and no kit.
+import type { AreaLook } from "#ui/scroll/model.ts";
+import { followArea, followAsked, newestAsked } from "#ui/scroll/update.ts";
 import { pinnedStep } from "#ui/sub-agent/pinned.ts";
 import type { SubAgentModel, SubAgentMsg, SubAgentStep } from "#ui/sub-agent/model.ts";
 
@@ -23,7 +25,22 @@ const pinnedTo = (model: SubAgentModel, callId: string | undefined): SubAgentSte
  */
 function chosen(model: SubAgentModel, callId: string | undefined): SubAgentStep {
   if (model.pinned !== undefined || callId === model.shown) return unmoved(model);
-  return [{ ...model, shown: callId, turnsDrawn: undefined }, [{ type: "subAgent.open", callId }]];
+  return [{ ...model, shown: callId, turnsDrawn: undefined, following: true }, [{ type: "subAgent.open", callId }]];
+}
+
+/** Another count of turns drawn, which a view that follows its newest row goes on to show. */
+function drawnWith(model: SubAgentModel, turns: number): SubAgentStep {
+  if (turns === model.turnsDrawn) return unmoved(model);
+  const drawn = { ...model, turnsDrawn: turns };
+  return [model.following ? newestAsked(drawn) : drawn, []];
+}
+
+/** A look at the view's area, which counts once a draw showed the sub-agent: until then the area is another's. */
+function looked(model: SubAgentModel, area: AreaLook): SubAgentStep {
+  if (!area.tracked || model.turnsDrawn === undefined) return unmoved(model);
+  const { pinned: following, scrollToBottom } = followArea(model.following, area, false);
+  const held = following === model.following ? model : { ...model, following };
+  return [scrollToBottom ? followAsked(held, area) : held, []];
 }
 
 /**
@@ -40,9 +57,9 @@ export function updateSubAgent(model: SubAgentModel, msg: SubAgentMsg): SubAgent
     case "choose":
       return chosen(model, msg.callId);
     case "drawn":
-      return msg.turns === model.turnsDrawn
-        ? unmoved(model)
-        : [{ ...model, turnsDrawn: msg.turns, scrollTo: scrollAfter(model.scrollTo, "newest") }, []];
+      return drawnWith(model, msg.turns);
+    case "look":
+      return looked(model, msg.area);
     case "watch":
       return model.pinned !== undefined && pinnedStep(msg.found, msg.earlier).loadEarlier
         ? [model, [{ type: "subAgent.loadEarlier" }]]

@@ -11,6 +11,7 @@ import { sentRowKey } from "#ui/scroll/model.ts";
 import type {
   AreaLook,
   AreaStanding,
+  FollowAsks,
   ScrollCommand,
   ScrollIntent,
   ScrollLook,
@@ -61,6 +62,8 @@ const movedUp = ({ offset, viewport, before }: Pick<AreaLook, "offset" | "viewpo
   before !== undefined && offset < before.offset - MOVE_TOLERANCE && viewport <= before.viewport + MOVE_TOLERANCE;
 
 /**
+ * What a look at an area decides, the main one or a sub-agent's.
+ *
  * @param {boolean} pinned - Whether the area followed the newest row until now.
  * @param {Pick<AreaLook, "offset" | "viewport" | "content" | "before">} area - Where the area is, and where it was at
  *   the sample before.
@@ -69,7 +72,7 @@ const movedUp = ({ offset, viewport, before }: Pick<AreaLook, "offset" | "viewpo
  *   that grew while pinned is scrolled to the newest row; the first sample of a conversation never asks for earlier
  *   turns, for the area has not been scrolled to the end yet.
  */
-function followArea(
+export function followArea(
   pinned: boolean,
   area: Pick<AreaLook, "offset" | "viewport" | "content" | "before">,
   earlierAvailable: boolean,
@@ -139,8 +142,13 @@ export const scrollAfter = (last: ScrollIntent | undefined, target: ScrollIntent
   seq: (last?.seq ?? 0) + 1,
 });
 
-/** The state with the next draw asked to take the area to its newest row. */
-const newestAsked = (model: ScrollModel): ScrollModel => ({
+/**
+ * The state with the next draw asked to take the area to its newest row.
+ *
+ * @param {Held} model - The state now.
+ * @returns {Held} The state that asks it.
+ */
+export const newestAsked = <Held extends FollowAsks>(model: Held): Held => ({
   ...model,
   scrollTo: scrollAfter(model.scrollTo, "newest"),
 });
@@ -150,11 +158,14 @@ const newestAsked = (model: ScrollModel): ScrollModel => ({
  * look. An area that the look before found at its end has changed since, so it is asked for even where it stands as it
  * did at the last ask, as after it grew, shrank back and grew to the same height.
  *
- * @param {ScrollModel} model - The state now.
+ * @param {Held} model - The state now.
  * @param {AreaLook} area - A followed area short of its end, and where the look before found it.
- * @returns {ScrollModel} The same state while a draw was already asked for this standing; else one that asks it.
+ * @returns {Held} The same state while a draw was already asked for this standing; else one that asks it.
  */
-function followAsked(model: ScrollModel, { offset, viewport, content, before }: AreaLook): ScrollModel {
+export function followAsked<Held extends FollowAsks>(
+  model: Held,
+  { offset, viewport, content, before }: AreaLook,
+): Held {
   const asked = model.followedAt;
   const rested = before !== undefined && atEnd(before);
   if (!rested && asked?.offset === offset && asked.viewport === viewport && asked.content === content) return model;

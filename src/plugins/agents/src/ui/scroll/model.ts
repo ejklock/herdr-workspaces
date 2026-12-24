@@ -11,8 +11,8 @@ export type AreaSample = { readonly offset: number; readonly viewport: number };
 export type AreaStanding = AreaSample & { readonly content: number };
 
 /**
- * What one look at the main scroll area reads: where it is, how tall its whole content is, where the look before found it
- * (undefined for the first look at a conversation) and whether the area is the one drawn.
+ * What one look at a scroll area, the main one or a sub-agent's, reads: where it is, how tall its whole content is, where
+ * the look before found it (undefined for the first look at a conversation) and whether the area is the one drawn.
  */
 export type AreaLook = AreaSample & {
   readonly content: number;
@@ -21,12 +21,13 @@ export type AreaLook = AreaSample & {
 };
 
 /**
- * What a tick of the scroll's watch reads of the host: the area, the messages not yet shown as the clock judges them now,
- * whether the session is due to be asked about its terminal again, and whether the look before already found that same
- * due period.
+ * What a tick of the scroll's watch reads of the host: the main area and that of the sub-agent shown, the messages not yet
+ * shown as the clock judges them now, whether the session is due to be asked about its terminal again, and whether the
+ * look before already found that same due period.
  */
 export type ScrollLook = {
   readonly area: AreaLook;
+  readonly subAgentArea: AreaLook;
   readonly pending: readonly PendingMessage[];
   readonly recheckDue: boolean;
   readonly dueBefore: boolean;
@@ -41,16 +42,20 @@ export type SeenTurns = { readonly epoch: number | undefined; readonly seen: Rea
  */
 export type ScrollIntent = { readonly target: "newest" | number; readonly seq: number };
 
-/** The scroll's state. Never changed in place: the update answers the model that follows. */
-export type ScrollModel = {
-  /** Whether the area follows the newest row. */
-  readonly pinned: boolean;
-  /** Whether the button back to the newest row shows. */
-  readonly jump: boolean;
+/** What an area that follows its newest row keeps of the scrolls it asked. */
+export type FollowAsks = {
   /** The last scroll asked of a draw; undefined before the first. */
   readonly scrollTo: ScrollIntent | undefined;
   /** Where the area stood when a look last asked a draw to follow it; undefined before the first such look. */
   readonly followedAt: AreaStanding | undefined;
+};
+
+/** The scroll's state. Never changed in place: the update answers the model that follows. */
+export type ScrollModel = FollowAsks & {
+  /** Whether the area follows the newest row. */
+  readonly pinned: boolean;
+  /** Whether the button back to the newest row shows. */
+  readonly jump: boolean;
   /** The session's epoch the area last kept its place for. */
   readonly epoch: number | undefined;
   /** How many turns there were when earlier turns were asked for, so the turn the person was at can be shown again. */

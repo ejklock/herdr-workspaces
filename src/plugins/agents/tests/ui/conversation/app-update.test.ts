@@ -215,6 +215,7 @@ const newlyDue = (model: Model): readonly [Model, readonly Command[]] =>
       type: "look",
       look: {
         area: { offset: 0, viewport: 0, content: 0, before: undefined, tracked: false },
+        subAgentArea: { offset: 0, viewport: 0, content: 0, before: undefined, tracked: false },
         pending: [],
         recheckDue: true,
         dueBefore: false,

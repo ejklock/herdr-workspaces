@@ -12,16 +12,22 @@ const { ScrollAreas } = await import("#ui/conversation/view/areas.ts");
 type Areas = InstanceType<typeof ScrollAreas>;
 
 const NEWEST = { ...initialScroll, scrollTo: { target: "newest", seq: 1 } } as const;
-const SUB_AGENT = { scrollTo: { target: "newest", seq: 1 } } as Parameters<Areas["placeSubAgent"]>[0];
+const SUB_AGENT = { shown: "a", following: true, scrollTo: { target: "newest", seq: 1 } } as Parameters<
+  Areas["placeSubAgent"]
+>[0];
 
 /** The rows the stand-in for a handle was asked to show, in order. */
 const asked = (handle: unknown): number[] => (handle as { scrolls: number[] }).scrolls;
 
 const PARTS = {
   session: { state: () => ({ kind: "conversation", epoch: 1 }), recheckDue: () => undefined },
-  frame: { laidOut: true, mainArea: true },
+  frame: { laidOut: true, mainArea: true, model: { subAgent: { shown: undefined } } },
   between: { pending: () => [] },
 } as unknown as AreaLookParts;
+
+/** The same chat with the view of this sub-agent drawn in the main area's place. */
+const showing = (shown: string): AreaLookParts =>
+  ({ ...PARTS, frame: { laidOut: true, mainArea: false, model: { subAgent: { shown } } } }) as unknown as AreaLookParts;
 
 /** Where the look before found the main area, as a look now says it. */
 const before = (areas: Areas): unknown => areas.look(PARTS).area.before;
@@ -37,6 +43,34 @@ describe("the scroll areas", () => {
       areas.placeSubAgent(SUB_AGENT, 8, true);
     }
     assert.deepEqual([asked(areas.main), asked(areas.subAgent)], [[5], [8]]);
+  });
+
+  it("leave a sub-agent's view where the person scrolled up to, whatever was asked before", () => {
+    const areas = new ScrollAreas();
+    areas.placeSubAgent({ ...SUB_AGENT, following: false }, 8, true);
+    assert.deepEqual(asked(areas.subAgent), []);
+  });
+
+  it("are looked at only while they are the one drawn", () => {
+    const areas = new ScrollAreas();
+    const tracked = (parts: AreaLookParts): boolean[] => {
+      const { area, subAgentArea } = areas.look(parts);
+      return [area.tracked, subAgentArea.tracked];
+    };
+    assert.deepEqual(tracked(PARTS), [true, false]);
+    assert.deepEqual(tracked(showing("a")), [false, true]);
+  });
+
+  it("compare a sub-agent's view with nothing when it is another's, or comes back from the main one", () => {
+    const areas = new ScrollAreas();
+    const from = (shown: string): unknown => areas.look(showing(shown)).subAgentArea.before;
+    areas.placeSubAgent(SUB_AGENT, 8, true);
+    assert.equal(from("a"), undefined);
+    assert.notEqual(from("a"), undefined);
+    assert.equal(from("b"), undefined);
+    assert.notEqual(from("b"), undefined);
+    areas.placeMain(initialScroll, 5, true);
+    assert.equal(from("b"), undefined);
   });
 
   it("forget where the main one stood when it comes back from a sub-agent's lacking blocks", () => {

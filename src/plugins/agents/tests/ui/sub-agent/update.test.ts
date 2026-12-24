@@ -3,6 +3,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { EarlierState } from "../../../src/chat-view/session.ts";
+import type { AreaLook, ScrollIntent } from "../../../src/ui/scroll/model.ts";
 import { initialSubAgent, type SubAgentModel, type SubAgentMsg } from "../../../src/ui/sub-agent/model.ts";
 import { updateSubAgent } from "../../../src/ui/sub-agent/update.ts";
 
@@ -110,6 +111,56 @@ describe("the turns of the sub-agent drawn", () => {
     const [grown, atGrowth] = updateSubAgent(first, { type: "drawn", turns: 3 });
     assert.deepEqual([atPin, atFirst, atGrowth], [[], [], []]);
     assert.deepEqual([first.scrollTo?.seq, grown.scrollTo?.seq], [1, 2]);
+  });
+});
+
+describe("a look at the area of the sub-agent shown", () => {
+  const STANDS = { offset: 600, viewport: 400, content: 1000 };
+  const NEWEST: ScrollIntent = { target: "newest", seq: 4 };
+  const shown = model({ shown: "a", turnsDrawn: 1, scrollTo: { target: "newest", seq: 3 } });
+  const look = (over: Partial<AreaLook> = {}): SubAgentMsg => ({
+    type: "look",
+    area: { ...STANDS, before: STANDS, tracked: true, ...over },
+  });
+
+  it("asks the next draw for the newest row when the rows grew with no new turn", () => {
+    const [after, commands] = updateSubAgent(shown, look({ content: 1300 }));
+    assert.deepEqual(after.scrollTo, NEWEST);
+    assert.equal(after.following, true);
+    assert.deepEqual(commands, []);
+  });
+
+  it("asks once for where the area stands, and again once it grew more", () => {
+    const [asked] = updateSubAgent(shown, look({ content: 1300 }));
+    const short = { ...STANDS, content: 1300 };
+    unmoved(asked, look({ content: 1300, before: short }));
+    const [again] = updateSubAgent(asked, look({ content: 1500, before: short }));
+    assert.equal(again.scrollTo?.seq, 5);
+  });
+
+  it("stops following once the person scrolls up, and leaves the place as the rows and the turns grow", () => {
+    const [left] = updateSubAgent(shown, look({ offset: 300 }));
+    assert.equal(left.following, false);
+    const up = { ...STANDS, offset: 300 };
+    unmoved(left, look({ ...up, content: 1300, before: up }));
+    const [grown] = updateSubAgent(left, { type: "drawn", turns: 2 });
+    assert.equal(grown.turnsDrawn, 2);
+    assert.deepEqual(grown.scrollTo, shown.scrollTo);
+  });
+
+  it("follows again once the person is back at the end, and at another sub-agent", () => {
+    const [left] = updateSubAgent(shown, look({ offset: 300 }));
+    const [back] = updateSubAgent(left, look({ before: { ...STANDS, offset: 300 } }));
+    assert.equal(back.following, true);
+    const [other] = updateSubAgent(left, { type: "choose", callId: "b" });
+    assert.equal(other.following, true);
+  });
+
+  it("changes nothing at the end, over an area not drawn or with no size, or before the view's first draw", () => {
+    unmoved(shown, look());
+    unmoved(shown, look({ content: 1300, tracked: false }));
+    unmoved(shown, look({ offset: 0, viewport: 0, content: 0 }));
+    unmoved({ ...shown, turnsDrawn: undefined }, look({ offset: 300, content: 1300 }));
   });
 });
 

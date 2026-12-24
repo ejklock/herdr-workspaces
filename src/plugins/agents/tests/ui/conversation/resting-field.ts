@@ -71,6 +71,7 @@ const restingMenu = (): MenuSeen => ({ terminal: undefined, draft: "", caret: 0,
 /** A scroll area that is not drawn, so the look at it changes nothing. */
 const restingScroll = (): ScrollLook => ({
   area: { offset: 0, viewport: 0, content: 0, before: undefined, tracked: false },
+  subAgentArea: { offset: 0, viewport: 0, content: 0, before: undefined, tracked: false },
   pending: [],
   recheckDue: false,
   dueBefore: false,

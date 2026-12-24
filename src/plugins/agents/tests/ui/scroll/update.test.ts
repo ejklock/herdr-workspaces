@@ -65,7 +65,14 @@ const area = (over: Partial<AreaLook> = {}): AreaLook => ({
 /** A tick's look with no pending message and no recheck due, over the area above. */
 const tick = (over: Partial<ScrollLook> = {}): ScrollMsg => ({
   type: "look",
-  look: { area: area(), pending: [], recheckDue: false, dueBefore: false, ...over },
+  look: {
+    area: area(),
+    subAgentArea: area({ tracked: false }),
+    pending: [],
+    recheckDue: false,
+    dueBefore: false,
+    ...over,
+  },
 });
 
 const look = (over: Partial<AreaLook> = {}): ScrollMsg => tick({ area: area(over) });
