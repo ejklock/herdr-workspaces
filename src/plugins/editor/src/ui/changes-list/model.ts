@@ -81,9 +81,41 @@ export const EMPTY_REPOSITORY: Repository = {
   graph: { commits: [], rows: [], width: 1, pages: 1 },
 };
 
+/** The most repositories kept for when their place is shown again. */
+const KEPT_MOST = 8;
+
+/** A repository as last read, with the refs its logs on screen are of. */
+export type Kept = { readonly repository: Repository; readonly known: Known | undefined };
+
+/** The repositories read last, by the name of their place, the one read longest ago first. */
+export type KeptRepositories = ReadonlyMap<string, Kept>;
+
+/**
+ * The kept repositories with one more, or without it; past `KEPT_MOST` the one read longest ago goes.
+ *
+ * @param {KeptRepositories} kept - The ones kept before.
+ * @param {string} context - The name of the place.
+ * @param {Kept | undefined} read - What was read there; undefined when it holds no repository.
+ * @returns {KeptRepositories} The ones to keep.
+ */
+export function keeping(kept: KeptRepositories, context: string, read: Kept | undefined): KeptRepositories {
+  const next = new Map(kept);
+  next.delete(context);
+  if (read !== undefined) next.set(context, read);
+  for (const oldest of next.keys()) {
+    if (next.size <= KEPT_MOST) break;
+    next.delete(oldest);
+  }
+  return next;
+}
+
 /** What the list holds and where it stands; a message that changes nothing gives back the same object. */
 export type ChangesModel = {
   readonly repository: Repository;
+  /** What was read of the places shown before, drawn at once when one is shown again, while it is read anew. */
+  readonly kept: KeptRepositories;
+  /** Whether what is on screen is of an earlier visit to the place: a read that fails then leaves none of it. */
+  readonly restored: boolean;
   /** Where the focus is, as last read; none before the first read. */
   readonly place: Place | undefined;
   /** Whether a read of the repository runs. */
@@ -327,6 +359,8 @@ export function init(_props: unknown): readonly [ChangesModel, readonly ChangesC
   return [
     {
       repository: EMPTY_REPOSITORY,
+      kept: new Map(),
+      restored: false,
       place: undefined,
       loading: false,
       pending: false,

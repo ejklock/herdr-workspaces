@@ -24,6 +24,7 @@ export const world = {
   } | null,
   panes: [] as { pane: string; mod?: string; tab: string; cwd: string | null }[],
   spaces: [] as Space[],
+  terminals: [] as { address: string; cwd: string | null }[],
   theme: {
     foreground: "#eeeeee",
     background: "#101010",
@@ -61,6 +62,7 @@ export function resetWorld(): void {
   world.focused = null;
   world.panes = [];
   world.spaces = [];
+  world.terminals = [];
   world.settings = {};
   world.exec = () => ({ code: 0, stdout: "", stderr: "" });
   world.failRun = undefined;
@@ -72,6 +74,7 @@ export const props = (): unknown => world.props;
 export const focused = () => world.focused;
 export const panes = () => world.panes;
 export const spaces = () => world.spaces;
+export const terminals = () => world.terminals;
 export const theme = () => world.theme;
 export const settings = () => world.settings;
 export const window = () => ({ platform: "linux" });

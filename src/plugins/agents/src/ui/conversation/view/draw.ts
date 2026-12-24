@@ -37,6 +37,9 @@ import { accentBubble, drawCardsEdit, drawCardsToolCall, groupCard } from "./dra
 import { fenceBlock, outputFold } from "./draw-shell.ts";
 import { shellFences } from "#chat-view/shell-syntax.ts";
 import type { ColumnWidth, ConversationLook } from "#kernel/options.ts";
+import { scrollBox } from "#ui/conversation/view/scroll-box.ts";
+import type { BlockScrolls } from "#ui/blocks/view/block-view.ts";
+import type { BlockDraw } from "#ui/blocks/slots.ts";
 
 /** Type sizes: the reading text, then tool titles, labels and code. */
 const BODY_TEXT = 14;
@@ -88,13 +91,18 @@ export type DrawEnv = {
    *
    * @param {string} place - The block's place, unique in one draw.
    * @param {string} stamp - What the block is drawn from beside the theme, the look and the font.
-   * @param {() => Element} draw - Draws the block.
+   * @param {BlockDraw<Element, BlockScrolls>} draw - Draws the block, from what its view keeps for it.
    */
-  block?(place: string, stamp: string, draw: () => Element): Element | Entity | undefined;
+  block?(place: string, stamp: string, draw: BlockDraw<Element, BlockScrolls>): Element | Entity | undefined;
 };
 
 /** A block in its own view, or drawn in place by an env that mounts none; nothing while its view is not made. */
-function blockOf(env: DrawEnv, place: string, stamp: readonly unknown[], draw: () => Element): (Element | Entity)[] {
+function blockOf(
+  env: DrawEnv,
+  place: string,
+  stamp: readonly unknown[],
+  draw: BlockDraw<Element, BlockScrolls>,
+): (Element | Entity)[] {
   const mounted = env.block === undefined ? draw() : env.block(place, stamp.join(":"), draw);
   return mounted === undefined ? [] : [mounted];
 }
@@ -245,14 +253,13 @@ export function drawQueued(env: QueueEnv, rows: readonly QueuedRow[]): Element[]
       .px(SPACE.large + SPACE.small)
       .pb(SPACE.small)
       .child(
-        v_flex()
-          .id("chat-queued-rows")
-          .w_full()
-          .max_w(env.width)
-          .max_h(QUEUE_MAX_HEIGHT)
-          .gap(SPACE.medium)
-          .overflow_y_scrollbar()
-          .children(rows.map((row) => queuedRow(env, row))),
+        scrollBox(
+          "chat-queued-rows",
+          v_flex()
+            .gap(SPACE.medium)
+            .children(rows.map((row) => queuedRow(env, row).flex_shrink_0())),
+          { most: QUEUE_MAX_HEIGHT },
+        ).max_w(env.width),
       ),
   ];
 }
@@ -365,7 +372,7 @@ function call(env: DrawEnv, row: ToolCallRow): Element {
     env.disclosure.isOpen(outputFold(row)),
     row.content.kind === "command" ? env.column : "",
   ];
-  const drawn = blockOf(env, `call-${row.id}`, stamp, () => drawCall(env, row));
+  const drawn = blockOf(env, `call-${row.id}`, stamp, (scrolls) => drawCall({ ...env, scrolls }, row));
   if (env.look === "cards") return v_flex().w_full().gap(SPACE.tight).children(drawn).children(pictures);
   return v_flex()
     .w_full()
@@ -426,7 +433,7 @@ function edit(env: DrawEnv, row: EditRow): Element {
   const stamp = [resultStamp(row.result), env.disclosure.isOpen(moreFold(row))];
   return v_flex()
     .w_full()
-    .children(blockOf(env, `edit-${row.id}`, stamp, () => drawEditRow(env, row)));
+    .children(blockOf(env, `edit-${row.id}`, stamp, (scrolls) => drawEditRow({ ...env, scrolls }, row)));
 }
 
 function worked(env: DrawEnv, row: WorkedRow): Element {

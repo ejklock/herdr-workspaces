@@ -797,6 +797,7 @@ describe("load progress", () => {
 describe("load split changes", () => {
   type Seen = { command: string; args: string[]; cwd: string | undefined };
   const status = "MM a\0?? u\0UU c\0";
+  const worktreeCounts = [...WORKTREE_NUMSTAT_ARGS, "--", ":(top,literal)a", ":(top,literal)c"];
 
   /** A fake Exec for a whole load of a repository at /repo whose status and count reads answer as given; every other read succeeds empty. */
   function loading(answer: { born?: boolean; stagedStats?: ExecResult; worktreeStats?: ExecResult } = {}): {
@@ -809,7 +810,7 @@ describe("load split changes", () => {
       [STATUS_ARGS, ok(status)],
       [headArgs(), answer.born === false ? refused("fatal: bad revision") : ok("abc\n")],
       [STAGED_NUMSTAT_ARGS, answer.stagedStats ?? ok("1\t0\ta\0")],
-      [WORKTREE_NUMSTAT_ARGS, answer.worktreeStats ?? ok("2\t1\ta\0" + "3\t0\tc\0")],
+      [worktreeCounts, answer.worktreeStats ?? ok("2\t1\ta\0" + "3\t0\tc\0")],
     ];
     const exec: Exec = async (command, args = [], options) => {
       seen.push({ command, args, cwd: options?.cwd });
@@ -841,7 +842,7 @@ describe("load split changes", () => {
       counts.map((s) => ({ args: s.args, cwd: s.cwd })),
       [
         { args: [...READ_FLAGS, ...STAGED_NUMSTAT_ARGS], cwd: "/repo" },
-        { args: [...READ_FLAGS, ...WORKTREE_NUMSTAT_ARGS], cwd: "/repo" },
+        { args: [...READ_FLAGS, ...worktreeCounts], cwd: "/repo" },
       ],
     );
   });
@@ -916,6 +917,50 @@ describe("commit index and stage all and commit", () => {
       (e) => message(e) === "nothing to commit",
     );
     assert.equal(calls.length, 2);
+  });
+});
+
+describe("load in waves", () => {
+  /** Runs a load whose commands each answer only once every command of their wave was asked; gives the commands of each wave. */
+  async function wavesOf(cwd: string, answers: readonly [string[], ExecResult][]): Promise<string[][][]> {
+    const waves: string[][][] = [];
+    let waiting: { args: string[]; answer: () => void }[] = [];
+    const exec: Exec = (command, args = []) => {
+      const asked = command === "git" ? args.slice(READ_FLAGS.length) : [command, ...args];
+      const result = answers.find(([git]) => is(git, asked))?.[1] ?? ok();
+      return new Promise((resolve) => waiting.push({ args: asked, answer: () => resolve(result) }));
+    };
+    let ended = false;
+    const load = loadChanges(exec, cwd, "box", () => true, 1, 1).finally(() => {
+      ended = true;
+    });
+    while (!ended) {
+      await new Promise((resume) => setImmediate(resume));
+      const wave = waiting;
+      waiting = [];
+      if (wave.length > 0) waves.push(wave.map(({ args }) => args));
+      for (const { answer } of wave) answer();
+    }
+    await load;
+    return waves;
+  }
+
+  it("asks for everything in two waves, so a load waits for the machine twice however much it reads", async () => {
+    const waves = await wavesOf("/repo/src", [
+      [["rev-parse", "--show-toplevel"], ok("/repo\n")],
+      [STATUS_ARGS, ok(" M a\0?? u\0")],
+      [BRANCH_ARGS, ok("*\trefs/heads/main\torigin/main\t[ahead 1, behind 1]\n")],
+      [PROGRESS_ARGS, ok("a\nb\nc\n")],
+    ]);
+    assert.deepEqual(
+      waves.map((wave) => wave.length),
+      [9, 7],
+    );
+  });
+
+  it("asks for nothing more once the first wave finds no repository", async () => {
+    const waves = await wavesOf("/tmp", [[["rev-parse", "--show-toplevel"], refused("fatal: not a git repository")]]);
+    assert.equal(waves.length, 1);
   });
 });
 

@@ -22,6 +22,10 @@ test("host: the reads of Herdr's state give its answer and ask for nothing else"
   });
   assert.deepEqual(await seen({ verb: "panes" }), { result: [{ pane: "p1" }], call: { verb: "panes", args: [] } });
   assert.deepEqual(await seen({ verb: "spaces" }), { result: [{ id: "s1" }], call: { verb: "spaces", args: [] } });
+  assert.deepEqual(await seen({ verb: "terminals" }), {
+    result: [{ address: "7" }],
+    call: { verb: "terminals", args: [] },
+  });
   assert.deepEqual(await seen({ verb: "theme" }), {
     result: { foreground: "#ffffff" },
     call: { verb: "theme", args: [] },
@@ -142,6 +146,7 @@ const SYNCHRONOUS_COMMANDS: HostCommand[] = [
   { verb: "focused" },
   { verb: "panes" },
   { verb: "spaces" },
+  { verb: "terminals" },
   { verb: "shared", key: "k1" },
   { verb: "theme" },
   { verb: "settings" },

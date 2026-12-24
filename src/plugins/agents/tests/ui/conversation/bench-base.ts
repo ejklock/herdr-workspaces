@@ -10,16 +10,20 @@ const widget = { new: (): unknown => div(), markdown: (): unknown => div() };
 export const Button = widget;
 export const Textarea = widget;
 export const TextView = widget;
+export const Scrollbar = { vertical: (): unknown => div() };
 
 export const ScrollHandle = {
   new: () => {
     /** The child each `scroll_to_item` asked the area to show, in order. */
     const scrolls: number[] = [];
+    /** Where the area is, which a test sets as a layout would: how far it scrolled, what it shows of and how much it holds. */
+    const place = { y: 0, shown: 600, held: 600 };
     return {
       scrolls,
-      offset: () => ({ x: 0, y: 0 }),
-      viewport_size: () => ({ width: 800, height: 600 }),
-      content_size: () => ({ width: 800, height: 600 }),
+      place,
+      offset: () => ({ x: 0, y: place.y }),
+      viewport_size: () => ({ width: 800, height: place.shown }),
+      content_size: () => ({ width: 800, height: place.held }),
       scroll_to_item: (index: number) => void scrolls.push(index),
       release: () => {
         events.push("screen released");

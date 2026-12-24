@@ -25,6 +25,8 @@ import {
   type ToolCallRow,
   type ToolResultRow,
 } from "#chat-view/rows.ts";
+import { scrollBox } from "#ui/conversation/view/scroll-box.ts";
+import type { BlockScrolls } from "#ui/blocks/view/block-view.ts";
 
 /** What the drawing of a tool call needs from the view: the colors, the font for code, and the rows it keeps open. */
 export type ToolDrawEnv = {
@@ -34,6 +36,8 @@ export type ToolDrawEnv = {
   /** The conversation column's width, in pixels, which a command's block breaks its lines to. */
   column: number;
   disclosure: Disclosure;
+  /** Where the call's input and output are scrolled, which its own view keeps; none for a call drawn in place. */
+  scrolls?: BlockScrolls | undefined;
   toggle(row: { id: string; defaultOpen: boolean }): void;
 };
 
@@ -162,12 +166,10 @@ function inputAndResult(env: ToolDrawEnv, row: ToolCallRow, input: string): Elem
   if (lines.length === 0) return parts;
   return [
     ...parts,
-    v_flex()
-      .id(`${row.id}-output`)
-      .w_full()
-      .max_h(OUTPUT_MAX_HEIGHT)
-      .overflow_y_scrollbar()
-      .child(resultLines(env, lines, row.result.failed)),
+    scrollBox(`${row.id}-output`, v_flex().child(resultLines(env, lines, row.result.failed)), {
+      most: OUTPUT_MAX_HEIGHT,
+      scroll: env.scrolls?.output,
+    }),
   ];
 }
 
