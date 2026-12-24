@@ -1,5 +1,5 @@
-// Draws tool calls the way the agent's terminal draws them: a ⏺ mark and the tool's name, monospace lines, ⎿ before
-// what came back. A command is "⏺ <tool> <command>" with its exit status at the right and its first lines of output,
+// Draws tool calls the way the agent's terminal draws them: a round mark and the tool's name, monospace lines, ⎿ before
+// what came back. A command is its mark and "<tool> <command>" with its exit status at the right and its first lines of output,
 // wrapped, over a "… +N lines" that shows the rest once pressed. A read is its file name after its muted folder, a
 // search its pattern, each with its detail at the right. A change to a file is its "Update <folder>/<file> +A −R" line
 // over its diff: one gutter of line numbers (the old file's for a kept or removed line, the new file's for an added
@@ -58,7 +58,11 @@ const TERMINAL_INSET = 22 + INDENT;
 /** The line height of a diff's lines, as a multiple of the text size. */
 const DIFF_LINE_HEIGHT = 1.7;
 
-const MARK = "⏺";
+/**
+ * The mark before a tool's name: a circle where the "⏺" of the code font drew its own, measured on a shot of the window. The
+ * box is as wide as that character, and the circle stands 1 pixel in from its left and 1 above the middle of the line.
+ */
+const MARK = { dot: 8, box: 11, left: 1, below: 2 } as const;
 const RESULT_MARK = "⎿";
 
 /** A run of monospace text in the env's code font, on one line. */
@@ -74,19 +78,22 @@ export const clipped = (env: ToolDrawEnv, text: string, color = "foreground"): E
 /** "+N lines", the count after the "…" of something cut. */
 export const moreLines = (count: number): string => `+${count} ${count === 1 ? "line" : "lines"}`;
 
-/** The ⏺ before a tool's name: the theme's terminal green, its blocked color for a failure, pulsing while the call runs. */
+/**
+ * The mark before a tool's name: the theme's terminal green, its blocked color for a failure, pulsing while the call runs. It
+ * is a box with a background and nothing in it, which Herdr can fade without drawing the conversation again; a "⏺" is text.
+ */
 function mark(env: ToolDrawEnv, id: string, result: ToolResultRow | undefined): Element {
   const color = result === undefined ? "working" : result.failed ? "blocked" : TOOL_RAN_THEME_KEY;
-  const dot = div()
-    .id(`${id}-mark`)
+  const dot = div().id(`${id}-mark`).size(MARK.dot).flex_shrink_0().rounded_full().bg(env.palette.get(color));
+  return h_flex()
+    .w(MARK.box)
+    .pl(MARK.left)
+    .pb(MARK.below)
     .flex_shrink_0()
-    .text_size(LINE_TEXT)
-    .text_color(env.palette.get(color))
-    .child(MARK);
-  return result === undefined ? dot.loop("opacity", STATUS_PULSE) : dot;
+    .child(result === undefined ? dot.loop("opacity", STATUS_PULSE) : dot);
 }
 
-/** The ⏺ line of a call: its name in bold, what it acted on, cut at the right edge, and a detail at the right. */
+/** The first line of a call, after its mark: its name in bold, what it acted on, cut at the right edge, and a detail at the right. */
 function nameLine(
   env: ToolDrawEnv,
   row: { id: string; result: ToolResultRow | undefined },
@@ -182,7 +189,7 @@ const fileTarget = (env: ToolDrawEnv, folder: string, file: string): Element[] =
  *
  * @param {ToolDrawEnv} env - The colors, the code font and the rows kept open.
  * @param {ToolCallRow} row - The call: its name, what it did and its result.
- * @returns {Element} The ⏺ line, and under it a command's output, another tool's input and result, or a failure.
+ * @returns {Element} The call's first line, and under it a command's output, another tool's input and result, or a failure.
  */
 export function drawToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
   const { content } = row;
@@ -313,7 +320,7 @@ export const moreFold = (row: { id: string }): { id: string; defaultOpen: boolea
  *
  * @param {ToolDrawEnv} env - The colors, the code font and the rows kept open.
  * @param {EditRow} row - The change: the file, the counts, the numbered lines and the result.
- * @returns {Element} The ⏺ line over the diff; the count of the lines left out, and the error of a failed change, under it.
+ * @returns {Element} The change's first line over the diff; the count of the lines left out, and the error of a failed change, under it.
  */
 export function drawEdit(env: ToolDrawEnv, row: EditRow): Element {
   const tints = editTints(env);

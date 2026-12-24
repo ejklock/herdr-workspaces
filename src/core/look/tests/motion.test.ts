@@ -8,10 +8,8 @@ import {
   HIGHLIGHT,
   SPINNER_PERIOD_MS,
   STATUS_PULSE,
-  SWEEP_WIDTH,
   WORKING_DOT_BRIGHTENS,
   WORKING_DOT_DIMS,
-  sweepLoop,
 } from "@herdr-ade/look";
 
 describe("the motion policies of the chat and the tab bar", () => {
@@ -46,21 +44,5 @@ describe("the motion of the sidebar's working agent", () => {
   it("keeps the chat's pulse and the sidebar's dots apart: they swing over different ranges", () => {
     assert.equal(STATUS_PULSE.from, 0.35);
     assert.equal(WORKING_DOT_BRIGHTENS.from, 0.25);
-  });
-
-  it("sweeps a 56 px segment along the card's track, 1.6 s there and back, and follows a resize", () => {
-    assert.equal(SWEEP_WIDTH, 56);
-    assert.deepEqual(sweepLoop(268), { from: 0, to: 174, period: 1600, easing: "ease-in-out" });
-    assert.equal(sweepLoop(400).to, 306);
-  });
-
-  it("sweeps over the default sidebar width before a width is known", () => {
-    assert.equal(sweepLoop(undefined).to, 174);
-  });
-
-  it("never sweeps a negative distance on a sidebar narrower than its segment", () => {
-    assert.equal(sweepLoop(50).to, 0);
-    assert.equal(sweepLoop(94).to, 0);
-    assert.equal(sweepLoop(95).to, 1);
   });
 });

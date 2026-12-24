@@ -1,6 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { findNode, mountOnScriptedHost, type ElementNode, type ScriptedHost } from "@herdr-ade/view-program/testing";
+import {
+  findNode,
+  mountOnScriptedHost,
+  redrawingLoops,
+  type ElementNode,
+  type ScriptedHost,
+} from "@herdr-ade/view-program/testing";
 import type { Store } from "#kernel/store.ts";
 import type { Command, Fleet, Layout, Msg, Stored } from "#ui/agents/model.ts";
 import type { AgentsHost } from "#ui/agents/program.ts";
@@ -147,6 +153,22 @@ const click = (node: ElementNode) => handler(node, "on_click")({}, { stop_propag
 const shape = (node: ElementNode): string[] => nodes(node).map((n) => `${n.tag}/${n.children.length}`);
 
 describe("the agents list on the loop", () => {
+  for (const [cardStyle, mark] of [
+    ["task", "ag-dot-b"],
+    ["activity", "ag-bar-b"],
+  ] as const)
+    it(`a working agent's ${cardStyle} card has three marks that pulse, each one Herdr fades in the window as drawn`, () => {
+      const { host } = start({}, (world) => {
+        world.layout = { ...layout, cardStyle };
+      });
+      const pulsing = nodes(root(host)).filter((node) => node.calls.some((made) => made.name === "loop"));
+      assert.deepEqual(
+        pulsing.map(idOf),
+        [0, 1, 2].map((i) => `${mark}-${i}`),
+      );
+      assert.deepEqual(redrawingLoops(root(host)), []);
+    });
+
   it("draws the cards under their priority sections, the most urgent first", () => {
     const { host } = start();
     assert.deepEqual(listIds(host), ["sec-4", "ag-a", "sec-2", "ag-b", "sec-1", "ag-c"]);

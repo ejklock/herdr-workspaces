@@ -3,16 +3,16 @@
 import { div, svg, type Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
-  SWEEP_WIDTH,
   TASK_CARD,
   TYPE_SCALE,
   badgeFill,
   statusLook,
-  sweepLoop,
   titleCharactersPerLine,
   withAlpha,
   STATUS_DOT,
   STATUS_PILL_TINT,
+  WORKING_DOT_BRIGHTENS,
+  WORKING_DOT_DIMS,
   type Color,
 } from "@herdr-ade/look";
 import { cardFooter, cardTarget, cardTitle, clampTitle, elapsedText, liveLine, monogram } from "#kernel/card.ts";
@@ -252,11 +252,14 @@ function taskCard(scene: Scene, agent: AgentFact, card: CardData): Element {
     .when(!scene.inProject || Boolean(card.branch), (el) => el.child(taskWhereRow(scene, agent, card)));
 }
 
-/** The activity card's bar: a segment sweeps along its track while the agent works. */
+/**
+ * The activity card's bar: while the agent works its thirds light up in turns, as the task card's dots do. Each is a box with
+ * a background and nothing in it, which Herdr can fade without drawing the sidebar again; one that moves is not.
+ */
 function activityBar(scene: Scene, agent: AgentFact, color: Color): Element {
   const { t } = scene;
-  return div()
-    .relative()
+  return h_flex()
+    .gap(0)
     .w_full()
     .h(ACTIVITY_CARD.barHeight)
     .flex_none()
@@ -264,17 +267,15 @@ function activityBar(scene: Scene, agent: AgentFact, color: Color): Element {
     .overflow_hidden()
     .bg(t.border)
     .when(agent.status === "working", (el) =>
-      el.child(
-        div()
-          .absolute()
-          .top(0)
-          .left(0)
-          .w(SWEEP_WIDTH)
-          .h(ACTIVITY_CARD.barHeight)
-          .rounded_full()
-          .bg(color)
-          .id(`ag-sweep-${agent.address}`)
-          .loop("left", sweepLoop(scene.layout.sidebarWidth)),
+      el.children(
+        Array.from({ length: 3 }, (_, i) =>
+          div()
+            .id(`ag-bar-${agent.address}-${i}`)
+            .flex_1()
+            .h_full()
+            .bg(color)
+            .loop("opacity", i === 1 ? WORKING_DOT_DIMS : WORKING_DOT_BRIGHTENS),
+        ),
       ),
     );
 }
