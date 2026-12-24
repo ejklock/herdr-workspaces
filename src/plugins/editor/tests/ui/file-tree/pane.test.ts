@@ -10,6 +10,7 @@
 // | the states         | mounted                | no folder; a folder that cannot be listed             | "No folder"; the error                                           |
 // | the watch          | mounted                | a local folder, a folder on a machine, the view closing | watched locally only; cancelled when the view closes             |
 // | a folder is gone   | mounted                | an open folder deleted on the machine; one that fails while listed; git unreadable | the new file drawn and the folder's children not; the rows kept and the error drawn; the rows drawn |
+// | a chat pane        | mounted                | the focus moves to the chat of another space, then to an editor of a third | the folder of the terminal behind the chat; the third space's |
 // | a pointer move     | mounted                | the pointer over a row                                | the row only restyles; no redraw                                 |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -21,6 +22,7 @@ import {
   drawn,
   emptyMachine,
   fake,
+  focusModIn,
   focusTerminalIn,
   iconsOf,
   listed,
@@ -256,6 +258,27 @@ describe("the states", () => {
     host.settle();
     await host.idle();
     assert.deepEqual(rowIds(host), ["file-elsewhere.md"]);
+  });
+
+  it("shows the folder of the terminal behind a chat pane, and moves on with an editor of another space", async () => {
+    const host = await mountTree();
+    machine.folders.set("/project", listed("f", "chat.md"));
+    machine.folders.set("/third", listed("f", "third.md"));
+    const move = async () => {
+      host.invalidate();
+      host.settle();
+      await host.idle();
+      return rowIds(host);
+    };
+    fake.world.chatPanes = [["pane-space-2", "7"]];
+    fake.world.terminals = [{ address: "7", cwd: "/project" }];
+    focusModIn("space-2", "/opened-from", "chat-view");
+    assert.deepEqual(await move(), ["file-chat.md"]);
+    focusModIn("space-2", "/opened-from", "editor");
+    fake.world.chatPanes = [];
+    assert.deepEqual(await move(), ["file-chat.md"]);
+    focusModIn("space-3", "/third", "editor");
+    assert.deepEqual(await move(), ["file-third.md"]);
   });
 });
 

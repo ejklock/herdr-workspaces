@@ -15,6 +15,7 @@ export {
   type Content,
 } from "./content-parts.ts";
 export {
+  subAgentsIn,
   subAgentsOf,
   type AgentCommand,
   type AgentTextItem,
@@ -76,3 +77,4 @@ export {
   type UsageSnapshot,
 } from "./snapshot.ts";
 export { projectsRootOf } from "./transcript-path.ts";
+export { TurnDrafts, type ItemPlace, type TurnDraft } from "./turn-drafts.ts";

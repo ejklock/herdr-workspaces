@@ -46,13 +46,15 @@ function refresh(model: FileTreeModel): Step {
  * @returns {Step} The model and the listing asked for the new folder.
  */
 function whereRead(model: FileTreeModel, where: Extract<FileTreeMsg, { type: "whereRead" }>["where"]): Step {
-  const previous = model.root === undefined ? undefined : { cwd: model.root, on: model.on };
+  const space = where.space?.id;
+  const previous = model.root === undefined || model.space !== space ? undefined : { cwd: model.root, on: model.on };
   const location = treeLocation({ ...where, previous });
   const context = JSON.stringify(location);
-  if (context === model.context) return stay(model);
+  if (context === model.context) return stay(model.space === space ? model : { ...model, space });
   return refresh({
     ...model,
     context,
+    space,
     root: location.cwd,
     on: location.on,
     entries: new Map(),

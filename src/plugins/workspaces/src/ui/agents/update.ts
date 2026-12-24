@@ -2,6 +2,7 @@
 // person does (a pin, a fold, a hover, a click) changes the model and asks the host for its commands.
 // Pure: it imports no Herdr and no kit, so it runs under Node.
 
+import { elapsedText } from "#kernel/card.ts";
 import { derive, everyAgent, hold, kidAgents, prunePins, track, type Inputs } from "#ui/agents/listing.ts";
 import { SORTS, inUse, type Command, type Model, type Msg, type SortId } from "#ui/agents/model.ts";
 
@@ -106,6 +107,17 @@ function takeProject(model: Model, project: string | undefined): Step {
   return inUse(next) === inUse(model) ? rederive(next) : [{ ...next, ...UNREAD }, []];
 }
 
+/**
+ * Whether a card's time reads another at `at` than as last drawn: "4m" stays for a minute, and drawing the list again has
+ * Herdr paint its whole window.
+ */
+function timesMoved({ derived, changed, now }: Model, at: number): boolean {
+  return (derived?.list ?? []).some(({ address }) => {
+    const since = changed[address]?.at;
+    return elapsedText(since, now) !== elapsedText(since, at);
+  });
+}
+
 function toggled(set: ReadonlySet<string>, key: string): Set<string> {
   const next = new Set(set);
   if (!next.delete(key)) next.add(key);
@@ -139,7 +151,7 @@ const handlers: Steps = {
   },
   storeRead: (model, { store }) => rederive({ ...model, store }),
   fleetRead: takeFleet,
-  tick: (model, { at, drawn }) => stay(drawn ? { ...model, now: at } : model),
+  tick: (model, { at, drawn }) => stay(drawn && timesMoved(model, at) ? { ...model, now: at } : model),
   hover: (model, { address, on }) => {
     if ((model.hovered === address) === on) return stay(model);
     return stay({ ...model, hovered: on ? address : undefined });

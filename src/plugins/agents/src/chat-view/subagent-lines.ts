@@ -1,7 +1,7 @@
 // What the chat writes about a sub-agent, apart from how it is drawn: the line naming the call it runs now, its tool uses
 // and time, the sub-agents the list under the input card shows, the prompt the main agent gave it (drawn on its own card
 // over the sub-agent's conversation), and the field's words while a sub-agent is viewed.
-import { subAgentsOf, type SubAgent, type ToolCallItem, type ToolView, type Turn } from "@herdr-ade/agent-port";
+import { subAgentsIn, type SubAgent, type ToolCallItem, type ToolView, type Turn } from "@herdr-ade/agent-port";
 import { formatDuration, type ChatRows } from "./rows.ts";
 import type { SubAgentLive } from "./subagents.ts";
 
@@ -108,11 +108,10 @@ export function statsOf(
  * @returns {SubAgent[]} Every one of them; none while no turn started any.
  */
 export function listedSubAgents(turns: readonly Turn[]): SubAgent[] {
-  let last = turns.length - 1;
-  while (last >= 0 && subAgentsOf([turns[last] as Turn]).length === 0) last -= 1;
-  if (last < 0) return [];
-  const earlier = subAgentsOf(turns.slice(0, last)).filter((agent) => agent.state === "running");
-  return [...earlier, ...subAgentsOf([turns[last] as Turn])];
+  const last = turns.reduce((found, turn, index) => (subAgentsIn(turn).length > 0 ? index : found), -1);
+  return turns
+    .slice(0, last + 1)
+    .flatMap((turn, index) => subAgentsIn(turn).filter((agent) => index === last || agent.state === "running"));
 }
 
 /** The states a sub-agent can be in, as the folded list writes them: those that run first. */

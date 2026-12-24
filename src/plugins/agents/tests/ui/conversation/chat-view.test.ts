@@ -163,6 +163,7 @@ describe("closing a chat pane", () => {
       return Map.prototype.set.call(sharedValues, key, value);
     });
     const smallViews = chat.cx.children.filter((child) => child.releases === 0);
+    const isBlock = ({ name }: { name: string }): boolean => name.startsWith("block-");
     assert.ok(smallViews.length > 1, `the chat keeps ${smallViews.length} small views`);
     for (const child of smallViews) notedRelease(child.entity, "small view released");
     for (const handle of chat.cx.focusHandles as unknown as { release(): boolean }[])
@@ -174,7 +175,9 @@ describe("closing a chat pane", () => {
     assert.deepEqual(events, [
       "source stopped",
       "claims dropped",
-      ...smallViews.map(() => "small view released"),
+      // The elapsed times' views, then the blocks', each with the two places its call's input and output were scrolled to.
+      ...smallViews.filter((child) => !isBlock(child)).map(() => "small view released"),
+      ...smallViews.filter(isBlock).flatMap(() => ["small view released", "screen released", "screen released"]),
       "session hidden",
       // The scroll areas of the conversation, of a sub-agent's view and of the sub-agents' list.
       "screen released",
@@ -183,7 +186,7 @@ describe("closing a chat pane", () => {
       // The card's field, the menu's, the sub-agent view's and the request card's handles, and the own-words field.
       ...Array.from({ length: 5 }, () => "keyboard handle released"),
     ]);
-    assert.deepEqual(areaReleases, [1, 1, 1]);
+    assert.deepEqual([...new Set(areaReleases)], [1]);
   });
 });
 

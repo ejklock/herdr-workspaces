@@ -2,6 +2,7 @@
 // tree's program meets Herdr: its readings read the focus, the spaces and the look, and its commands run through the host interpreter.
 import { LogWriter } from "@herdr-ade/kernel";
 import { mount } from "@herdr-ade/view-program";
+import { readFocusedPlace } from "#adapters/focused-place.ts";
 import { hostExec, runHost } from "#adapters/host.ts";
 import type { TreeClaims } from "#files/tree.ts";
 import { commandFailed, fileTree } from "#ui/file-tree/index.ts";
@@ -22,14 +23,8 @@ const log = new LogWriter(
 
 const { program, adapters } = fileTree({
   readWhere: () => {
-    const focus = runHost({ verb: "focused" });
-    const pane = focus?.pane ? runHost({ verb: "panes" }).find((p) => p.pane === focus.pane) : undefined;
-    const space = runHost({ verb: "spaces" }).find((s) => s.active);
-    return {
-      pane: pane && { pane: pane.pane, ...(pane.mod === undefined ? {} : { mod: pane.mod }), cwd: pane.cwd },
-      focused: focus && { pane: focus.pane, terminal: focus.terminal, cwd: focus.cwd },
-      space: space && { folder: space.folder, machine: space.machine },
-    };
+    const { focus, pane, space } = readFocusedPlace();
+    return { pane, focused: focus, space };
   },
   readLook: () => ({ theme: runHost({ verb: "theme" }), dark: Boolean(runHost({ verb: "settings" })["dark"]) }),
   watchFolder: (root) => {
