@@ -216,6 +216,14 @@ const spaceLabel = (terminal: TerminalRef): string | undefined => {
   return typeof label === "string" ? label : undefined;
 };
 
+/** The terminals behind a chat pane of a machine whose layout is not ready: its panes are not listed, so nothing says the chat pane is gone. */
+function awaitedAddresses(shared: unknown, machines: readonly MachineRow[]): readonly string[] {
+  const ready = new Set(machines.filter((m) => m.layout === "ready").map((m) => m.name ?? null));
+  return parseChatPanePairs(shared)
+    .filter(([paneId]) => !ready.has(machineOf(paneId)))
+    .map(([, address]) => address);
+}
+
 /** Whether no listed space holds the terminal: it has no space label, or one naming no space of its own machine, which is stale once that machine's layout is ready. */
 function isUnheld(terminal: TerminalRef, spaces: readonly SpaceRef[], machines: readonly MachineRow[]): boolean {
   const machine = machineOf(terminal.address);
@@ -229,7 +237,8 @@ function isUnheld(terminal: TerminalRef, spaces: readonly SpaceRef[], machines: 
 /**
  * The live terminals no space holds, in `terminals` order: Default covers every core, a workspace its own core only
  * (none when it names no core). A label naming no listed space counts only once its machine's layout is ready. A
- * terminal parked behind a listed chat pane is left out: its chat pane stands in for it.
+ * terminal parked behind a listed chat pane is left out, since its chat pane stands in for it, and so is one whose chat
+ * pane is on a machine that is away, until that machine's layout is ready.
  *
  * @param {Store} store - The store that names the cores.
  * @param {string | null | undefined} activeId - The active workspace's id; none or null for Default.
@@ -250,7 +259,7 @@ export function unplacedTerminals<T extends TerminalRef>(
   panes: readonly { pane: string; mod?: string }[],
 ): T[] {
   const active = activeWorkspace(store, activeId);
-  const parked = chatParkedAddresses(shared, panes);
+  const parked = new Set([...chatParkedAddresses(shared, panes), ...awaitedAddresses(shared, machines)]);
   return terminals.filter((t) => {
     if (t.state !== "live" || parked.has(t.address)) return false;
     if (active && (!active.machine || machineOf(t.address) !== active.machine)) return false;
@@ -270,21 +279,6 @@ export function placeLabelArgs(terminal: { address: string }, space: SpaceRef): 
   if ((space.machine ?? null) !== machine) return undefined;
   const prefix = machine === null ? "" : `${machine}/`;
   return ["label", terminal.address, `herdr.space=${space.id.slice(prefix.length)}`];
-}
-
-/**
- * The shown space a terminal can be added to.
- *
- * @param {{ address: string }} terminal - The terminal to add.
- * @param {(SpaceRef & { active?: boolean })[]} spaces - Every space Herdr lists.
- * @returns {SpaceRef | undefined} The shown space, undefined when none is shown or it is on another machine.
- */
-export function addTarget<S extends SpaceRef & { active?: boolean }>(
-  terminal: { address: string },
-  spaces: readonly S[],
-): S | undefined {
-  const shown = spaces.find((s) => s.active);
-  return shown && placeLabelArgs(terminal, shown) ? shown : undefined;
 }
 
 /**

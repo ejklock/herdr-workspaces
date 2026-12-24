@@ -145,6 +145,7 @@ export function toggleAdapters(host: ToggleHost): ToggleAdapters {
           buttons: changedButtons(panes),
           unsaved: memory.unsaved(),
           placed: memory.leftPlaced(panes),
+          machines: host.machines(),
         };
       },
       lookAtIntents: () => {

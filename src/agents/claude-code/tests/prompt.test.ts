@@ -154,6 +154,47 @@ describe("Claude Code's prompt read off a captured screen", () => {
     });
   });
 
+  describe("the hint Claude Code draws in an empty prompt while messages wait in its queue", () => {
+    // `queue-hint.txt` and `queue-hint-cut.txt` are the screens `hc read` gave of a Claude Code 2.1.357 with a queued
+    // message, 40 and 28 columns wide. The longer hint is the other wording in that build, put in a captured empty prompt.
+    const hinted = (text: string): string => screen("working-empty.txt").replace(/❯\s*\n/, `❯\u00a0${text}\n`);
+
+    it("is an empty prompt, whose box still tells it from one with no hint", () => {
+      for (const hint of [
+        "Press up to edit queued messages",
+        "Press up to edit queued messages, Enter to send them now",
+      ]) {
+        assert.deepEqual(readAs(hinted(hint)), EMPTY);
+        assert.notEqual(boxOf(hinted(hint)), boxOf(screen("working-empty.txt")));
+      }
+    });
+
+    it("is an empty prompt on the captured screens, whole and cut by a narrow terminal", () => {
+      assert.match(screen("queue-hint.txt"), /❯\sPress up to edit queued messages\n/);
+      assert.deepEqual(readAs(screen("queue-hint.txt")), EMPTY);
+      assert.match(screen("queue-hint-cut.txt"), /❯\sPress up to edit queued m…\n/);
+      assert.deepEqual(readAs(screen("queue-hint-cut.txt")), EMPTY);
+      assert.deepEqual(readAs(hinted("Press up to edit queued messages, Enter to…")), EMPTY);
+    });
+
+    it("is a draft once a person's text is around it or part of it is gone", () => {
+      for (const text of [
+        "Press up to edit queued messages please",
+        "why does it say Press up to edit queued messages",
+        "Press up to edit",
+        "Press up to edit your notes…",
+        "…",
+      ]) {
+        assert.deepEqual(readAs(hinted(text)), draft(text));
+      }
+    });
+
+    it("is a draft in shell mode, where Claude Code draws no hint", () => {
+      const shell = hinted("Press up to edit queued messages").replace("❯\u00a0Press", "!\u00a0Press");
+      assert.deepEqual(readAs(shell), draft("! Press up to edit queued messages", false));
+    });
+  });
+
   it("treats a prompt line of spaces as empty", () => {
     assert.deepEqual(readAs(screen("empty.txt").replace(/❯\s*\n/, "❯    \n")), EMPTY);
   });

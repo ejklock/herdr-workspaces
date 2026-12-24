@@ -128,11 +128,6 @@ describe("a press of the input card", () => {
       sends: { type: "submitOther", text: "typed since", button: "queue", ...TARGET },
     },
     {
-      name: "a side of the switch",
-      press: (presses) => presses.setMode("queue"),
-      sends: { type: "setMode", terminal: "t2", mode: "queue" },
-    },
-    {
       name: "a queued message's Remove",
       press: (presses) => presses.removeQueued(4),
       sends: { type: "removeQueued", terminal: "t2", id: 4 },
@@ -182,7 +177,7 @@ describe("a key of the completion menu", () => {
   it("carries the text and what the menu follows", () => {
     const { presses, happened } = made();
     presses.menuKey("enter");
-    assert.deepEqual(happened, [card({ type: "menuKey", key: "enter", text: "hello", seen: SEEN })]);
+    assert.deepEqual(happened, [card({ type: "menuKey", terminal: "t1", key: "enter", text: "hello", seen: SEEN })]);
   });
 
   it("that is Esc is first told as the press's whole action, at the time the menu was looked at", () => {
@@ -190,7 +185,7 @@ describe("a key of the completion menu", () => {
     presses.menuKey("escape");
     assert.deepEqual(happened, [
       card({ type: "escapeTaken", at: 9 }),
-      card({ type: "menuKey", key: "escape", text: "hello", seen: SEEN }),
+      card({ type: "menuKey", terminal: "t1", key: "escape", text: "hello", seen: SEEN }),
     ]);
   });
 });

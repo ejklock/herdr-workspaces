@@ -131,7 +131,7 @@ function listed(model: ComposerModel, msg: Extract<HistoryMsg, { type: "listKey"
   if (route !== "enter") return [model, []];
   // Enter that no entry takes is the field's own Enter: the menu, which is closed while the list takes keys, leaves it to the card.
   const next = followed(model, msg.menu);
-  const [after, commands] = pressedKey(next.model, "enter", msg.text);
+  const [after, commands] = pressedKey(next.model, "enter", msg);
   return [after, [...next.reads, ...commands]];
 }
 

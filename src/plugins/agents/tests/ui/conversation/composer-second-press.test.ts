@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readClaudeCodePrompt } from "@herdr-ade/agent-claude-code";
 import { findNode } from "@herdr-ade/view-program/testing";
+import { layout } from "./bench-herdr.ts";
 import {
   afterTest,
   drawn,
@@ -61,11 +62,10 @@ const screenOf = (name: string): string => readFileSync(join(SCREENS, name), "ut
 type Mode = "idle" | "steer" | "queue";
 type Effect = "send" | "queue";
 
-/** What the agent does and what the switch says: the chat for an idle agent, or for a working one on Steer or on Queue. */
+/** What the agent does and what the person chose in Settings: the chat for an idle agent, or for a working one on Steer or on Queue. */
 async function chatIn(mode: Mode): Promise<Chat> {
-  const chat = await openChat(mode === "idle" ? "idle" : "working");
-  if (mode === "queue") click(chat, "Queue");
-  return chat;
+  if (mode === "queue") layout.options = { enter_while_working: "queue" };
+  return openChat(mode === "idle" ? "idle" : "working");
 }
 
 /** Clicks the Send button if one that works is drawn now, as a person can only click a button that is on the card. */
@@ -349,18 +349,19 @@ describe("a second press while the first send has not answered", () => {
 });
 
 describe("a press followed by typing before its command runs", () => {
-  it("sends nothing and keeps the card enabled, and a press after it sends what was typed once", async () => {
+  it("sends the text of the press, and a press after it sends what was typed since, each once", async () => {
     const chat = await chatIn("idle");
     type(chat, "hello");
     enter(chat);
     type(chat, "hello and more");
     await settled(chat);
-    assert.deepEqual(sends(), []);
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
+    assert.equal(fieldOf(chat).text, " and more");
     assert.equal(works(drawn(chat.view, chat.cx), "Send"), true);
     enter(chat);
-    await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    await drawnUntil(chat.view, chat.cx, () => sends().length > 1);
     await settled(chat);
-    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello and more"]]);
+    assert.deepEqual(sends().slice(1), [["send", chat.terminal, "--", " and more"]]);
   });
 });
 
@@ -452,7 +453,7 @@ function sendAnywayOfDrawnCard(chat: Chat): () => void {
 }
 
 describe("Send anyway once the agent's status changed since the last draw", () => {
-  it("queues the text, on Queue, drawn at rest and working by the press", async () => {
+  it("sends the text and queues none, on Queue, drawn at rest and working by the press", async () => {
     const chat = await heldCard(async () => {
       const opened = await chatIn("queue");
       listTerminals([opened.terminal], "idle");
@@ -463,8 +464,8 @@ describe("Send anyway once the agent's status changed since the last draw", () =
     listTerminals([chat.terminal], "working");
     press();
     await settled(chat);
-    assert.equal(worksCount(drawn(chat.view, chat.cx), "Send now"), 1);
-    assert.deepEqual(sends(), []);
+    assert.equal(worksCount(drawn(chat.view, chat.cx), "Send now"), 0);
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
   });
 });
 

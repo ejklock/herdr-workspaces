@@ -4,6 +4,7 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { findNode } from "@herdr-ade/view-program/testing";
+import { layout } from "./bench-herdr.ts";
 import {
   afterTest,
   drawn,
@@ -210,15 +211,6 @@ describe("the actions of the input card", () => {
 });
 
 describe("a draw the store never asks for", () => {
-  it("follows a click on the Steer and Queue switch, which changes nothing the store reports", async () => {
-    const chat = await openChat("working");
-    await quiet(chat);
-    const before = chat.cx.notifies;
-    click(chat, "Queue");
-    await drawnUntil(chat.view, chat.cx, () => chat.cx.notifies > before);
-    assert.ok(chat.cx.notifies > before, "the click asked for no draw");
-  });
-
   it("follows a click on a chip's x", async () => {
     const chat = await openChat();
     const body = findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "chat-card-body");
@@ -232,6 +224,32 @@ describe("a draw the store never asks for", () => {
   });
 });
 
+describe("what Enter does while the agent works", () => {
+  it("is chosen in Settings, so the card draws no Steer and no Queue button", async () => {
+    for (const mode of ["steer", "queue"]) {
+      layout.options = { enter_while_working: mode };
+      const chat = await openChat("working");
+      await quiet(chat);
+      const shown = drawn(chat.view, chat.cx);
+      assert.deepEqual(
+        ["Steer", "Queue"].filter((side) => works(shown, side)),
+        [],
+      );
+    }
+  });
+
+  it("follows a choice made while the chat is open, in what the field says and in what Enter does", async () => {
+    const chat = await openChat("working");
+    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).placeholder.includes("Enter to steer"));
+    layout.options = { enter_while_working: "queue" };
+    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).placeholder.includes("Enter to queue"));
+    type(chat, "after this");
+    enter(chat);
+    await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Send now"));
+    assert.deepEqual(sends(), []);
+  });
+});
+
 describe("the guards of the card's actions", () => {
   /** A second pane on a terminal whose draft the first pane holds, still before its session reported a conversation. */
   async function paneWithoutConversation(): Promise<Chat> {
@@ -242,9 +260,12 @@ describe("the guards of the card's actions", () => {
     return second;
   }
 
-  it("sends nothing on Enter or a paste while the pane has no conversation", async () => {
+  it("sends nothing on a paste while the pane has no conversation, and draws no field to press Enter in", async () => {
     const pane = await paneWithoutConversation();
-    enter(pane);
+    assert.equal(
+      findNode(drawn(pane.view, pane.cx), (node) => idOf(node) === "chat-field"),
+      undefined,
+    );
     fieldOf(pane).handlers.get("paste_other")?.({}, pane.cx);
     await drawnUntilStill(pane.view, pane.cx);
     assert.deepEqual(sends(), []);
@@ -252,7 +273,7 @@ describe("the guards of the card's actions", () => {
       hcCalls.some((call) => call[0] === "keys"),
       false,
     );
-    // The same Enter, once the conversation is drawn, does send: the refusal above was the missing conversation's.
+    // Enter, once the conversation is drawn, does send.
     await opened(pane);
     enter(pane);
     await drawnUntil(pane.view, pane.cx, () => sends().length > 0);

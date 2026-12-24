@@ -37,7 +37,7 @@
 # logs how long Claude Code takes to draw the prompt's box after a key and fails when that is more than half of the
 # composer's bound for waiting on it, and over a draft that ends in an empty line Send anyway puts the message after the
 # empty line, never joined to the draft's last word. On a held turn it then queues a message with Ctrl+Return and steers one
-# with Return: it fails unless the card shows the Steer and Queue switch only while the agent works, lists the queued message
+# with Return: it fails when the card has a Steer or a Queue button (the choice is in Settings > Look), and unless it lists the queued message
 # with Edit, Remove and Send now (card-queued.png) while the transcript holds no record of its text, the steered message
 # reaches the transcript during the turn (as the queue operation Claude Code records for it), and the queued one arrives as
 # one user line after it once the turn ended, with its row gone. A message queued on another held turn must be listed again
@@ -2192,10 +2192,6 @@ queued_row_gone() {
 chat_off
 chat_on
 card_button "Send" > /dev/null || { echo "the card has no Send button in the accessibility tree" >&2; exit 1; }
-if timeout 30 python3 /agents/atspi.py find "Steer" 1 > /dev/null 2>&1; then
-  echo "the card offers the Steer and Queue switch while the agent is idle" >&2
-  exit 1
-fi
 REPLIES_BEFORE=$(reply_count "$SECOND")
 xdotool type --delay 40 -- "$HELD_PROMPT"
 xdotool key Return
@@ -2204,9 +2200,12 @@ if ! wait_for "the card to show Stop while the agent works" 90 card_button "Stop
   exit 1
 fi
 for side in Steer Queue; do
-  wait_for "the card to show the $side side of the switch while the agent works" 30 card_button "$side" 1 || { echo "the card has no button named $side while the agent works" >&2; exit 1; }
+  if timeout 30 python3 /agents/atspi.py find "$side" 1 > /dev/null 2>&1; then
+    echo "the card has a button named $side while the agent works; the choice belongs to Settings > Look" >&2
+    exit 1
+  fi
 done
-echo "card: the Steer and Queue switch is in the accessibility tree while the agent works, and not while it is idle"
+echo "card: no Steer or Queue button is in the accessibility tree while the agent works"
 
 xdotool type --delay 40 -- "$QUEUE_TEXT"
 xdotool key ctrl+Return
@@ -2284,7 +2283,6 @@ ENDING_TEXT="Sent with hc send to end the held turn."
 xdotool type --delay 40 -- "$HELD_PROMPT"
 xdotool key Return
 wait_for "the card to show Stop for the second held turn" 90 card_button "Stop" 1 || { echo "the card never showed Stop for the second held turn" >&2; exit 1; }
-wait_for "the card to show the Queue side of the switch" 30 card_button "Queue" 1 || { echo "the card has no Queue button while the agent works" >&2; exit 1; }
 xdotool type --delay 40 -- "$AWAY_TEXT"
 xdotool key ctrl+Return
 chat_off

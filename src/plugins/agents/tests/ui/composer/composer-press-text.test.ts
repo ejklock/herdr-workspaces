@@ -4,7 +4,8 @@
 // whoever presses and however late the press arrives. `hc` is the one fake: the program outside the process.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { Composer, type HcAnswer, type SendMode } from "#ui/composer/store.ts";
+import type { SendMode } from "#kernel/options.ts";
+import { Composer, type HcAnswer } from "#ui/composer/store.ts";
 import type { Status } from "#chat-view/state.ts";
 
 const OK: HcAnswer = { code: 0, stdout: "", stderr: "" };
@@ -19,7 +20,9 @@ function setup() {
   const calls: string[][] = [];
   const answers: { next: (args: string[]) => Promise<HcAnswer> } = { next: async () => OK };
   const announced = { count: 0 };
+  const chosen: { mode: SendMode } = { mode: "steer" };
   const composer = new Composer({
+    sendMode: () => chosen.mode,
     promptReader: () => undefined,
     now: () => 1000,
     pickFiles: async () => null,
@@ -43,7 +46,7 @@ function setup() {
     answers.next = () => waiting;
     return release;
   };
-  return { composer, calls, answers, hold, announced };
+  return { composer, calls, answers, hold, announced, chosen };
 }
 
 type Made = ReturnType<typeof setup>;
@@ -92,7 +95,7 @@ describe("a press the store has already answered", () => {
   for (const { mode, producer, effect } of working) {
     it(`${producer} of a text ${effect === "queue" ? "queued" : "sent"} while the agent works on ${mode}, pressed again, ${effect === "queue" ? "queues" : "sends"} nothing more and stops nothing`, async () => {
       const made = setup();
-      made.composer.setMode("t1", mode);
+      made.chosen.mode = mode;
       made.composer.edit("t1", "later");
       await pressed(made, producer, "later", "working");
       await pressed(made, producer, "later", "working");
@@ -132,30 +135,31 @@ describe("a press the store has already answered", () => {
   });
 });
 
-describe("a press whose text is no longer the draft", () => {
+describe("a press whose text is no longer the whole draft", () => {
   for (const producer of PRODUCERS) {
-    it(`${producer} sends nothing when more was typed after it, keeps the card enabled, and a press with the new text sends once`, async () => {
+    it(`${producer} sends its text when more was typed after it, keeps the rest, and a press with the rest sends that once`, async () => {
       const made = setup();
       made.composer.edit("t1", "hello");
       made.composer.edit("t1", "hello and more");
       await pressed(made, producer, "hello", "idle");
-      assert.deepEqual(made.calls, []);
-      assert.equal(made.composer.draft("t1"), "hello and more");
+      assert.deepEqual(sendsOf(made.calls), [["send", "t1", "--", "hello"]]);
+      assert.equal(made.composer.draft("t1"), " and more");
       assert.equal(made.composer.card("t1", "idle").enabled, true);
-      await pressed(made, producer, "hello and more", "idle");
-      assert.deepEqual(sendsOf(made.calls), [["send", "t1", "--", "hello and more"]]);
+      await pressed(made, producer, " and more", "idle");
+      assert.deepEqual(sendsOf(made.calls).slice(1), [["send", "t1", "--", " and more"]]);
       assert.equal(made.composer.draft("t1"), "");
     });
 
-    it(`${producer} queues nothing when more was typed after it while the agent works`, async () => {
+    it(`${producer} queues its text, or steers with it, when more was typed after it while the agent works, and keeps the rest`, async () => {
       const made = setup();
-      made.composer.setMode("t1", "queue");
+      made.chosen.mode = "queue";
       made.composer.edit("t1", "later and more");
       await pressed(made, producer, "later", "working");
-      assert.equal(made.composer.draft("t1"), "later and more");
+      const steers = producer === "submitOther";
+      assert.equal(made.composer.draft("t1"), " and more");
       assert.equal(made.composer.card("t1", "working").enabled, true);
-      assert.deepEqual(queuedTexts(made.composer), []);
-      assert.deepEqual(made.calls, []);
+      assert.deepEqual(queuedTexts(made.composer), steers ? [] : ["later"]);
+      assert.deepEqual(sendsOf(made.calls), steers ? [["send", "t1", "--", "later"]] : []);
     });
   }
 
@@ -230,7 +234,7 @@ describe("a press of the button the card no longer shows", () => {
   for (const { mode, effect } of working) {
     it(`the second press of Send, carrying the emptied draft, ${effect === "queue" ? "queues" : "sends"} nothing more and stops nothing, the agent working on ${mode}`, async () => {
       const made = setup();
-      made.composer.setMode("t1", mode);
+      made.chosen.mode = mode;
       made.composer.edit("t1", "later");
       await pressed(made, "press", "later", "working");
       await pressed(made, "press", "", "working");
@@ -241,7 +245,7 @@ describe("a press of the button the card no longer shows", () => {
 
     it(`the second press of Send for attached files alone ${effect === "queue" ? "queues" : "sends"} nothing more and stops nothing, the agent working on ${mode}`, async () => {
       const made = setup();
-      made.composer.setMode("t1", mode);
+      made.chosen.mode = mode;
       await made.composer.attach("t1", ["/f/a.txt"]);
       await pressed(made, "press", "", "working");
       await pressed(made, "press", "", "working");

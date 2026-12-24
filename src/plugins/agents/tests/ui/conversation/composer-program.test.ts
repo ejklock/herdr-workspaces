@@ -63,6 +63,7 @@ function holdingStore(reply = answered) {
     pickFiles: async () => null,
     sizeOf: async () => 12,
     isLocal: () => true,
+    sendMode: () => "steer",
     promptReader: () => undefined,
     after: () => undefined,
     now: () => 0,
@@ -203,7 +204,7 @@ describe("a send of the card on the root program", () => {
     assert.equal(sends(calls).length, 1);
   });
 
-  it("sends nothing for a press whose text was typed over before its command ran, and leaves the card enabled", async () => {
+  it("sends the text of the press when more was typed before its command ran, and keeps the rest in the card", async () => {
     const { store, calls, release } = holdingStore();
     const chat = mounted(store);
     await settled(chat.host);
@@ -211,10 +212,10 @@ describe("a send of the card on the root program", () => {
     chat.sender.send?.(submit);
     store.composer.edit("t1", "hello and more");
     await settled(chat.host);
-    assert.deepEqual(sends(calls), []);
+    assert.deepEqual(sends(calls), [["send", "t1", "--", "hello"]]);
     release();
     await settled(chat.host);
-    assert.equal(store.composer.draft("t1"), "hello and more");
+    assert.equal(store.composer.draft("t1"), " and more");
     assert.equal(store.composer.card("t1", "idle").enabled, true);
   });
 
@@ -237,7 +238,7 @@ describe("a send of the card on the root program", () => {
     const chat = mounted(store);
     await settled(chat.host);
     const rendersBefore = chat.host.renders;
-    chat.sender.send?.({ type: "setMode", terminal: "t1", mode: "queue" });
+    chat.sender.send?.({ type: "removeQueued", terminal: "t1", id: 9 });
     await settled(chat.host);
     assert.equal(chat.host.renders, rendersBefore + 1);
   });

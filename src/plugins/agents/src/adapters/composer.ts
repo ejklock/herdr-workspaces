@@ -36,7 +36,6 @@ export type ComposerStore = Pick<
   | "sendQueuedNow"
   | "interrupt"
   | "pasteWithoutText"
-  | "setMode"
   | "editQueued"
   | "removeQueued"
   | "choose"
@@ -93,10 +92,6 @@ export function composerAdapters(
     "composer.pasteWithoutText": (c) => detached(report, c.type, store.pasteWithoutText(c.terminal)),
     "composer.choose": (c) => detached(report, c.type, store.choose(c.terminal)),
     "composer.drop": (c) => detached(report, c.type, store.attach(c.terminal, c.paths)),
-    "composer.setMode": (c) => {
-      store.setMode(c.terminal, c.mode);
-      return CHANGED;
-    },
     "composer.editQueued": (c) => {
       store.editQueued(c.terminal, c.id);
       return CHANGED;
@@ -203,10 +198,12 @@ export function fieldAdapters(
       field.remake(c.placeholder);
       return CHANGED;
     },
-    "composer.enterKey": ({ text }) => ({
-      type: "composer",
-      msg: { type: "submit", text, button: entered.button(), ...entered.target() },
-    }),
+    "composer.enterKey": ({ terminal, text }) => {
+      const target = entered.target();
+      // The chat turned to another terminal since the press, whose draft may start with the same text.
+      if (target.terminal !== terminal) return undefined;
+      return { type: "composer", msg: { type: "submit", text, button: entered.button(), ...target } };
+    },
   };
 }
 
@@ -390,8 +387,6 @@ export function composerFieldSource(field: ComposerField, seat: FieldSeat): Sour
           seat.edited(text);
           send({ type: "composer", msg: { type: "fieldChanged", terminal: field.holds(), text, menu: seat.menu() } });
         },
-        submitted: (shift, text) =>
-          send({ type: "composer", msg: { type: "fieldSubmitted", shift, text, menu: seat.menu() } }),
         focused: (focused) => send({ type: "composer", msg: { type: "fieldFocused", focused } }),
         pastedOther: () => send({ type: "composer", msg: { type: "pasteWithoutText", terminal: seat.terminal() } }),
       }),

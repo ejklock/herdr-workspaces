@@ -23,6 +23,7 @@ import {
 import {
   begin,
   click,
+  dispatch,
   enterWithModifier,
   fieldOf,
   freshTerminal,
@@ -188,7 +189,7 @@ function press(chat: Chat, key: Key, frame: ElementNode, paneView: PaneView | un
   const field = fields.find((candidate) => holderOf(candidate) === keyboard.holder);
   if (field === undefined) return;
   if (key === "Esc") onRoot(frame, "on_key_down")({ keystroke: "escape" }, chat.cx);
-  else if (key === "Enter") field.handlers.get("submit")?.({ shift: false }, chat.cx);
+  else if (key === "Enter") dispatch(frame, "chat-card.send", chat.cx);
   else {
     field.text += "x";
     field.handlers.get("change")?.({}, chat.cx);

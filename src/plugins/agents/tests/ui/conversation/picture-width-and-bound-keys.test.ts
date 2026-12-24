@@ -224,7 +224,7 @@ describe("two copies of the chat in one process", () => {
       perOwner[owner] = (perOwner[owner] ?? 0) + 1;
     }
     assert.deepEqual(perOwner, {
-      "chat-card": 1,
+      "chat-card": 2,
       "chat-completion-menu": 5,
       "chat-input-history": 2,
       "chat-request-card": 17,

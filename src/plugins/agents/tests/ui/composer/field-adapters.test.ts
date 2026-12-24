@@ -25,7 +25,7 @@ function run(adapters: ReturnType<typeof fieldAdapters>, command: FieldCommand):
 const COMMANDS: readonly FieldCommand[] = [
   { type: "composer.fillField", terminal: "t1" },
   { type: "composer.remakeField", placeholder: "Message" },
-  { type: "composer.enterKey", text: "hello" },
+  { type: "composer.enterKey", terminal: "t1", text: "hello" },
 ];
 
 describe("the adapters of the field's commands", () => {
@@ -78,7 +78,16 @@ describe("the adapters of the field's commands", () => {
   it("answers Enter the menu left with the text the field held at the press and what is read as the command runs", () => {
     const adapters = fieldAdapters(recordingField().field, { draft: () => "" }, entered);
     const msg = { type: "submit", text: "hello", button: "stop", terminal: "t1", status: "working" };
-    assert.deepEqual(run(adapters, { type: "composer.enterKey", text: "hello" }), { type: "composer", msg });
+    assert.deepEqual(run(adapters, { type: "composer.enterKey", terminal: "t1", text: "hello" }), {
+      type: "composer",
+      msg,
+    });
+  });
+
+  it("drops an Enter pressed for another terminal than the one the card acts for by then", () => {
+    const adapters = fieldAdapters(recordingField().field, { draft: () => "hello there" }, entered);
+    for (const terminal of ["t2", undefined])
+      assert.equal(run(adapters, { type: "composer.enterKey", terminal, text: "hello" }), undefined);
   });
 });
 
@@ -140,17 +149,6 @@ describe("the field as a source of messages", () => {
     ]);
   });
 
-  it("sends Enter with the text the field held and what the menu follows, with Shift or without", () => {
-    const heard = heardFrom((listener) => {
-      listener.submitted(false, "hello");
-      listener.submitted(true, "hello\n");
-    });
-    assert.deepEqual(heard, [
-      { type: "composer", msg: { type: "fieldSubmitted", shift: false, text: "hello", menu: FOLLOWED } },
-      { type: "composer", msg: { type: "fieldSubmitted", shift: true, text: "hello\n", menu: FOLLOWED } },
-    ]);
-  });
-
   it("sends the keyboard gained and lost", () => {
     const heard = heardFrom((listener) => {
       listener.focused(true);
@@ -177,17 +175,6 @@ describe("the field as a source of messages", () => {
     }).start((msg) => void heard.push(msg), host);
     recording.heard()?.pastedOther();
     assert.deepEqual(heard, [{ type: "composer", msg: { type: "pasteWithoutText", terminal: undefined } }]);
-  });
-
-  it("sends a change and an Enter of the same frame as two messages, the change first", () => {
-    const heard = heardFrom((listener) => {
-      listener.changed("hello");
-      listener.submitted(false, "hello");
-    });
-    assert.deepEqual(
-      heard.map((msg) => (msg.type === "composer" ? msg.msg.type : msg.type)),
-      ["fieldChanged", "fieldSubmitted"],
-    );
   });
 
   it("hears the field no more once stopped", () => {

@@ -2,6 +2,6 @@
   "extends": "./tsconfig.json",
   "compilerOptions": { "types": ["node"], "rootDir": ".", "noEmit": true },
   "files": [],
-  "include": ["tests/**/*.ts", "src/vendor/highlight.d.ts"],
+  "include": ["tests/**/*.ts", "tests-heavy/**/*.ts", "src/vendor/highlight.d.ts"],
   "exclude": []
 }

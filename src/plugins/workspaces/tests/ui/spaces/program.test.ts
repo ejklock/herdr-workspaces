@@ -641,6 +641,32 @@ describe("the terminals no space holds", () => {
     ]);
   });
 
+  it("names the space of the terminal's folder on its add button and adds it there, whichever space is shown", () => {
+    const { host, commands } = start({
+      spaces: [space("s1", { active: true }), space("s2", { name: "notes" })],
+      panes: [pane("s2", { cwd: "/work/api" })],
+      terminals,
+    });
+    const add = byId(host, "unplaced-add-t1");
+    assert.deepEqual(add?.calls.find(({ name }) => name === "tooltip")?.args, ["Add to notes"]);
+    fire(add, "on_click");
+    host.settle();
+    assert.deepEqual(only(commands, "placeTerminal"), [
+      { type: "placeTerminal", args: ["label", "t1", "herdr.space=s2"], spaceId: "s2" },
+    ]);
+  });
+
+  it("adds a terminal to its project's space when that space shows only a chat", () => {
+    const { host } = start({
+      spaces: [space("s1", { active: true }), space("s2", { name: "api" })],
+      panes: [pane("s2", { pane: "c1", terminal: null, mod: "chat-view", cwd: undefined })],
+      terminals: [...terminals, { address: "t9", state: "live", labels: {}, cwd: "/work/api" }],
+      chatPanes: [["c1", "t9"]],
+    });
+    const add = byId(host, "unplaced-add-t1");
+    assert.deepEqual(add?.calls.find(({ name }) => name === "tooltip")?.args, ["Add to api"]);
+  });
+
   it("closes a terminal through Herdr", () => {
     const { host, commands } = start({ spaces: [space("s1", { active: true })], terminals });
     fire(byId(host, "unplaced-close-t1"), "on_click");

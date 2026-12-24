@@ -80,10 +80,11 @@ WINDOW_W=1440
 WINDOW_H=900
 # Settings > Look: the dialog sits in the middle of the window, over it dimmed, and its corner is the first pure white
 # pixel down the middle of a shot and then along a row below it (the light appearance's dialog is white). "Agent cards"
-# is the layout's last option, under the chat's look, width, sub-agents and tool calls, so its row follows the heights of
-# the descriptions above it: a choice is found by clicking a short range of rows at a few places along the row, away from
+# is the layout's last option, under the five of the chat, below the dialog's fold: the wheel turned CARDS_NOTCHES down
+# brings it into view, where its row follows the heights of the descriptions above it. A choice is found by clicking a short range of rows at a few places along the row, away from
 # every other control, until the app's settings.json keeps it (offsets from the dialog's corner, Herdr 0.1.21).
-CARDS_ROW_TRIES="600 596 604 592 608 588 612"
+CARDS_NOTCHES=2
+CARDS_ROW_TRIES="528 524 532 520 536 516 540"
 ACTIVITY_X_TRIES="790 772 808 754"
 TASK_X_TRIES="660 645 675 630 690"
 DIALOG_TOP=""
@@ -236,12 +237,20 @@ close_look() {
   point "${AWAY_POINT[@]}"
 }
 
-# choose_agent_cards <task|activity> <shot name> <x tries> <row tries>: opens Settings > Look and clicks at each x offset of
+# choose_agent_cards <task|activity> <shot name> <x tries> <row tries>: opens Settings > Look, scrolls to the row and clicks at each x offset of
 # each row offset from the dialog's corner until settings.json keeps the style; prints "<x> <row>" of the click that
 # worked, or nothing when none did.
 choose_agent_cards() {
   local value=$1 name=$2 xs=$3 rows=$4 x row
   open_look "$name" >&2
+  point $((DIALOG_LEFT + 500)) $((DIALOG_TOP + 300))
+  for _ in $(seq "$CARDS_NOTCHES"); do
+    xdotool click 5
+    sleep 0.15
+  done
+  sleep 0.5
+  $H shot "$SHOTS/$name-scrolled.png" > /dev/null
+  echo "shot: $SHOTS/$name-scrolled.png" >&2
   for row in $rows; do
     for x in $xs; do
       click_at $((DIALOG_LEFT + x)) $((DIALOG_TOP + row))

@@ -70,8 +70,10 @@ import {
   LIST_BINDINGS,
   LIST_PANE_BINDINGS,
   MENU_BINDINGS,
+  SEND_BINDING,
   sendOtherBinding,
 } from "#ui/composer/view/card.ts";
+import { sendMode } from "#kernel/options.ts";
 import { fieldPlaceholder, SharedComposer } from "#ui/composer/store.ts";
 import { linkImages } from "#adapters/images.ts";
 import { LaterActions, startLooking, type LookTask } from "#chat-view/looks.ts";
@@ -79,6 +81,8 @@ import { isHostCopy } from "#chat-view/host.ts";
 import { FocusWatch, KeyboardWatch } from "#chat-view/scroll.ts";
 import { shownTerminalOf } from "#chat-view/shown.ts";
 import type { StatusLists } from "#chat-view/state.ts";
+import { BlockSlots } from "#ui/blocks/slots.ts";
+import { makeBlock, type BlockEntity } from "#ui/blocks/view/block-view.ts";
 import { ClockSlots } from "#ui/clocks/slots.ts";
 import { makeClockText, type ClockEntity } from "#ui/clocks/view/clock-text.ts";
 import { clocksAdapters } from "#adapters/clocks.ts";
@@ -153,6 +157,7 @@ function sharedComposer(): SharedComposer {
     clipboard: new SystemClipboard({ exec, platform: () => window()?.platform, appHome, now: () => Date.now() }),
     isLocal: (terminal) => shownTerminalOf({ terminal, terminals: reads.rows(), local: localHere })?.local,
     promptReader: reads.promptReader,
+    sendMode: () => sendMode(layoutOptions()),
     after: (milliseconds, action) => later.after(milliseconds, action),
     now: () => Date.now(),
   });
@@ -181,8 +186,8 @@ function lookAtQueue(cx: AsyncContext): LookTask {
 }
 
 /**
- * Binds the keys of the completion menu, the sub-agents' list, the request card and the history, and the key of the send
- * Enter does not do, on the first call; later calls bind nothing.
+ * Binds Enter, the keys of the completion menu, the sub-agents' list, the request card and the history, and the key of the
+ * send Enter does not do, on the first call; later calls bind nothing.
  *
  * @param {AsyncContext} cx - The view's context.
  * @param {boolean} macOS - Whether the window runs on macOS, which says which key does the other send.
@@ -190,7 +195,15 @@ function lookAtQueue(cx: AsyncContext): LookTask {
 function bindKeysOnce(cx: AsyncContext, macOS: boolean): void {
   if (!menuKeysBound) {
     menuKeysBound = true;
-    cx.bind_keys([...MENU_BINDINGS, ...LIST_BINDINGS, ...LIST_PANE_BINDINGS, ...REQUEST_BINDINGS, ...HISTORY_BINDINGS]);
+    // Of two bindings of one key that are both live, the later one wins.
+    cx.bind_keys([
+      SEND_BINDING,
+      ...MENU_BINDINGS,
+      ...LIST_BINDINGS,
+      ...LIST_PANE_BINDINGS,
+      ...REQUEST_BINDINGS,
+      ...HISTORY_BINDINGS,
+    ]);
   }
   if (!sendKeyBound) {
     sendKeyBound = true;
@@ -215,6 +228,34 @@ function makeOwnField(submitted: (text: string) => void): TextareaState {
 }
 
 /**
+ * Has the small views of the blocks match the draw just made, from a task right after it: Herdr refuses to make a view, or to
+ * have one drawn again, while drawing. The chat is drawn again only to mount new ones.
+ *
+ * @param {BlockSlots<BlockEntity, Element>} blocks - The slots the draw asked for its blocks.
+ * @param {AsyncContext} cx - The chat's context.
+ * @param {(message: string) => void} report - Where the line about a view that could not be made is written.
+ */
+function settleBlocksAfterDraw(
+  blocks: BlockSlots<BlockEntity, Element>,
+  cx: AsyncContext,
+  report: (message: string) => void,
+): void {
+  if (!blocks.due()) return;
+  cx.timer.after(0, () => {
+    try {
+      const made = blocks.settle({
+        make: (draw) => makeBlock(cx, draw),
+        refresh: ({ entity }) => cx.notify(entity),
+      });
+      if (made) cx.notify();
+    } catch (error) {
+      report(`A block's view could not be made or drawn again: ${String(error)}`);
+      cx.notify();
+    }
+  });
+}
+
+/**
  * The chat pane's view: each copy's look at the agents' queues and, in a chat pane, the root program, whose handles it
  * makes and releases. The hidden copy of the layout only
  * looks: it draws nothing, holds no pane and never takes the keyboard.
@@ -227,10 +268,12 @@ export default class ChatView extends View {
   private keyboard: KeyboardHandles | undefined;
   /** The small views of the words that move with the clock; undefined for the hidden copy, which draws none. */
   private clocks: ClockSlots<ClockEntity> | undefined;
+  /** The small views of the conversation's blocks; undefined for the hidden copy, which draws none. */
+  private blocks: BlockSlots<BlockEntity, Element> | undefined;
   private mounted: ProgramCopy | undefined;
   /**
    * Settles the keyboard of a field the draw just made was the first to attach, and sends the ask for the keyboard that
-   * draw is to give, if it is; undefined for the hidden copy.
+   * draw is to give, if it is, and has the small views of the blocks match that draw; undefined for the hidden copy.
    */
   private afterDraw: (() => void) | undefined;
   /** Drops what this copy claims of the panes; undefined for the hidden copy, which claims none. */
@@ -246,7 +289,7 @@ export default class ChatView extends View {
     const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
     const link = linkSession({ hc, adapterFor: adapterChooser(runners, clock, exec), exec, clock });
     const images = linkImages({ runners, exec, writeTextFile, appHome, token: uniqueName, sleep: clock.sleep });
-    const field = makeComposerField(fieldPlaceholder({ switchable: false, mode: "steer" }, "", ""), FIELD_MAX_ROWS);
+    const field = makeComposerField(fieldPlaceholder({ queueable: false, mode: "steer" }, "", ""), FIELD_MAX_ROWS);
     const macOS = window()?.platform === "macos";
     const focusWatch = new FocusWatch();
     const paneToken = uniqueName();
@@ -270,10 +313,12 @@ export default class ChatView extends View {
     const parts = { frame, asks, session: link.session, keyboard, composer: store.composer };
     const between = betweenDraws({ ...parts, field, fieldNow, statusLists });
     const clocks = new ClockSlots<ClockEntity>();
+    const blocks = new BlockSlots<BlockEntity, Element>();
     const pressed = { ...parts, between, clock };
     const handles: ChatHandles = {
       ...pressed,
       clocks,
+      blocks,
       focusWatch,
       rows: new DrawnRows({ session: link.session, layoutOptions, pinnedFor: pinnedBy(given) }),
       sizes: new MeasuredSizes(),
@@ -355,11 +400,13 @@ export default class ChatView extends View {
       if (settle !== undefined) {
         cx.timer.after(0, () => settleField(settle, keyboardDeps, frame.model.ownPane.own));
       }
+      settleBlocksAfterDraw(blocks, cx, (message) => log.write("chat-view", message));
       const seq = between.askDrawn();
       if (seq !== undefined) cx.timer.after(0, () => frame.send({ type: "keyboard", msg: { type: "drawn", seq } }));
     };
     this.keyboard = keyboard;
     this.clocks = clocks;
+    this.blocks = blocks;
     // Armed after what can throw above, so a copy that fails to start leaves no timer, and before the program starts, so
     // a queued message can go out before the first draw.
     this.queueLook = lookAtQueue(cx);
@@ -454,6 +501,7 @@ export default class ChatView extends View {
     this.leavePanes?.();
     this.queueLook?.cancel();
     this.clocks?.clear();
+    this.blocks?.clear();
     this.leaveConversation?.();
     if (this.keyboard !== undefined) for (const handle of Object.values(this.keyboard)) handle.release();
   }

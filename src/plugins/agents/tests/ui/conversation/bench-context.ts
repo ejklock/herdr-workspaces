@@ -20,6 +20,8 @@ type SmallEntity = { set_props(): void; release(): boolean; toString(): string }
 export type BenchChild = {
   readonly entity: SmallEntity;
   readonly view: SmallView;
+  /** The name its props give it, which says what it draws: "clock-1", "block-1". */
+  readonly name: string;
   readonly cx: BenchContext;
   releases: number;
 };
@@ -27,7 +29,8 @@ export type BenchChild = {
 /** What the chat view is given as its context, and how many times it asked for a draw. */
 export type BenchContext = {
   notifies: number;
-  notify(): void;
+  /** Asks for a draw of the view, or of a small view it made, which the small view counts. */
+  notify(target?: SmallEntity): void;
   phase(): string;
   timer: { after(ms: number, handler: Tick): Handle; every(ms: number, handler: Tick): Handle };
   spawn(body: (cx: unknown) => unknown): Handle;
@@ -38,7 +41,7 @@ export type BenchContext = {
   bind_keys(bindings: readonly BoundKey[]): void;
   /** Every small view the context made, in order. */
   readonly children: BenchChild[];
-  "new"(Class: new () => SmallView, props?: unknown): SmallEntity;
+  "new"(Class: new () => SmallView, props?: { readonly name: string }): SmallEntity;
 };
 
 /** A key binding a view asked the app for. */
@@ -91,8 +94,9 @@ export function makeContext(): BenchContext & { cancelAll(): void } {
   };
   const cx: BenchContext & { cancelAll(): void } = {
     notifies: 0,
-    notify: () => {
-      cx.notifies += 1;
+    notify: (target) => {
+      const asked = cx.children.find((child) => child.entity === target)?.cx ?? cx;
+      asked.notifies += 1;
     },
     phase: () => "task",
     timer: {
@@ -139,7 +143,13 @@ export function makeContext(): BenchContext & { cancelAll(): void } {
           return true;
         },
       };
-      const child: BenchChild = { entity, view: madeByHost(() => new Class()), cx: own, releases: 0 };
+      const child: BenchChild = {
+        entity,
+        view: madeByHost(() => new Class()),
+        name: props?.name ?? "",
+        cx: own,
+        releases: 0,
+      };
       child.view.init?.(props, own);
       cx.children.push(child);
       stops.push(own.cancelAll);

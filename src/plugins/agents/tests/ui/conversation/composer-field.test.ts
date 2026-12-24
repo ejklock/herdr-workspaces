@@ -3,6 +3,7 @@
 // reads the text it was set to, the keyboard it was given and whether it was let go.
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import type { RecordedField } from "./bench-base.ts";
 import {
   drawn,
@@ -25,9 +26,13 @@ import {
   quiet,
   sends,
   type,
+  drawnWhole,
+  says,
   works,
   type Chat,
+  idOf,
 } from "./card-driver.ts";
+import { boundKeys } from "./bench-context.ts";
 
 const { listedAgents, terminals } = await import("./bench-herdr.ts");
 
@@ -42,6 +47,10 @@ async function becomes(chat: Chat, status: string, placeholder: string): Promise
   await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).placeholder === placeholder);
   assert.equal(fieldOf(chat).placeholder, placeholder);
 }
+
+/** Whether the card's status line says the agent works, whatever the field holds. */
+const showsWorking = (tree: ElementNode): boolean =>
+  findNode(tree, (node) => idOf(node) === "chat-card-status-working") !== undefined;
 
 /** Makes the app report the status for the chat's terminal, draws once, and answers the field the chat made for it. */
 async function remadeFor(chat: Chat, status: string): Promise<RecordedField> {
@@ -70,7 +79,7 @@ describe("what the field holds when a terminal is shown", () => {
 });
 
 describe("what the field says while empty", () => {
-  it("is the idle line while no switch applies, and the steer line once the agent works", async () => {
+  it("is the idle line while the agent is idle, and the steer line once the agent works", async () => {
     const chat = await openChat("idle");
     assert.equal(fieldOf(chat).placeholder, IDLE_PLACEHOLDER);
     await becomes(chat, "working", WORKING_PLACEHOLDER);
@@ -222,7 +231,7 @@ describe("what the field says while empty", () => {
     type(chat, "half a thought");
     const kept = fieldOf(chat);
     listTerminals([chat.terminal], "working");
-    await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Queue"));
+    await drawnUntil(chat.view, chat.cx, () => showsWorking(drawn(chat.view, chat.cx)));
     await quiet(chat);
     assert.equal(fieldOf(chat), kept);
     assert.equal(kept.released, false);
@@ -234,14 +243,25 @@ describe("what the field says while empty", () => {
 });
 
 describe("Enter in the field", () => {
-  it("does not send with Shift held", async () => {
+  it("is the card's before it is the field's, so no line break is put in, and Shift and Enter stays the field's", () => {
+    const enters = boundKeys.filter(
+      ({ context, keystroke }) => context.endsWith("> Input") && keystroke.endsWith("enter"),
+    );
+    assert.deepEqual(
+      enters.filter(({ context }) => context.startsWith("ChatCardField")).map(({ keystroke }) => keystroke),
+      ["enter", "ctrl-enter"],
+    );
+    // The later of two live bindings of one key wins, so an open menu or list takes Enter before the card.
+    assert.equal(enters[0]?.context, "ChatCardField > Input");
+  });
+
+  it("empties the field and shows the message before the send ends", async () => {
     const chat = await openChat();
     type(chat, "hello");
-    fieldOf(chat).handlers.get("submit")?.({ shift: true }, chat.cx);
-    await quiet(chat);
-    assert.deepEqual(sends(), []);
-    assert.equal(fieldOf(chat).text, "hello");
     enter(chat);
+    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).text === "");
+    assert.equal(fieldOf(chat).text, "");
+    assert.ok(says(drawnWhole(chat), "hello"), "the message is not in the conversation");
     await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
     await quiet(chat);
     assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
@@ -249,41 +269,41 @@ describe("Enter in the field", () => {
 });
 
 describe("a press followed by typing before its command runs", () => {
-  it("sends nothing for Enter, leaves what was typed in the field, and sends it on the next Enter", async () => {
+  it("sends the text of the Enter, leaves what was typed since in the field, and sends that on the next Enter", async () => {
     const chat = await openChat();
     type(chat, "hello");
     enter(chat);
     type(chat, "hello and more");
     await quiet(chat);
-    assert.deepEqual(sends(), []);
-    assert.equal(fieldOf(chat).text, "hello and more");
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
+    assert.equal(fieldOf(chat).text, " and more");
     assert.equal(works(drawn(chat.view, chat.cx), "Send"), true);
     enter(chat);
-    await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    await drawnUntil(chat.view, chat.cx, () => sends().length > 1);
     await quiet(chat);
-    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello and more"]]);
+    assert.deepEqual(sends().slice(1), [["send", chat.terminal, "--", " and more"]]);
   });
 
-  it("sends nothing for the Send button, leaves what was typed in the field, and keeps the button working", async () => {
+  it("sends the text of the Send button's press, leaves what was typed since in the field, and keeps the button working", async () => {
     const chat = await openChat();
     type(chat, "hello");
     click(chat, "Send");
     type(chat, "hello and more");
     await quiet(chat);
-    assert.deepEqual(sends(), []);
-    assert.equal(fieldOf(chat).text, "hello and more");
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
+    assert.equal(fieldOf(chat).text, " and more");
     assert.equal(works(drawn(chat.view, chat.cx), "Send"), true);
   });
 
-  it("queues nothing for Cmd or Ctrl and Enter while the agent works, and leaves what was typed in the field", async () => {
+  it("queues the text of Cmd or Ctrl and Enter while the agent works, and leaves what was typed since in the field", async () => {
     const chat = await openChat("working");
     type(chat, "later");
     enterWithModifier(chat);
     type(chat, "later and more");
     await quiet(chat);
-    assert.equal(works(drawn(chat.view, chat.cx), "Send now"), false);
+    assert.equal(works(drawn(chat.view, chat.cx), "Send now"), true);
     assert.deepEqual(sends(), []);
-    assert.equal(fieldOf(chat).text, "later and more");
+    assert.equal(fieldOf(chat).text, " and more");
   });
 
   it("switches the card's Send off from the press, before the store has started the send", async () => {

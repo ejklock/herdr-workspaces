@@ -107,10 +107,17 @@ describe("a look at the pane list", () => {
     buttons: undefined,
     unsaved: false,
     placed: [],
+    machines: [{ name: null, layout: "ready" }],
     ...over,
   });
   const noChat = seenWith({ panes: PANES.slice(0, 2) });
   const forget = (...panes: string[]) => ({ type: "chats.forget", panes });
+  /** What is listed while a chat pane of the machine "dev" is known and not listed. */
+  const remote = (panes: readonly PaneRow[]) => seenWith({ panes, chats: new Map([["dev/c1", "dev/t3"]]) });
+  const machines = (layout: string) => [
+    { name: null, layout: "ready" },
+    { name: "dev", layout },
+  ];
   const cases = [
     ["asks for nothing when nothing changed", initialModel, looked(), []],
     ["shares the buttons that changed", initialModel, looked({ buttons }), [{ type: "buttons.share", buttons }]],
@@ -126,6 +133,48 @@ describe("a look at the pane list", () => {
       "forgets nothing while no pane is listed",
       initialModel,
       looked({ seen: seenWith({ panes: [] }), unsaved: true }),
+      [],
+    ],
+    [
+      "forgets nothing of another machine whose layout is still loading",
+      initialModel,
+      looked({ seen: remote([row("p1", "t1")]), machines: machines("loading") }),
+      [],
+    ],
+    [
+      "forgets nothing of another machine that went away",
+      initialModel,
+      looked({ seen: remote([row("p1", "t1")]), machines: machines("unavailable") }),
+      [],
+    ],
+    [
+      "forgets nothing of another machine that is not listed yet",
+      initialModel,
+      looked({ seen: remote([row("p1", "t1")]) }),
+      [],
+    ],
+    [
+      "forgets nothing of another machine that is ready with no pane listed",
+      initialModel,
+      looked({ seen: remote([row("p1", "t1")]), machines: machines("ready") }),
+      [],
+    ],
+    [
+      "forgets a chat pane that is gone from another machine that lists its panes",
+      initialModel,
+      looked({ seen: remote([row("dev/p1", "dev/t1")]), machines: machines("ready") }),
+      [forget("dev/c1")],
+    ],
+    [
+      "forgets nothing of this computer while its layout is loading and another machine lists its panes",
+      initialModel,
+      looked({
+        seen: seenWith({ panes: [row("dev/p1", "dev/t1")], chats: new Map([["c1", "t3"]]) }),
+        machines: [
+          { name: null, layout: "loading" },
+          { name: "dev", layout: "ready" },
+        ],
+      }),
       [],
     ],
     ["forgets nothing while a toggle runs", running, looked({ seen: noChat, unsaved: true }), []],

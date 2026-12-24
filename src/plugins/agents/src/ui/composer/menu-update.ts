@@ -63,20 +63,30 @@ export function followed(
   return { model: withMenu(model, asked.model), reads };
 }
 
+/** What a key found at the press: the terminal the card acted for and the text the field held. */
+type PressedField = { readonly terminal: string | undefined; readonly text: string };
+
 /** What a key or a click that did not pick asks of the card: Enter that the menu left is the card's to send. */
 function afterPress(
   menu: MenuModel,
   press: MenuPress,
   key: MenuKey | undefined,
-  text: string,
+  { terminal, text }: PressedField,
 ): readonly (FieldCommand | MenuCommand)[] {
   if (press.kind === "picked") {
-    const { terminal } = menu;
-    return terminal === undefined
+    return menu.terminal === undefined
       ? []
-      : [{ type: "composer.pickRow", terminal, from: menu.draft, text: press.text, caret: press.caret }];
+      : [
+          {
+            type: "composer.pickRow",
+            terminal: menu.terminal,
+            from: menu.draft,
+            text: press.text,
+            caret: press.caret,
+          },
+        ];
   }
-  return press.kind === "unhandled" && key === "enter" ? [{ type: "composer.enterKey", text }] : [];
+  return press.kind === "unhandled" && key === "enter" ? [{ type: "composer.enterKey", terminal, text }] : [];
 }
 
 /**
@@ -84,12 +94,12 @@ function afterPress(
  *
  * @param {ComposerModel} model - The composer, with its menu already following the field.
  * @param {MenuKey} key - The key pressed.
- * @param {string} text - What the field held, which a send carries.
+ * @param {PressedField} field - The terminal the card acted for and what the field held, which a send carries.
  * @returns {ComposerStep} The composer after and the commands to run.
  */
-export function pressedKey(model: ComposerModel, key: MenuKey, text: string): ComposerStep {
+export function pressedKey(model: ComposerModel, key: MenuKey, field: PressedField): ComposerStep {
   const done = pressMenu(model.menu, key);
-  return [withMenu(model, done.model), afterPress(model.menu, done.press, key, text)];
+  return [withMenu(model, done.model), afterPress(model.menu, done.press, key, field)];
 }
 
 /** The composer and the commands after a pick that was asked of the field ended. */
@@ -114,12 +124,15 @@ export function updateMenu(model: ComposerModel, msg: MenuMsg): ComposerStep {
     }
     case "menuKey": {
       const next = followed(model, msg.seen);
-      const [after, commands] = pressedKey(next.model, msg.key, msg.text);
+      const [after, commands] = pressedKey(next.model, msg.key, msg);
       return [after, [...next.reads, ...commands]];
     }
     case "menuRow": {
       const done = pickMenuRow(model.menu, msg.index);
-      return [withMenu(model, done.model), afterPress(model.menu, done.press, undefined, "")];
+      return [
+        withMenu(model, done.model),
+        afterPress(model.menu, done.press, undefined, { terminal: undefined, text: "" }),
+      ];
     }
     case "menuAnswered":
       return [withMenu(model, finishMenuRead(model.menu, msg.ticket, msg.answer, msg.now).model), []];

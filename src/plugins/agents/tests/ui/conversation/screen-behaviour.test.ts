@@ -162,6 +162,8 @@ describe("the conversation at its newest row", () => {
     const before = newestRow(chat);
     await turnArrives(chat);
     assert.ok(newestRow(chat) > before, "the turn that arrived added no row");
+    // Its blocks are mounted by the draw after the one that brought it, which then takes the area to its end.
+    await quiet(chat);
     assert.equal(area.scrolls.at(-1), newestRow(chat));
     assert.equal(latestButton(chat), undefined);
   });

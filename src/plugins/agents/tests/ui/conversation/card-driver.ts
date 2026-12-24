@@ -3,7 +3,7 @@
 // remakes for another placeholder is the one a test types into next.
 import assert from "node:assert/strict";
 import { mock } from "node:test";
-import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
+import { elementTree, findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import type { RecordedField } from "./bench-base.ts";
 import {
   drawn,
@@ -132,22 +132,22 @@ export async function dropFiles(chat: Chat, paths: readonly string[]): Promise<v
   assert.ok(attached(), `the card drew no chip for every one of ${paths.join(", ")}`);
 }
 
-/** Enter in the field. */
-export function enter(chat: Chat): void {
-  fieldOf(chat).handlers.get("submit")?.({ shift: false }, chat.cx);
+/** Dispatches the action, as the keystroke bound to it does, to the element of the tree that listens for it. */
+export function dispatch(tree: ElementNode, action: string, cx: Cx): void {
+  const listens = (node: ElementNode) =>
+    node.calls.find((call) => call.name === "on_action" && call.args[0] === action);
+  const listener = findNode(tree, (node) => listens(node) !== undefined);
+  const handler = listener === undefined ? undefined : listens(listener)?.args.at(-1);
+  assert.equal(typeof handler, "function", `nothing listens to ${action}`);
+  (handler as (payload: unknown, cx: Cx) => void)({}, cx);
 }
 
-/** Cmd or Ctrl and Enter in the field: the element that listens for that action is the one with one action and a key context. */
-export function enterWithModifier(chat: Chat): void {
-  const tree = drawn(chat.view, chat.cx);
-  const listener = findNode(
-    tree,
-    (node) =>
-      node.calls.some((call) => call.name === "key_context") &&
-      node.calls.filter((call) => call.name === "on_action").length === 1,
-  );
-  handlerOf(listener, "on_action")({}, chat.cx);
-}
+/** Enter in the field, with no menu and no list open that takes it. */
+export const enter = (chat: Chat): void => dispatch(drawn(chat.view, chat.cx), "chat-card.send", chat.cx);
+
+/** Cmd or Ctrl and Enter in the field. */
+export const enterWithModifier = (chat: Chat): void =>
+  dispatch(drawn(chat.view, chat.cx), "chat-card.send-other", chat.cx);
 
 /** Esc as the root of the draw made now hears it, kept to be pressed later. */
 export function keptEscape(chat: Chat): () => void {
@@ -168,6 +168,19 @@ export function every(tree: ElementNode | string, accepts: (node: ElementNode) =
 /** The first argument of the element's first call of the name; undefined while it made none. */
 export const argOf = (node: ElementNode | undefined, name: string): unknown =>
   node?.calls.find((call) => call.name === name)?.args[0];
+
+/** The chat as a person sees it: what it draws, with what each small view mounted in it draws in the view's place. */
+export function drawnWhole(chat: Chat): ElementNode {
+  const filled = (node: ElementNode): ElementNode => ({
+    ...node,
+    children: node.children.map((held) => {
+      if (typeof held !== "string") return filled(held);
+      const small = chat.cx.children.find((child) => String(child.entity) === held);
+      return small === undefined ? held : elementTree(small.view.render(small.cx));
+    }),
+  });
+  return filled(drawn(chat.view, chat.cx));
+}
 
 export const sends = (): string[][] => hcCalls.filter((call) => call[0] === "send");
 export const interrupts = (): string[][] => hcCalls.filter((call) => call[0] === "interrupt");
@@ -218,8 +231,10 @@ export async function openChat(status = "idle", terminal = freshTerminal()): Pro
 export async function asksOver(chat: Chat, ms: number, act: () => void = () => undefined): Promise<number> {
   const before = chat.cx.notifies;
   const { notify } = chat.cx;
-  chat.cx.notify = () => {
-    notify();
+  chat.cx.notify = (target) => {
+    notify(target);
+    // A small view asked for draws itself again; the chat is not drawn for it.
+    if (target !== undefined) return;
     queueMicrotask(() => void drawnOnce(chat.view, chat.cx));
   };
   act();

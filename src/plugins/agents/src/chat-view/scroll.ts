@@ -109,6 +109,11 @@ export class AreaWatch {
     return key !== undefined && key === before;
   }
 
+  /** Forgets where the look before found the area, so the next one compares it with nothing. */
+  forget(): void {
+    this.before = undefined;
+  }
+
   /**
    * @param {string} session - The session's kind and epoch; another one starts with no sample before.
    * @param {WatchedArea | undefined} area - The main area's handle; undefined while the area is not the one drawn.

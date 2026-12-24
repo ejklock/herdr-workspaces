@@ -79,6 +79,22 @@
         }
       ]
     },
+    "enter_while_working": {
+      "kind": "choice",
+      "label": "Enter while the agent works",
+      "description": "Steer sends the message into the running turn at once. Queue keeps it until the turn ends. Cmd or Ctrl and Enter does the other.",
+      "default": "steer",
+      "choices": [
+        {
+          "value": "steer",
+          "label": "Steer"
+        },
+        {
+          "value": "queue",
+          "label": "Queue"
+        }
+      ]
+    },
     "agent_cards": {
       "kind": "choice",
       "label": "Agent cards",

@@ -39,7 +39,7 @@ function turnsArea(draw: ChatDraw, view: Conversation): Element {
   handles.frame.mainArea = true;
   settlePending(draw, view);
   const content: Element[] = turns.length === 0 ? [quietLine(palette, EMPTY_CONVERSATION)] : turns;
-  handles.areas.placeMain(model.scroll, content.length);
+  handles.areas.placeMain(model.scroll, content.length, handles.blocks.whole);
   // The margin under the last row is part of the marker, not a padding of the area: showing the marker is then the end.
   const marker = conversationEndSpacer(SPACE.section) + SPACE.medium;
   return v_flex()

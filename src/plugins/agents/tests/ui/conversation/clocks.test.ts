@@ -24,8 +24,11 @@ function timeOnCard(chat: Chat): unknown {
   return chat.cx.children.find((child) => String(child.entity) === held) ?? held;
 }
 
-/** The small views the chat has made and not let go of. */
-const kept = (chat: Chat): BenchChild[] => chat.cx.children.filter((child) => child.releases === 0);
+/** The small views of moving words the chat has made; those of the conversation's blocks are not among them. */
+const clocks = (chat: Chat): BenchChild[] => chat.cx.children.filter((child) => child.name.startsWith("clock-"));
+
+/** Those of them it has not let go of. */
+const kept = (chat: Chat): BenchChild[] => clocks(chat).filter((child) => child.releases === 0);
 
 /** The clock, set a few seconds after the last line of the bench's transcript, which stands still but for what a test adds to it. */
 function stoppedClock(): { pass(ms: number): void } {
@@ -57,11 +60,11 @@ describe("the time of the turn on the card", () => {
   it("asks the chat for one draw more than a turn's start does as its small view is made, which mounts it", async () => {
     const chat = await openChat("idle");
     await quiet(chat);
-    assert.equal(chat.cx.children.length, 0);
+    assert.equal(clocks(chat).length, 0);
     listTerminals([chat.terminal], "working");
     assert.equal(await asksOver(chat, LOOKS_MS), 3);
-    assert.equal(chat.cx.children.length, 1);
-    assert.equal(timeOnCard(chat), chat.cx.children[0]);
+    assert.equal(clocks(chat).length, 1);
+    assert.equal(timeOnCard(chat), clocks(chat)[0]);
   });
 
   it("lets go of its small view once the turn ends, and makes another for the next turn", async () => {
@@ -70,16 +73,16 @@ describe("the time of the turn on the card", () => {
     listTerminals([chat.terminal], "idle");
     await quiet(chat);
     assert.deepEqual(
-      chat.cx.children.map((child) => child.releases),
+      clocks(chat).map((child) => child.releases),
       [1],
     );
     listTerminals([chat.terminal], "working");
     await quiet(chat);
     assert.deepEqual(
-      chat.cx.children.map((child) => child.releases),
+      clocks(chat).map((child) => child.releases),
       [1, 0],
     );
-    assert.equal(timeOnCard(chat), chat.cx.children[1]);
+    assert.equal(timeOnCard(chat), clocks(chat)[1]);
   });
 });
 

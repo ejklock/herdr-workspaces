@@ -117,6 +117,7 @@ look_option_anchor='"conversation_look": {'
 width_option_anchor='"chat_width": {'
 subagents_option_anchor='"subagents_view": {'
 tool_calls_option_anchor='"tool_calls": {'
+enter_option_anchor='"enter_while_working": {'
 
 check_one_anchor() {
   count=$(grep -cF "$1" "$source_layout" 2>/dev/null || true)
@@ -126,7 +127,7 @@ check_one_anchor() {
 }
 
 check_anchor() {
-  check_one_anchor "$anchor" && check_one_anchor "$changes_anchor" && check_one_anchor "$tabs_anchor" && check_one_anchor "$search_anchor" && check_one_anchor "$chat_anchor" && check_one_anchor "$usage_anchor" && check_one_anchor "$chat_host_anchor" && check_one_anchor "$header_anchor" && check_one_anchor "$look_option_anchor" && check_one_anchor "$width_option_anchor" && check_one_anchor "$subagents_option_anchor" && check_one_anchor "$tool_calls_option_anchor"
+  check_one_anchor "$anchor" && check_one_anchor "$changes_anchor" && check_one_anchor "$tabs_anchor" && check_one_anchor "$search_anchor" && check_one_anchor "$chat_anchor" && check_one_anchor "$usage_anchor" && check_one_anchor "$chat_host_anchor" && check_one_anchor "$header_anchor" && check_one_anchor "$look_option_anchor" && check_one_anchor "$width_option_anchor" && check_one_anchor "$subagents_option_anchor" && check_one_anchor "$tool_calls_option_anchor" && check_one_anchor "$enter_option_anchor"
 }
 
 wanted() {
@@ -183,11 +184,12 @@ copy_layout() {
     if [ "${listed##*/}" = 'workspaces.json' ]; then rm -f "$earlier_layout"; break; fi
   done
   # The Search block needs the editor's mod and the chat toggle, usage and chat host blocks the agents plugin's, so each goes when
-  # its plugin is skipped; so do the conversation's look, the chat's width, where a sub-agent shows and how the tool calls show in Settings > Look,
+  # its plugin is skipped; so do the conversation's look, the chat's width, where a sub-agent shows, how the tool calls show and what Enter does while the agent works in Settings > Look,
   # which only the chat reads.
   cat "$source_layout" | unless "$with_editor" "$search_anchor" | unless "$with_agents" "$chat_anchor" |
     unless "$with_agents" "$usage_anchor" | unless "$with_agents" "$chat_host_anchor" | unless "$with_agents" "$look_option_anchor" 1 |
     unless "$with_agents" "$width_option_anchor" 1 | unless "$with_agents" "$subagents_option_anchor" 1 | unless "$with_agents" "$tool_calls_option_anchor" 1 |
+    unless "$with_agents" "$enter_option_anchor" 1 |
     sed -e "s/\"mod\": \"tabs\"/\"mod\": \"$tabs_mod\"/" -e "s/\"mod\": \"pane\"/\"mod\": \"$header_mod\"/" \
       -e "s/\"mod\": \"files\"/\"mod\": \"$files_mod\"/" -e "s/\"mod\": \"changes\"/\"mod\": \"$changes_mod\"/" -e "s/\"mod\": \"search\"/\"mod\": \"$search_mod\"/" > "$layout_target"
   echo "copied $layout_target (Files mod: $files_mod, Changes mod: $changes_mod, Search mod: ${search_mod:-none}, Tabs mod: $tabs_mod, Pane header: $header_mod, Chat: $([ "$with_agents" = 1 ] && echo yes || echo no), Usage: $([ "$with_agents" = 1 ] && echo yes || echo no), Chat host: $([ "$with_agents" = 1 ] && echo yes || echo no))"

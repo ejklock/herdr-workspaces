@@ -28,7 +28,8 @@
     "install:files": "npm run build && if command -v cargo >/dev/null 2>&1; then sh helper/bin/build; else echo 'cargo is not installed: installing without the reader helper' >&2; fi && bin/install-files \"$HOME/.config/herdr-app\"",
     "pretypecheck": "sh ../../../bin/plugin/copy-types",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.view.json --noEmit && tsc -p tsconfig.usage.json --noEmit && tsc -p tsconfig.pane-header.json --noEmit && tsc -p tsconfig.test.json",
-    "test": "node --test --test-timeout=10000"
+    "test": "node ../../../bin/run-tests.mjs unit --test-timeout=10000",
+    "test:heavy": "node ../../../bin/run-tests.mjs heavy --test-timeout=10000"
   },
   "dependencies": {
     "@herdr-ade/agent-claude-code": "*",

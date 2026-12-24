@@ -17,7 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { helperTargetDir } from "./helper-target-dir.ts";
+import { helperTargetDir } from "../../tests/follow/helper-target-dir.ts";
 import type { Exec, FollowLine, HelperTarget } from "@herdr-ade/agent-port";
 import { createTranscriptFollower, type FollowerOptions, type TranscriptFollower } from "../../src/follow/follow.ts";
 import { createHelperRunners, type HelperHost } from "../../src/helper/runner.ts";
