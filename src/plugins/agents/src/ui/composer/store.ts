@@ -63,8 +63,11 @@ export type ComposerDeps = {
  */
 export type HeldNotice = { message: string; action: string | undefined };
 
-/** The draft the prompt held at the last press, as its adapter read it. */
-type Draft = Extract<PromptReading, { kind: "draft" }>;
+/** What in the prompt held the message at the last press, as its adapter read it: a draft, or a sub-agent that would get it. */
+type Holding = Extract<PromptReading, { kind: "draft" | "sub-agent" }>;
+
+/** A reading of the prompt that could be told. */
+type Told = Exclude<PromptReading, { kind: "unknown" }>;
 
 /** The card's round button: Send, or Stop while the agent works and nothing is typed. */
 export type Button = "send" | "stop";
@@ -174,8 +177,9 @@ const LOCATION_UNKNOWN = "it is not known whether the terminal runs on this comp
 
 /**
  * What one terminal's card keeps while the window lives. `noticeId` tells a notice from an earlier one of the same
- * words. `held` is the draft the terminal's prompt held when the last press found it there; undefined once the draft was
- * edited, shell mode was switched or a press found the prompt free. `heldFor` is the id of the queued message whose
+ * words. `held` is what in the terminal's prompt held the message at the last press; undefined once the draft was
+ * edited, shell mode was switched or a press found the prompt free. `typedBox` is the last box a send found to hold a
+ * person's draft, so the looks at a queued message do not try it again. `heldFor` is the id of the queued message whose
  * send found the draft there, undefined when it was the card's own draft. `turnRunning` is true from the moment the agent
  * was seen working (or a message was queued behind its turn) until the turn ends. `heldBack` is true from the moment a
  * queued message's send found text in the prompt until one goes out or fails, and `triedAt` is when a queued message
@@ -194,7 +198,8 @@ type Entry = {
   chips: readonly Attachment[];
   notice: string | undefined;
   noticeId: number;
-  held: Draft | undefined;
+  held: Holding | undefined;
+  typedBox: string | undefined;
   heldFor: number | undefined;
   turnRunning: boolean;
   heldBack: boolean;
@@ -216,6 +221,7 @@ const UNTOUCHED: Readonly<Entry> = {
   notice: undefined,
   noticeId: 0,
   held: undefined,
+  typedBox: undefined,
   heldFor: undefined,
   turnRunning: false,
   heldBack: false,
@@ -247,6 +253,10 @@ const CUT_LINE = ["ctrl+e", "ctrl+u"];
 export const PROMPT_POLL_READS = 10;
 export const PROMPT_POLL_MS = 100;
 const PASTE_BACK = ["ctrl+y"];
+/** The key that hides text the agent drew in its empty prompt, the one that takes it back, and how many reads the first is given. */
+const TYPE_SPACE = ["space"];
+const UNDO_SPACE = ["backspace"];
+const HINT_POLL_READS = 5;
 /** The key that makes the agent paste what the clipboard holds, an image included. */
 const PASTE_CLIPBOARD = ["ctrl+v"];
 /** What the agent puts in its prompt for the images it attached: one or more numbered tokens, each with the white space after it. */
@@ -266,6 +276,8 @@ function holdsOnlyImageTokensAfter(base: string, text: string): boolean {
 const PASTE_AGAIN = "A message is being sent; paste again once it went out";
 const CANNOT_APPEND =
   "The terminal's prompt now holds text that a message added to it would change. Send or clear it there.";
+const ON_SUB_AGENT =
+  "The terminal is now open on a sub-agent, which would get the message. Go back to main in the terminal and send again.";
 const NOT_RESTORED =
   "The terminal's prompt did not come back as it was after the keys were sent, and the message was not sent. Check what it holds in the terminal.";
 const NOT_MOVED =
@@ -273,13 +285,23 @@ const NOT_MOVED =
 const PROMPT_UNREAD =
   "The terminal's prompt could not be read after its line was cut, so the message was not sent. If a line is missing there, Ctrl+Y in the terminal puts it back.";
 
+/** What the card says while the terminal is open on a sub-agent; there is no sending anyway, as the message would not reach the agent of this conversation. */
+function subAgentNotice(name: string, queued: boolean): HeldNotice {
+  const lead = `${queued ? "A queued message waits: the" : "The"} terminal is open on the sub-agent “${name}”, which would get the message.`;
+  return {
+    message: `${lead} Go back to main in the terminal and ${queued ? "it goes out" : "send again"}.`,
+    action: undefined,
+  };
+}
+
 /**
- * What the card says of the draft the terminal's prompt holds; the draft is quoted on one line, cut when long. A draft
+ * What the card says of what the terminal's prompt holds; a draft is quoted on one line, cut when long. A draft
  * that a message put after it would change has no action to send anyway. When the message that waits is a queued one the
  * card says so, and that it goes out by itself once the prompt is free.
  */
-function heldNotice(held: Draft | undefined, queued: boolean): HeldNotice | undefined {
+function heldNotice(held: Holding | undefined, queued: boolean): HeldNotice | undefined {
   if (held === undefined) return undefined;
+  if (held.kind === "sub-agent") return subAgentNotice(held.name, queued);
   const line = held.text.replace(/\s+/g, " ").trim();
   const quoted = line.length > HELD_QUOTE_MAX ? `${line.slice(0, HELD_QUOTE_MAX - 1).trimEnd()}…` : line;
   const lead = `${queued ? "A queued message waits: the" : "The"} terminal's prompt has unsent text: “${quoted}”. Send or clear it there`;
@@ -673,7 +695,8 @@ export class Composer {
   /**
    * Looks again at the prompt of a terminal whose first queued message was held back, at a look of the agent while it is
    * idle. The message stays in its row while the prompt still holds text, and goes out through the usual send once it
-   * reads free.
+   * reads free. That send also tells a hint of the agent's own from a draft, by a key, so text goes to it only when two
+   * looks in a row found the same: a person who is typing is left alone.
    */
   private async retryHeldBack(terminal: string, entry: Entry, shown: Shown | undefined): Promise<void> {
     entry.triedAt = this.deps.now();
@@ -684,9 +707,10 @@ export class Composer {
     }
     const read = this.deps.promptReader(terminal);
     if (read !== undefined) {
-      const draft = await this.draftIn(terminal, read);
-      if (draft !== undefined) {
-        entry.held = draft;
+      const holding = await this.holdingIn(terminal, read);
+      const rested = holding?.kind === "draft" && holding.box === entry.held?.box && holding.box !== entry.typedBox;
+      if (holding !== undefined && !rested) {
+        entry.held = holding;
         entry.heldFor = first.id;
         this.deps.changed();
         return;
@@ -839,7 +863,7 @@ export class Composer {
     shown?: Shown,
   ): Promise<void> {
     const entry = this.entries.get(terminal);
-    if (entry?.held?.appendable !== true || this.refuses(terminal, text, button, status)) return;
+    if (entry?.held?.kind !== "draft" || !entry.held.appendable || this.refuses(terminal, text, button, status)) return;
     if (entry.heldFor !== undefined) await this.sendQueued(terminal, entry.heldFor, status, shown, "send-over");
     else {
       // The person asked for the send itself, so with Queue chosen this press is the one that does not queue.
@@ -1525,7 +1549,7 @@ export class Composer {
   ): Promise<Outcome> {
     try {
       const read = this.readerToCheck(terminal, shellPrefix, policy);
-      if (read !== undefined && (await this.holdsDraft(terminal, entry, read))) return HELD;
+      if (read !== undefined && (await this.promptHolds(terminal, entry, read))) return HELD;
       entry.held = undefined;
       going();
       const failure = await this.deliver(terminal, text, files, shellPrefix, policy);
@@ -1580,11 +1604,12 @@ export class Composer {
   private async sendOverDraft(terminal: string, message: string): Promise<string | undefined> {
     const read = this.deps.promptReader(terminal);
     const before = read === undefined ? undefined : await this.reading(terminal, read);
+    if (before?.kind === "sub-agent") return ON_SUB_AGENT;
     if (read === undefined || before?.kind !== "draft") return this.sendLine(terminal, message);
     if (!before.appendable) return CANNOT_APPEND;
     const cut = await this.run(["keys", terminal, ...CUT_LINE]);
     if (cut !== undefined) return cut;
-    const changed = await this.watch(terminal, read, (box) => box !== before.box);
+    const changed = await this.watch(terminal, read, ({ box }) => box !== before.box);
     if (changed === "unread") return PROMPT_UNREAD;
     if (changed === "unseen") return before.mayBeSuggestion ? this.sendLine(terminal, message) : NOT_MOVED;
     return this.pasteBack(terminal, read, before.box, message);
@@ -1599,28 +1624,29 @@ export class Composer {
   ): Promise<string | undefined> {
     const pasted = await this.run(["keys", terminal, ...PASTE_BACK]);
     if (pasted !== undefined) return pasted;
-    const restored = await this.watch(terminal, read, (now) => now === box);
+    const restored = await this.watch(terminal, read, (now) => now.box === box);
     if (restored === "unread") return PROMPT_UNREAD;
     if (restored === "unseen") return NOT_RESTORED;
     return this.sendLine(terminal, `\n${message}`);
   }
 
   /**
-   * Reads the terminal's screen up to `PROMPT_POLL_READS` times, waiting `PROMPT_POLL_MS` before each, until the box
+   * Reads the terminal's screen up to `most` times, waiting `PROMPT_POLL_MS` before each, until the prompt
    * satisfies `wanted`: "seen" when one did, "unseen" when the reads that could be told showed a box that did not and
    * the last read could be told, "unread" when the bound ends on a read that could not be read or told. A read that cannot be told is one of the bound's reads, never a change and never an extra read.
    */
   private async watch(
     terminal: string,
     read: ReadPrompt,
-    wanted: (box: string) => boolean,
+    wanted: (now: Told) => boolean,
+    most = PROMPT_POLL_READS,
   ): Promise<"seen" | "unseen" | "unread"> {
     let lastTold = true;
-    for (let reads = 0; reads < PROMPT_POLL_READS; reads += 1) {
+    for (let reads = 0; reads < most; reads += 1) {
       await new Promise<void>((resolve) => this.deps.after(PROMPT_POLL_MS, resolve));
       const reading = await this.reading(terminal, read);
       lastTold = reading.kind !== "unknown";
-      if (reading.kind !== "unknown" && wanted(reading.box)) return "seen";
+      if (reading.kind !== "unknown" && wanted(reading)) return "seen";
     }
     return lastTold ? "unseen" : "unread";
   }
@@ -1652,18 +1678,39 @@ export class Composer {
     );
   }
 
-  /** Reads the terminal's prompt; true when it holds text, which the entry then records for the card to show. */
-  private async holdsDraft(terminal: string, entry: Entry, read: ReadPrompt): Promise<boolean> {
-    const draft = await this.draftIn(terminal, read);
-    if (draft === undefined) return false;
-    entry.held = draft;
+  /**
+   * Whether something in the terminal's prompt holds the message, which the entry then records: a draft or a sub-agent
+   * that would get it. Text the agent drew itself in its empty prompt holds nothing.
+   */
+  private async promptHolds(terminal: string, entry: Entry, read: ReadPrompt): Promise<boolean> {
+    const holding = await this.holdingIn(terminal, read);
+    if (holding === undefined) return false;
+    if (holding.kind === "draft") {
+      if (holding.appendable && holding.mayBeSuggestion && (await this.isHint(terminal, read))) return false;
+      entry.typedBox = holding.box;
+    }
+    entry.held = holding;
     return true;
   }
 
-  /** The draft the terminal's prompt holds, read off its screen; undefined when it holds none, cannot be told or the screen cannot be read. */
-  private async draftIn(terminal: string, read: ReadPrompt): Promise<Draft | undefined> {
+  /**
+   * Whether the text in the terminal's prompt is the agent's own, drawn dim while the prompt is empty: a suggestion or an
+   * example. The screen's text has no color, but any key typed hides such text, so a space is typed and the prompt then
+   * reads empty, where a draft still shows its text. The space is taken back at the caret either way, which leaves a draft
+   * as it was. Claude Code 2.1.357 showed the space within 0.11 s, and a later redraw reads as a draft, as does a key that
+   * failed: the message is then held, never sent.
+   */
+  private async isHint(terminal: string, read: ReadPrompt): Promise<boolean> {
+    if ((await this.run(["keys", terminal, ...TYPE_SPACE])) !== undefined) return false;
+    const seen = await this.watch(terminal, read, ({ kind }) => kind === "empty", HINT_POLL_READS);
+    const undone = await this.run(["keys", terminal, ...UNDO_SPACE]);
+    return seen === "seen" && undone === undefined;
+  }
+
+  /** What in the terminal's prompt would hold a message, read off its screen; undefined when nothing does, it cannot be told or the screen cannot be read. */
+  private async holdingIn(terminal: string, read: ReadPrompt): Promise<Holding | undefined> {
     const reading = await this.reading(terminal, read);
-    return reading.kind === "draft" ? reading : undefined;
+    return reading.kind === "draft" || reading.kind === "sub-agent" ? reading : undefined;
   }
 
   /** What the terminal's prompt shows now, read off its screen; unknown when the screen cannot be read. */

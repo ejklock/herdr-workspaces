@@ -4,6 +4,8 @@
 import type { PromptReading } from "@herdr-ade/agent-port";
 
 const RULE = /^\s*─{10,}\s*$/;
+/** The rule above the box while the terminal is open on a sub-agent, which ends in what the sub-agent was asked for. */
+const TITLED_RULE = /^\s*─{10,} .+ ─+\s*$/;
 /**
  * The mark that starts the box's first line: the arrow (`>` in older builds), or `!` while shell mode is on. The gap
  * Claude Code draws after it is a no-break space, so any white space is taken as the gap.
@@ -22,7 +24,18 @@ const QUEUE_HINTS: readonly string[] = [
 /** How Claude Code ends a hint that a narrow terminal has no room for, and the fewest characters of one that still tell it. */
 const CUT_MARK = "…";
 const CUT_HINT_MIN = 8;
+/** What Claude Code 2.1.357 draws in its empty prompt while the terminal is open on a sub-agent, which gets what is sent. */
+const SUB_AGENT_HINT = /^Message @(.+)…$/;
 const UNKNOWN: PromptReading = { kind: "unknown" };
+
+/** The rows between the last two rules of the screen, of which only the upper one may carry a title; undefined with no such pair. */
+function boxOn(screen: string): readonly string[] | undefined {
+  const lines = screen.split("\n");
+  const edges = lines.flatMap((line, index) => (RULE.test(line) || TITLED_RULE.test(line) ? [index] : []));
+  const [top, bottom] = edges.slice(-2);
+  if (top === undefined || bottom === undefined || !RULE.test(lines[bottom] ?? "")) return undefined;
+  return lines.slice(top + 1, bottom);
+}
 
 /**
  * The text of the box's lines: the first line without its mark and the others without their indent, joined by line
@@ -50,23 +63,22 @@ function holdsNothing(text: string): boolean {
  * mark of bash mode, or a first character `/`, a slash command. The reading's `box` is the box's rows exactly as
  * drawn, joined by line breaks, nothing trimmed. A draft may be a suggestion Claude Code drew (a grey line in the empty
  * box) only when its text is on the box's first row alone: a row of text after the first, or an empty first row with
- * text below it, is a person's draft.
+ * text below it, is a person's draft. While the terminal is open on a sub-agent the empty prompt names it.
  *
  * @param {string} screen - The terminal's screen as text.
- * @returns {PromptReading} Empty when the box holds nothing but spaces or Claude Code's hint about its queue, a draft with its text when it holds any, else unknown.
+ * @returns {PromptReading} Empty when the box holds nothing but spaces or Claude Code's hint about its queue, the sub-agent it writes to, a draft with its text when it holds any, else unknown.
  */
 export function readClaudeCodePrompt(screen: string): PromptReading {
-  const lines = screen.split("\n");
-  const rules = lines.flatMap((line, index) => (RULE.test(line) ? [index] : []));
-  const [top, bottom] = rules.slice(-2);
-  if (top === undefined || bottom === undefined) return UNKNOWN;
-  const box = lines.slice(top + 1, bottom);
+  const box = boxOn(screen);
+  if (box === undefined) return UNKNOWN;
   const marked = MARK.exec((box[0] ?? "").trimEnd());
   if (marked === null) return UNKNOWN;
   const mark = marked[1] ?? "";
   const text = draftOf(box, mark, (marked[2] ?? "").trimEnd());
   const exact = box.join("\n");
   if (holdsNothing(text)) return { kind: "empty", box: exact };
+  const subAgent = mark === "!" ? undefined : SUB_AGENT_HINT.exec(text)?.[1];
+  if (subAgent !== undefined) return { kind: "sub-agent", name: subAgent, box: exact };
   const textBelow = box.slice(1).some((line) => line.trim() !== "");
   return {
     kind: "draft",

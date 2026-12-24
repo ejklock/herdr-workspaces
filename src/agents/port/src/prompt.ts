@@ -3,8 +3,9 @@
 // itself; a new agent needs only a new adapter.
 
 /**
- * What the prompt holds: nothing, text a person typed and did not send, or something the adapter cannot tell (no prompt
- * on the screen, a dialog, a screen it does not know).
+ * What the prompt holds: nothing, text a person typed and did not send, nothing while it writes to a sub-agent instead of
+ * the terminal's own agent, or something the adapter cannot tell (no prompt on the screen, a dialog, a screen it does not
+ * know). A sub-agent's `name` is as the screen shows it, which a narrow terminal cuts.
  *
  * A draft's `text` is the whole draft, its lines joined by line breaks; a screen shows a draft that is longer than the
  * line wrapped, and a visual wrap counts as a line break, so the text cannot tell the two apart. `appendable` is false
@@ -23,6 +24,7 @@
 export type PromptReading =
   | { kind: "empty"; box: string }
   | { kind: "draft"; text: string; appendable: boolean; mayBeSuggestion: boolean; box: string }
+  | { kind: "sub-agent"; name: string; box: string }
   | { kind: "unknown" };
 
 /**
