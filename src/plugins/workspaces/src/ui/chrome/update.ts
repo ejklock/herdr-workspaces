@@ -130,22 +130,16 @@ function clickCommands(model: ChromeModel, msg: ClickMsg): readonly ChromeComman
 }
 
 /**
- * Leaves the focus. The model forgets the project at once: the shared switch and the shown view reach the header as two
- * readings, and the Spaces view read while the project still counted as in focus would be put back to Files.
- */
-function leaveFocus(model: ChromeModel): readonly [ChromeModel, readonly ChromeCommand[]] {
-  const focus = model.focus === undefined ? undefined : { ...model.focus, project: undefined };
-  return [{ ...model, focus }, [{ type: "setShared", key: PROJECT_FOCUS_KEY, value: null }, selectView(SPACES_VIEW)]];
-}
-
-/**
  * The model after a value was read, with what the layout still needs when the value is about the layout or the focus. The header
- * alone puts the layout right: the other blocks read the same values.
+ * alone puts the layout right: the other blocks read the same values. It also goes back to Spaces when it reads that the focus
+ * ended, so whoever ends it only clears the switch: a Spaces view chosen before the header read that would be put back to Files.
  */
 function observed(model: ChromeModel, msg: ValueMsg): readonly [ChromeModel, readonly ChromeCommand[]] {
   const next = readValue(model, msg);
   const aboutLayout = model.variant === "header" && (msg.type === "layoutRead" || msg.type === "focusRead");
-  return [next, aboutLayout ? layoutFor(next.focus, next.rail) : []];
+  if (!aboutLayout) return [next, []];
+  const ended = model.focus?.project !== undefined && next.focus?.project === undefined;
+  return [next, [...(ended ? [selectView(SPACES_VIEW)] : []), ...layoutFor(next.focus, next.rail)]];
 }
 
 /**
@@ -164,7 +158,7 @@ export function update(model: ChromeModel, msg: ChromeMsg): readonly [ChromeMode
       // The sidebar's views replace the tab bar's Files and Changes buttons, which read this shared list.
       return [model, tabPanelsNeedReset(msg.value) ? [{ type: "setShared", key: PANELS_KEY, value: [] }] : []];
     case "focusLeft":
-      return leaveFocus(model);
+      return [model, [{ type: "setShared", key: PROJECT_FOCUS_KEY, value: null }]];
     default:
       return isClick(msg) ? [model, clickCommands(model, msg)] : observed(model, msg);
   }

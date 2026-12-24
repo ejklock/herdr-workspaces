@@ -4,16 +4,15 @@
 // | layout follows focus    | unit (update)          | focus on and off, sizes right, wrong and missing       | only a size that is wrong is asked for              |
 // | a size a person set     | unit (update)          | the agents block taller than the default               | it stays                                            |
 // | Spaces hidden in focus  | unit (update)          | the Spaces view shown, another view shown              | Files is selected, another view is left alone       |
-// | leaving                 | unit (update)          | the exit, then the layout read before the shared value | switch cleared, Spaces selected, never undone       |
+// | leaving                 | unit (update)          | the exit of the header and the footer; the switch off  | switch cleared; the header alone selects Spaces     |
 // | next view on the rail   | unit (update)          | the last view in focus                                 | wraps to Files, never to Spaces                     |
 // | drawn                   | mounted, scripted host | wide and rail                                          | the project, the exit and the views without Spaces  |
 // | footer                  | mounted                | no agent waiting, one, several, the rail               | All spaces; the notice in place of Settings         |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { driveUpdate } from "@herdr-ade/view-program/testing";
 import { THEME } from "../switcher/rig.ts";
 import { byId, callArgs, click, ids, texts } from "../switcher/tree.ts";
-import { RAIL, chromeOver, commandsOf, hostState, mountChrome } from "./rig.ts";
+import { RAIL, commandsOf, hostState, mountChrome } from "./rig.ts";
 
 const PROJECT = { id: "s1", name: "Herdr workspaces", color: "ansi4" };
 const NEXT_PROJECT = { id: "s2", name: "Other", color: undefined };
@@ -76,21 +75,27 @@ describe("the sidebar's layout follows the focus", () => {
 });
 
 describe("leaving the focus", () => {
-  it("clears the switch, shows Spaces, and does not go back to Files while the switch is still read as on", () => {
-    const { program } = chromeOver();
-    const [model] = program.init({ header: true });
-    const run = driveUpdate(program.update as never, model, [
-      layoutRead("files"),
-      focusRead(PROJECT, 88, 240),
-      { type: "focusLeft" },
-      layoutRead("sidebar-spaces"),
-    ]);
-    const views = run.commands.filter((command) => (command as { name?: string }).name !== "layout.resize");
-    assert.equal(views.length, 2);
-    const [cleared, shown] = views as [{ type: string; value: unknown }, object];
-    assert.equal(cleared.type, "setShared");
-    assert.equal(cleared.value, null);
-    assert.deepEqual(shown, select("sidebar-spaces"));
+  it("only clears the switch, from the header and from the footer alike", () => {
+    for (const props of [{ header: true }, { footer: true }]) {
+      const commands = commandsOf(props, [layoutRead("files"), focusRead(PROJECT, 88, 300), { type: "focusLeft" }]);
+      const [cleared, ...others] = commands as [{ type: string; value: unknown }, ...object[]];
+      assert.deepEqual([cleared.type, cleared.value, others], ["setShared", null, []]);
+    }
+  });
+
+  it("shows Spaces once the header reads that the focus ended, whoever ended it, and never goes back to Files", () => {
+    const read = [layoutRead("changes"), focusRead(PROJECT, 88, 300), focusRead(undefined, 88, 300)];
+    const shown = [select("sidebar-spaces"), resize("sidebar-header", 64), resize("focus-agents", 0)];
+    assert.deepEqual(asked(...read), shown);
+    assert.deepEqual(
+      asked(...read, layoutRead("sidebar-spaces")).filter((one) => "args" in one && "child" in (one.args as object)),
+      [select("sidebar-spaces")],
+    );
+  });
+
+  it("leaves the view to the header", () => {
+    const read = [layoutRead("files"), focusRead(PROJECT, 88, 300), focusRead(undefined, 88, 300)];
+    assert.deepEqual(commandsOf({ footer: true }, read), []);
   });
 });
 
@@ -131,7 +136,7 @@ describe("the header drawn in focus", () => {
     assert.deepEqual(seen, [select("changes")]);
     click(byId(host.drawn!, "focus-leave"));
     host.settle();
-    assert.deepEqual(seen.at(-1), select("sidebar-spaces"));
+    assert.equal((seen.at(-1) as { type: string }).type, "setShared");
   });
 
   it("goes back to the workspace header when the focus ends", () => {
@@ -162,9 +167,8 @@ describe("the footer while a project is in focus", () => {
     host.settle();
     assert.deepEqual(
       seen.map((command) => (command as { type: string }).type),
-      ["setShared", "run"],
+      ["setShared"],
     );
-    assert.deepEqual(seen.at(-1), select("sidebar-spaces"));
   });
 
   it("tells of the agents of other spaces that need the person, in the blocked color, in place of Settings", () => {
