@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const repo = resolve(import.meta.dirname, "..");
+const repo = resolve(import.meta.dirname, "..", "..");
 const launcher = join(repo, "bin", "herdr-ade.js");
 const scratch = [];
 

@@ -3,7 +3,8 @@
 // asks for no redraw. Pure: it imports no Herdr and no kit.
 
 import { newSpaceOffersFolder, newSpacePopupHeight } from "#kernel/new-space.ts";
-import { addTarget, firstListedSpace, placeLabelArgs } from "#kernel/rows.ts";
+import { firstListedSpace, placeLabelArgs } from "#kernel/rows.ts";
+import { addTarget } from "#kernel/add-target.ts";
 import { activeWorkspace, spaceGroup } from "#kernel/store.ts";
 import { FOCUS_KEY, focusReady, isNewWindowRequest } from "#kernel/window.ts";
 import { COLORS_KEY, withColors, writeSettled } from "#ui/spaces/colors.ts";
@@ -191,7 +192,7 @@ const handlers: { readonly [T in Msg["type"]]: (model: Model, msg: Extract<Msg, 
   machineSpaceRequested: (model, { machine }) => [model, [{ type: "run", name: "space.new", args: { machine } }]],
   unplacedAddRequested: (model, { address }) => {
     const term = unplacedOf(model).find((t) => t.address === address);
-    const target = term === undefined ? undefined : addTarget(term, model.spaces);
+    const target = term === undefined ? undefined : addTarget(term, model.spaces, model);
     const args = term === undefined || target === undefined ? undefined : placeLabelArgs(term, target);
     if (target === undefined || args === undefined) return stay(model);
     return [model, [{ type: "placeTerminal", args, spaceId: target.id }]];

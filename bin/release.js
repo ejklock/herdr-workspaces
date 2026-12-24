@@ -159,8 +159,10 @@ function prepare(version) {
     const bump = run("npm", ["version", version, "--no-git-tag-version", "--ignore-scripts"]);
     if (!bump.ok) throw new Refusal(`npm version failed: ${bump.stderr}`);
     requireOnlyVersionFilesChanged();
-    if (!run("npm", ["test"], { inherit: true }).ok)
-      throw new Refusal("npm test failed; nothing was committed or pushed");
+    for (const command of [["test"], ["run", "test:heavy"]]) {
+      if (!run("npm", command, { inherit: true }).ok)
+        throw new Refusal(`npm ${command.join(" ")} failed; nothing was committed or pushed`);
+    }
     git(["add", "--", "package.json", "package-lock.json"]);
     git(["commit", "--quiet", "--message", `chore: release ${version}`]);
     const push = run("git", ["push", "--quiet", "--set-upstream", "origin", branch]);

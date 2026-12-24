@@ -18,7 +18,7 @@ import { register } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-register("./herdr-hooks.mjs", import.meta.url);
+register("../../tests/adapters/herdr-hooks.mjs", import.meta.url);
 const { openWorkspaceWindow } = await import("#adapters/open-window.ts");
 
 const missing = ["/usr/bin/find", "/usr/bin/rsync", "/bin/test"].filter((program) => !existsSync(program));

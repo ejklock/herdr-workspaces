@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  addTarget,
   arrangeRows,
   firstListedSpace,
   foldedAway,
@@ -27,7 +26,6 @@ import {
   grp,
   hostSpace,
   listed,
-  shown,
   space,
   storeOf,
   term,
@@ -488,6 +486,28 @@ test("unplaced terminals: a terminal parked behind a listed chat pane is not lis
   );
 });
 
+test("unplaced terminals: a terminal behind a chat pane waits for its machine's panes before it is listed", () => {
+  const listed = (machines) =>
+    unplacedAddresses(cores, undefined, [term("dev/t5", {})], [], machines, [["dev/p9", "dev/t5"]], []);
+  assert.deepEqual(listed([{ name: "dev", layout: "loading" }]), []);
+  assert.deepEqual(listed([{ name: "dev", layout: "unavailable" }]), []);
+  assert.deepEqual(listed(ready(null)), []);
+  assert.deepEqual(listed(ready("dev")), ["dev/t5"]);
+
+  const here = (layout) =>
+    unplacedAddresses(
+      cores,
+      undefined,
+      [term("t5", {})],
+      [],
+      [{ layout }, { name: "dev", layout: "ready" }],
+      [["p9", "t5"]],
+      [],
+    );
+  assert.deepEqual(here("loading"), []);
+  assert.deepEqual(here("ready"), ["t5"]);
+});
+
 test("unplaced terminals: a terminal whose chat pane is gone is listed again", () => {
   assert.deepEqual(unplacedAddresses(cores, undefined, [term("t4m", {})], [], ready(null), [["p9", "t4m"]], []), [
     "t4m",
@@ -545,31 +565,6 @@ test("place label: the hc arguments label the terminal with the space's own-mach
 test("place label: a space on another machine gives no arguments", () => {
   assert.equal(placeLabelArgs({ address: "t4m" }, hostSpace("base-digital/sp1", "base-digital")), undefined);
   assert.equal(placeLabelArgs({ address: "base-digital/t7" }, hostSpace("sp1")), undefined);
-});
-
-test("add target: a local terminal and a local shown space give that space", () => {
-  assert.equal(addTarget(term("t4m", {}), [hostSpace("a"), shown("b")]).id, "b");
-});
-
-test("add target: a terminal and a shown space on the same other machine give that space", () => {
-  assert.equal(addTarget(term("m1/t7", {}), [shown("m1/sp1", "m1")]).id, "m1/sp1");
-});
-
-test("add target: a local terminal with the shown space on another machine gives none", () => {
-  assert.equal(addTarget(term("t4m", {}), [shown("m1/sp1", "m1")]), undefined);
-});
-
-test("add target: a remote terminal with a local shown space gives none", () => {
-  assert.equal(addTarget(term("m1/t7", {}), [shown("sp1")]), undefined);
-});
-
-test("add target: no shown space gives none", () => {
-  assert.equal(addTarget(term("t4m", {}), [hostSpace("a")]), undefined);
-  assert.equal(addTarget(term("t4m", {}), []), undefined);
-});
-
-test("add target: of several spaces only the shown one counts", () => {
-  assert.equal(addTarget(term("t4m", {}), [hostSpace("a"), hostSpace("b"), shown("c"), hostSpace("d")]).id, "c");
 });
 
 test("remove from space: the hc arguments clear the space label", () => {

@@ -13,7 +13,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test"
+    "test": "node ../../../bin/run-tests.mjs unit"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
