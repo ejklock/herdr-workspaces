@@ -136,7 +136,7 @@ function cardPresses(parts: PressParts): CardPresses {
       const seen = between.menuSeen();
       // The menu's Esc is that press's whole action: the chat's own Esc, should the same press reach it, does nothing.
       if (key === "escape") send({ type: "escapeTaken", at: seen.now });
-      send({ type: "menuKey", key, text: text(), seen });
+      send({ type: "menuKey", key, terminal: between.terminal(), text: text(), seen });
     },
     menuRow: (index) => send({ type: "menuRow", index }),
     card: (button) => send({ type: "press", text: text(), button, ...between.target() }),

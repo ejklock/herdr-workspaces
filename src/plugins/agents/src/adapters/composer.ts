@@ -203,10 +203,12 @@ export function fieldAdapters(
       field.remake(c.placeholder);
       return CHANGED;
     },
-    "composer.enterKey": ({ text }) => ({
-      type: "composer",
-      msg: { type: "submit", text, button: entered.button(), ...entered.target() },
-    }),
+    "composer.enterKey": ({ terminal, text }) => {
+      const target = entered.target();
+      // The chat turned to another terminal since the press, whose draft may start with the same text.
+      if (target.terminal !== terminal) return undefined;
+      return { type: "composer", msg: { type: "submit", text, button: entered.button(), ...target } };
+    },
   };
 }
 

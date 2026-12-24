@@ -145,8 +145,8 @@ export type ComposerMsg =
     }
   /** The menu follows what the field holds now: sent on each tick of the follow and after a change nobody else reports. */
   | { readonly type: "menuFollow"; readonly seen: MenuSeen }
-  /** A key the menu may take before the text box, or Enter with the menu closed: with the text the field held, which a send carries when the menu leaves Enter. */
-  | { readonly type: "menuKey"; readonly key: MenuKey; readonly text: string; readonly seen: MenuSeen }
+  /** A key the menu may take before the text box, or Enter with the menu closed: with the terminal the card acts for and the text the field held, which a send carries when the menu leaves Enter. */
+  | ({ readonly type: "menuKey"; readonly key: MenuKey; readonly text: string; readonly seen: MenuSeen } & Terminal)
   /** A click on the row drawn at the index among the rows in view. */
   | { readonly type: "menuRow"; readonly index: number }
   /** A list read ended, with its answer and the time it came. */
@@ -284,8 +284,8 @@ export type FieldCommand =
   | { readonly type: "composer.fillField"; readonly terminal: string }
   /** Makes the empty field again, for the placeholder it was not made with. */
   | { readonly type: "composer.remakeField"; readonly placeholder: string }
-  /** Enter that the completion menu left to the card: it sends the text the field held. */
-  | { readonly type: "composer.enterKey"; readonly text: string };
+  /** Enter that the completion menu left to the card: it sends the text the field held, to the terminal the card acted for at the press. */
+  | ({ readonly type: "composer.enterKey"; readonly text: string } & Terminal);
 
 /** The composer after one message, and the commands to run after the draw that shows it. */
 export type ComposerStep = readonly [

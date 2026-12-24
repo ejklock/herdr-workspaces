@@ -25,7 +25,7 @@ function run(adapters: ReturnType<typeof fieldAdapters>, command: FieldCommand):
 const COMMANDS: readonly FieldCommand[] = [
   { type: "composer.fillField", terminal: "t1" },
   { type: "composer.remakeField", placeholder: "Message" },
-  { type: "composer.enterKey", text: "hello" },
+  { type: "composer.enterKey", terminal: "t1", text: "hello" },
 ];
 
 describe("the adapters of the field's commands", () => {
@@ -78,7 +78,16 @@ describe("the adapters of the field's commands", () => {
   it("answers Enter the menu left with the text the field held at the press and what is read as the command runs", () => {
     const adapters = fieldAdapters(recordingField().field, { draft: () => "" }, entered);
     const msg = { type: "submit", text: "hello", button: "stop", terminal: "t1", status: "working" };
-    assert.deepEqual(run(adapters, { type: "composer.enterKey", text: "hello" }), { type: "composer", msg });
+    assert.deepEqual(run(adapters, { type: "composer.enterKey", terminal: "t1", text: "hello" }), {
+      type: "composer",
+      msg,
+    });
+  });
+
+  it("drops an Enter pressed for another terminal than the one the card acts for by then", () => {
+    const adapters = fieldAdapters(recordingField().field, { draft: () => "hello there" }, entered);
+    for (const terminal of ["t2", undefined])
+      assert.equal(run(adapters, { type: "composer.enterKey", terminal, text: "hello" }), undefined);
   });
 });
 

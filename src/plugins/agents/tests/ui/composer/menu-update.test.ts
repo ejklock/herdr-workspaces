@@ -172,7 +172,7 @@ describe("a field edit and a submit", () => {
 
   it("make Enter after fast typing pick from the rows of what is typed now, with no follow between", () => {
     const open = listed("compact", "clear", "review");
-    const { commands } = run(open, { type: "menuKey", key: "enter", text: "/co", seen: seen("/co") });
+    const { commands } = run(open, { type: "menuKey", terminal: T1, key: "enter", text: "/co", seen: seen("/co") });
     assert.deepEqual(picksOf(commands), [
       { type: "composer.pickRow", terminal: T1, from: "/co", text: "/compact ", caret: 9 },
     ]);
@@ -185,13 +185,14 @@ describe("a field edit and a submit", () => {
   it("send what the field held when the menu has no row to pick", () => {
     const { commands } = run(initialComposer, {
       type: "menuKey",
+      terminal: T1,
       key: "enter",
       text: "hello",
       seen: seen("hello"),
     });
     assert.deepEqual(
       commands.filter((command) => command.type !== "composer.readList"),
-      [{ type: "composer.enterKey", text: "hello" }],
+      [{ type: "composer.enterKey", terminal: T1, text: "hello" }],
     );
   });
 
@@ -206,6 +207,7 @@ describe("a field edit and a submit", () => {
 describe("the menu's keys", () => {
   const press = (key: "down" | "tab" | "escape" | "enter", draft = "/"): ComposerMsg => ({
     type: "menuKey",
+    terminal: T1,
     key,
     text: draft,
     seen: seen(draft),
@@ -229,7 +231,9 @@ describe("the menu's keys", () => {
   it("leaves a closed menu as it is for a key, and sends what Enter left", () => {
     const closed = run(initialComposer, follow("hello")).model;
     assert.equal(run(closed, press("down", "hello")).model, closed);
-    assert.deepEqual(run(closed, press("enter", "hello")).commands, [{ type: "composer.enterKey", text: "hello" }]);
+    assert.deepEqual(run(closed, press("enter", "hello")).commands, [
+      { type: "composer.enterKey", terminal: T1, text: "hello" },
+    ]);
   });
 
   it("picks the highlighted row for Enter and for Tab, asking for the write once", () => {
@@ -244,8 +248,8 @@ describe("the menu's keys", () => {
 
   it("sends, for Enter with no row, the text the press carried", () => {
     const open = listed("compact");
-    const { commands } = run(open, { type: "menuKey", key: "enter", text: "/zzz", seen: seen("/zzz") });
-    assert.deepEqual(commands, [{ type: "composer.enterKey", text: "/zzz" }]);
+    const { commands } = run(open, { type: "menuKey", terminal: T1, key: "enter", text: "/zzz", seen: seen("/zzz") });
+    assert.deepEqual(commands, [{ type: "composer.enterKey", terminal: T1, text: "/zzz" }]);
   });
 
   it("picks a row by where it is drawn for a click", () => {
@@ -407,7 +411,7 @@ describe("the answer of a list read", () => {
 
 describe("a pick", () => {
   const picked = (): ComposerModel =>
-    run(listed("compact", "clear"), { type: "menuKey", key: "enter", text: "/", seen: seen("/") }).model;
+    run(listed("compact", "clear"), { type: "menuKey", terminal: T1, key: "enter", text: "/", seen: seen("/") }).model;
 
   it("leaves the menu closed once it landed, after the draw and after the field's new reading", () => {
     const landed = run(picked(), drawn, { type: "menuPicked", landed: true, seen: seen("/clear ") });
@@ -423,7 +427,7 @@ describe("a pick", () => {
   });
 
   it("is not reopened after Escape, which is no pick", () => {
-    const closed = run(listed("compact"), { type: "menuKey", key: "escape", text: "/", seen: seen("/") });
+    const closed = run(listed("compact"), { type: "menuKey", terminal: T1, key: "escape", text: "/", seen: seen("/") });
     assert.deepEqual(viewOf(run(closed.model, follow("/")).model), { kind: "closed" });
   });
 });
@@ -470,9 +474,9 @@ describe("every input of the menu's messages", () => {
     const msgs: ComposerMsg[] = [
       follow("/co"),
       { type: "fieldChanged", terminal: T1, text: "/c", menu: seen("/c") },
-      { type: "menuKey", key: "enter", text: "/", seen: seen("/") },
-      { type: "menuKey", key: "down", text: "/", seen: seen("/") },
-      { type: "menuKey", key: "enter", text: "/", seen: seen("/") },
+      { type: "menuKey", terminal: T1, key: "enter", text: "/", seen: seen("/") },
+      { type: "menuKey", terminal: T1, key: "down", text: "/", seen: seen("/") },
+      { type: "menuKey", terminal: T1, key: "enter", text: "/", seen: seen("/") },
       { type: "menuRow", index: 1 },
       answered(ticket, commandsAnswer("other")),
       { type: "menuPicked", landed: false, seen: seen("/") },

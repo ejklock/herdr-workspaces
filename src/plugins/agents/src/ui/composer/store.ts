@@ -265,6 +265,7 @@ const IMAGE_BEFORE_SHELL =
 function holdsOnlyImageTokensAfter(base: string, text: string): boolean {
   return (text.startsWith(base) && IMAGE_TOKENS.test(text.slice(base.length))) || IMAGE_TOKENS.test(text);
 }
+const PASTE_AGAIN = "A message is being sent; paste again once it went out";
 const CANNOT_APPEND =
   "The terminal's prompt now holds text that a message added to it would change. Send or clear it there.";
 const NOT_RESTORED =
@@ -462,6 +463,8 @@ export class Composer {
   private readonly deps: ComposerDeps;
   private readonly entries = new Map<string, Entry>();
   private readonly inFlight = new Map<string, Flight>();
+  /** The terminals whose clipboard is being read for a paste made during a send. */
+  private readonly attaching = new Set<string>();
   /** The ids of the queued messages whose send may have landed, which no look sends again. */
   private readonly unconfirmed = new Set<number>();
   /** The terminals whose Stop button or Esc was answered with success and whose agent has not been seen to leave work since. */
@@ -572,7 +575,19 @@ export class Composer {
    * @returns {Card} The button, whether it works, the status line's words, shell mode and the last error.
    */
   card(terminal: string, status: Status | undefined): Card {
+    return this.cardOf(terminal, status, this.entries.get(terminal) ?? UNTOUCHED);
+  }
+
+  /**
+   * The card as a press of the text finds it: what was typed after the press is the next message, so it neither fills the
+   * card nor changes shell mode for this one ("!" pressed, then "ls" typed, is still a lone mark).
+   */
+  private cardAtPress(terminal: string, text: string, status: Status | undefined): Card {
     const entry = this.entries.get(terminal) ?? UNTOUCHED;
+    return this.cardOf(terminal, status, { ...entry, draft: text, shell: text.startsWith(SHELL_MARK) });
+  }
+
+  private cardOf(terminal: string, status: Status | undefined, entry: Readonly<Entry>): Card {
     const filled = hasText(commandOf(entry)) || entry.chips.length > 0;
     const shellFiles = entry.shell && entry.chips.length > 0;
     const stop = showsStop(status, filled);
@@ -609,6 +624,7 @@ export class Composer {
    * neither can wait: another Stop, and a shell command, which the queue does not hold.
    */
   private takesPress(terminal: string, stop: boolean, shell: boolean): boolean {
+    if (this.attaching.has(terminal)) return false;
     const flight = this.inFlight.get(terminal);
     return flight === undefined || (flight.sends && !stop && !shell);
   }
@@ -727,14 +743,18 @@ export class Composer {
   }
 
   /**
-   * Drops a queued message.
+   * Drops a queued message. The ones behind a message that may have been sent waited for it alone, so removing it lets
+   * the next look at an idle agent send the oldest of them.
    *
    * @param {string} terminal - The terminal's address.
    * @param {number} id - The queued message's id.
    */
   removeQueued(terminal: string, id: number): void {
-    const message = this.takeQueued(terminal, this.entry(terminal), id);
+    const entry = this.entry(terminal);
+    const heldTheRest = this.stateOf(terminal, id) === "unknown";
+    const message = this.takeQueued(terminal, entry, id);
     if (message === undefined) return;
+    if (heldTheRest) entry.turnRunning = true;
     this.release(message.files.map((file) => file.path));
     this.deps.changed();
   }
@@ -805,7 +825,7 @@ export class Composer {
   /**
    * Sends the message the card holds although the terminal's prompt holds text, which `press` found there: the message
    * goes in after the draft and both are submitted. Does nothing unless the card shows that notice with its action
-   * (the draft is one that more text can follow), the text the press carries is the draft, the card shows the button it
+   * (the draft is one that more text can follow), the terminal's draft starts with the text the press carries, the card shows the button it
    * carries, and the press would work. The
    * screen is read again first: when the person has cleared the prompt meanwhile the message goes out alone, and when the prompt now holds a draft that more
    * text would change nothing goes out. Then the line is deleted (which releases the hold on the draft) and pasted
@@ -949,12 +969,11 @@ export class Composer {
     policy: PromptPolicy,
     other: boolean,
   ): Promise<void> {
-    if (this.refuses(terminal, text, button, status)) return;
-    const card = this.card(terminal, status);
-    if (!card.enabled) return;
+    const card = this.cardTaking(terminal, text, button, status);
+    if (card === undefined) return;
     const entry = this.entry(terminal);
     if (card.button === "send" && card.switchable && (card.mode === "queue") !== other) {
-      this.queueDraft(terminal, entry, text);
+      this.queueDraft(terminal, entry, text, true);
       return;
     }
     if (card.button === "stop") {
@@ -962,7 +981,7 @@ export class Composer {
       return;
     }
     if (this.inFlight.has(terminal)) {
-      const { id } = this.queueDraft(terminal, entry, text);
+      const { id } = this.queueDraft(terminal, entry, text, status === "working");
       entry.following = [...entry.following, { id, status, shown }];
       return;
     }
@@ -1021,7 +1040,8 @@ export class Composer {
 
   /**
    * Puts what a send took back in the card, before what was pressed, typed and attached since: it was written first, and
-   * the caret stays with the newer text. A terminal that closed meanwhile has no card, so its pasted pictures are removed.
+   * the caret stays with the newer text. A shell command goes last instead, since text put after it would run as part of
+   * it. A terminal that closed meanwhile has no card, so its pasted pictures are removed.
    */
   private putBack(terminal: string, entry: Entry, { taken, pending }: CardSend): void {
     if (pending !== undefined) this.awaiting.withdraw(terminal, pending);
@@ -1031,8 +1051,9 @@ export class Composer {
     }
     const followed = entry.following.flatMap(({ id }) => this.takeQueued(terminal, entry, id) ?? []);
     entry.following = [];
-    const texts = [taken.draft, ...followed.map(({ text }) => text), entry.draft];
-    entry.draft = texts.filter((text, at) => at === 0 || hasText(text)).join("\n");
+    const texts = [taken.draft, ...followed.map(({ text }) => text), entry.draft].filter(hasText);
+    const commands = texts.filter((text) => text.startsWith(SHELL_MARK));
+    entry.draft = [...texts.filter((text) => !commands.includes(text)), ...commands].join("\n");
     const chips = [...taken.chips, ...followed.flatMap(({ files }) => files), ...entry.chips];
     entry.chips = [...new Map(chips.map((chip) => [chip.path, chip])).values()];
     entry.pasteBase = taken.pasteBase;
@@ -1054,17 +1075,27 @@ export class Composer {
    * image tokens, and otherwise looks at the prompt as any send does. A prompt that cannot be read first leaves nothing
    * to compare with, so the next send looks at it. A send of a shell command is refused while the prompt holds a token,
    * whether or not the prompt could be read first.
-   * Does nothing when no terminal is shown or a press of the card is in flight, whose keys a Ctrl+V would cut into. A
-   * key that fails is recorded on the card with the draft kept.
+   * Does nothing when no terminal is shown, or while a Stop or another paste is in flight. During a send the clipboard
+   * of this computer is attached as above, and a press waits for it; a Ctrl+V would cut into the keys of the send, so
+   * the card says to paste again instead. A key that fails is recorded on the card with the draft kept.
    *
    * @param {string | undefined} terminal - The terminal's address; undefined when no terminal is shown.
    * @returns {Promise<void>} Settles when the key was sent or the clipboard's contents were attached; never rejects.
    */
   async pasteWithoutText(terminal: string | undefined): Promise<void> {
-    if (terminal === undefined || this.inFlight.has(terminal)) return;
+    if (terminal === undefined || this.attaching.has(terminal)) return;
+    const flight = this.inFlight.get(terminal);
+    if (flight?.sends === false) return;
     const entry = this.entry(terminal);
     const clipboard = this.deps.clipboard;
-    if (clipboard !== undefined && this.deps.isLocal(terminal) === false) {
+    const attaches = clipboard !== undefined && this.deps.isLocal(terminal) === false;
+    if (flight !== undefined) {
+      if (attaches) await this.attachDuringSend(terminal, entry, clipboard);
+      else this.showNotice(entry, PASTE_AGAIN);
+      this.deps.changed();
+      return;
+    }
+    if (attaches) {
       await this.inFlightWith(terminal, entry, () => this.attachClipboard(terminal, entry, clipboard));
       return;
     }
@@ -1090,6 +1121,16 @@ export class Composer {
     const note = `${count === 1 ? "A copied file" : `${count} copied files`} could not be located, so ${count === 1 ? "it was" : "they were"} not attached`;
     const refused = entry.noticeId !== noticeBefore && entry.notice !== undefined;
     this.showNotice(entry, refused ? `${entry.notice}; ${note}` : note);
+  }
+
+  /** Attaches what the clipboard holds with a send in flight; the card takes no press meanwhile, so no message goes without its picture. */
+  private async attachDuringSend(terminal: string, entry: Entry, clipboard: PasteSource): Promise<void> {
+    this.attaching.add(terminal);
+    try {
+      await this.attachClipboard(terminal, entry, clipboard);
+    } finally {
+      this.attaching.delete(terminal);
+    }
   }
 
   /** Reads the clipboard and attaches what it holds; the card says why when there is nothing to attach. Never rejects, and never fails the press. */
@@ -1227,6 +1268,13 @@ export class Composer {
     this.deps.changed();
   }
 
+  /** The card as the press finds it; undefined when the press is refused or its button does nothing. */
+  private cardTaking(terminal: string, text: string, button: Button, status: Status | undefined): Card | undefined {
+    if (this.refuses(terminal, text, button, status)) return undefined;
+    const card = this.cardAtPress(terminal, text, status);
+    return card.enabled ? card : undefined;
+  }
+
   /**
    * Whether a press is refused: the text it carries is not the terminal's draft now, the card does not show the button
    * it carries, or it is a Stop and the terminal's last Stop succeeded with the agent not seen to leave work since. A
@@ -1234,7 +1282,8 @@ export class Composer {
    */
   private refuses(terminal: string, text: string, button: Button, status: Status | undefined): boolean {
     const repeatsStop = button === "stop" && this.stopped.has(terminal);
-    if (!repeatsStop && this.isDraft(terminal, text) && this.card(terminal, status).button === button) return false;
+    if (!repeatsStop && this.isDraft(terminal, text) && this.cardAtPress(terminal, text, status).button === button)
+      return false;
     this.deps.changed();
     return true;
   }
@@ -1256,14 +1305,17 @@ export class Composer {
     entry.shell = entry.draft.startsWith(SHELL_MARK);
   }
 
-  /** Moves the text of the press and the files into the terminal's queue, where they wait for the turn to end. */
-  private queueDraft(terminal: string, entry: Entry, text: string): QueuedMessage {
+  /**
+   * Moves the text of the press and the files into the terminal's queue. `behindTurn` says a turn runs that the message
+   * can wait for; one that follows a send to an idle agent has none, so it is not sent again by itself if it is refused.
+   */
+  private queueDraft(terminal: string, entry: Entry, text: string, behindTurn: boolean): QueuedMessage {
     const queued = this.queue.add(terminal, { text, files: entry.chips });
     this.leaveRest(entry, text);
     entry.chips = [];
     entry.error = undefined;
     entry.pasteBase = undefined;
-    entry.turnRunning = true;
+    if (behindTurn) entry.turnRunning = true;
     if (entry.heldFor === undefined) entry.held = undefined;
     this.deps.changed();
     return queued;

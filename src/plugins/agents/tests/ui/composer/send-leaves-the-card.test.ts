@@ -15,13 +15,14 @@ const DRAFT: PromptReading = { kind: "draft", text: "typed there", appendable: t
 type Answer = HcAnswer | Error;
 
 /** What the fake `hc` was asked, and what lets each of its answers go. */
-function outside(prompt?: PromptReading, local = true) {
+function outside(prompt?: PromptReading | (() => PromptReading), local = true) {
+  const clock = { now: 1000 };
   const calls: string[][] = [];
   const waiting: ((answer: Answer) => void)[] = [];
   const discarded: string[] = [];
   const deps: Omit<ComposerDeps, "changed"> = {
-    promptReader: () => (prompt === undefined ? undefined : () => prompt),
-    now: () => 1000,
+    promptReader: () => (prompt === undefined ? undefined : typeof prompt === "function" ? prompt : () => prompt),
+    now: () => clock.now,
     pickFiles: async () => null,
     hc: (args) => {
       calls.push(args);
@@ -46,11 +47,11 @@ function outside(prompt?: PromptReading, local = true) {
     next(answer);
     await others();
   };
-  return { calls, deps, answers, discarded };
+  return { calls, deps, answers, discarded, clock };
 }
 
 /** A composer of its own over the fake, with what the card and the conversation showed at each change it announced. */
-function card(prompt?: PromptReading, local = true) {
+function card(prompt?: PromptReading | (() => PromptReading), local = true) {
   const fake = outside(prompt, local);
   const seen: { draft: string; chips: number; pending: string[]; asked: number }[] = [];
   const composer: Composer = new Composer({
@@ -316,6 +317,172 @@ describe("another message pressed while a send is in flight", () => {
   });
 });
 
+describe("a message that follows a send, when something goes wrong", () => {
+  const rows = (composer: Composer) => composer.card("t1", "idle").queued.map(({ text, state }) => [text, state]);
+  const sends = (calls: readonly string[][]) => calls.filter(([verb]) => verb === "send").map((call) => call.at(-1));
+
+  /** A card with the messages pressed one after the other, the first one's send in flight. */
+  function pressed(texts: readonly string[], status: "idle" | "working", prompt?: () => PromptReading) {
+    const made = card(prompt);
+    const presses = texts.map((text) => {
+      made.composer.edit("t1", text);
+      return made.composer.submit("t1", text, "send", status, BANG, SHOWN);
+    });
+    return { ...made, ended: Promise.all(presses) };
+  }
+
+  it("is not sent again by itself at a look at the idle agent once its own send was refused", async () => {
+    const { composer, answers, calls, ended } = pressed(["one", "two", "three"], "idle");
+    await answers(OK);
+    await answers(REFUSED);
+    await ended;
+    await composer.observe("t1", "idle", SHOWN);
+    assert.deepEqual(sends(calls), ["one", "two"]);
+    assert.deepEqual(rows(composer), [
+      ["two", "waiting"],
+      ["three", "waiting"],
+    ]);
+    assert.equal(composer.card("t1", "idle").error, "the terminal refused it");
+  });
+
+  it("goes out at the end of the turn when the agent asked something meanwhile", async () => {
+    const { composer, answers, calls, ended } = pressed(["one", "two"], "working");
+    await answers(OK);
+    await composer.observe("t1", "blocked", SHOWN);
+    await answers(REFUSED);
+    await ended;
+    await composer.observe("t1", "blocked", SHOWN);
+    assert.deepEqual(rows(composer), [["two", "waiting"]]);
+    await composer.observe("t1", "working", SHOWN);
+    const looked = composer.observe("t1", "idle", SHOWN);
+    await answers(OK);
+    await looked;
+    assert.deepEqual(sends(calls), ["one", "two", "two"]);
+    assert.deepEqual(rows(composer), []);
+  });
+
+  it("waits, with the one behind it, for a prompt that got text meanwhile, and both go in order", async () => {
+    let prompt: PromptReading = { kind: "empty", box: "" };
+    const { composer, answers, calls, clock, ended } = pressed(["one", "two", "three"], "idle", () => prompt);
+    await answers(OK);
+    await answers(OK);
+    prompt = DRAFT;
+    await answers(OK);
+    await ended;
+    assert.deepEqual(sends(calls), ["one"]);
+    assert.deepEqual(rows(composer), [
+      ["two", "waiting"],
+      ["three", "waiting"],
+    ]);
+    prompt = { kind: "empty", box: "" };
+    clock.now += 1100;
+    const again = composer.observe("t1", "idle", SHOWN);
+    for (let answer = 0; answer < 3; answer += 1) await answers(OK);
+    await again;
+    assert.deepEqual(sends(calls), ["one", "two"]);
+    await composer.observe("t1", "working", SHOWN);
+    const last = composer.observe("t1", "idle", SHOWN);
+    await answers(OK);
+    await answers(OK);
+    await last;
+    assert.deepEqual(sends(calls), ["one", "two", "three"]);
+  });
+
+  it("holds the one behind it while it may have landed, and lets it go once it is removed", async () => {
+    for (const answered of [true, false]) {
+      const { composer, answers, calls, clock, ended } = pressed(["one", "two", "three"], "idle");
+      await answers(OK);
+      clock.now += 16_000;
+      if (answered) await answers(REFUSED);
+      assert.deepEqual(rows(composer).at(0), ["two", "unknown"]);
+      await composer.observe("t1", "idle", SHOWN);
+      assert.deepEqual(sends(calls), ["one", "two"]);
+      const [two] = composer.card("t1", "idle").queued;
+      assert.ok(two !== undefined);
+      composer.removeQueued("t1", two.id);
+      if (!answered) await answers(REFUSED);
+      await ended;
+      const looked = composer.observe("t1", "idle", SHOWN);
+      await answers(OK);
+      await looked;
+      assert.deepEqual(sends(calls), ["one", "two", "three"]);
+      assert.deepEqual(rows(composer), []);
+    }
+  });
+
+  it("goes with its terminal when that closed", async () => {
+    const { composer, answers, calls, ended } = pressed(["one", "two"], "idle");
+    composer.forgetClosed(new Set(["t2"]));
+    await answers(OK);
+    await ended;
+    assert.deepEqual(sends(calls), ["one"]);
+    assert.equal(composer.draft("t1"), "");
+    assert.equal(composer.busy(), false);
+  });
+});
+
+describe("a shell command and what is typed around it", () => {
+  it("sends nothing for a lone mark whose command is still being typed", async () => {
+    for (const status of ["idle", "working"] as const) {
+      const { composer, calls } = card();
+      composer.edit("t1", "!ls");
+      await composer.submit("t1", "!", "send", status, BANG, SHOWN);
+      assert.deepEqual(calls, []);
+      assert.equal(composer.draft("t1"), "!ls");
+    }
+  });
+
+  it("comes back after the message pressed or typed during it, which never becomes part of a command", async () => {
+    for (const again of [true, false]) {
+      const { composer, press, answers } = card();
+      composer.edit("t1", "!ls");
+      const command = press("!ls");
+      composer.edit("t1", "delete the old notes");
+      if (again) await press("delete the old notes");
+      await answers(REFUSED);
+      await command;
+      assert.equal(composer.draft("t1"), "delete the old notes\n!ls");
+      assert.equal(composer.card("t1", "idle").shell, false);
+    }
+  });
+});
+
+describe("a paste with no text while a send is in flight", () => {
+  it("attaches the picture of this computer's clipboard for a terminal of another machine, and Enter waits for it", async () => {
+    const { composer, press, answers, calls, files } = card(undefined, false);
+    composer.edit("t1", "one");
+    const first = press("one");
+    composer.edit("t1", "look at this");
+    const pasted = composer.pasteWithoutText("t1");
+    await press("look at this");
+    assert.equal(composer.draft("t1"), "look at this");
+    await pasted;
+    assert.deepEqual(files(), ["/tmp/pasted.png"]);
+    await press("look at this");
+    assert.deepEqual(files(), []);
+    await answers(OK);
+    await answers({ ...OK, stdout: JSON.stringify({ path: "/far/pasted.png" }) });
+    await answers(OK);
+    await first;
+    assert.deepEqual(calls, [
+      ["send", "t1", "--", "one"],
+      ["put", "--json", "t1", "/tmp/pasted.png"],
+      ["send", "t1", "--", "look at this\n\n/far/pasted.png"],
+    ]);
+  });
+
+  it("says to paste again for a terminal of this computer, whose send the key would cut into", async () => {
+    const { composer, press, answers, calls } = card();
+    composer.edit("t1", "one");
+    const first = press("one");
+    await composer.pasteWithoutText("t1");
+    assert.match(composer.card("t1", "idle").notice ?? "", /paste again/);
+    await answers(OK);
+    await first;
+    assert.deepEqual(calls, [["send", "t1", "--", "one"]]);
+  });
+});
+
 describe("a send that did not go out", () => {
   const endings: {
     title: string;
@@ -363,6 +530,17 @@ describe("a send that did not go out", () => {
       assert.deepEqual(files(), ["/a/one.txt", "/a/two.txt"]);
     });
   }
+
+  it("of files alone puts what was typed since back with no empty line before it", async () => {
+    const { composer, press, answers, files } = card();
+    await composer.attach("t1", ["/a/one.txt"]);
+    const sent = press("");
+    composer.edit("t1", "more");
+    await answers(REFUSED);
+    await sent;
+    assert.equal(composer.draft("t1"), "more");
+    assert.deepEqual(files(), ["/a/one.txt"]);
+  });
 
   it("goes out once when it is pressed again", async () => {
     const { composer, press, answers, calls } = card();

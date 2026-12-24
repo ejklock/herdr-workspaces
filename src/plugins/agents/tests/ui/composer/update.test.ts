@@ -388,11 +388,11 @@ describe("what the field tells the composer", () => {
   it("asks the card to send for Enter that the menu leaves, with the text the field held", () => {
     const [model, commands] = updateComposer(
       initialComposer,
-      { type: "menuKey", key: "enter", text: "hello", seen: NO_MENU },
+      { type: "menuKey", terminal: "t1", key: "enter", text: "hello", seen: NO_MENU },
       conversation,
     );
     assert.equal(model, initialComposer);
-    assert.deepEqual(commands, [{ type: "composer.enterKey", text: "hello" }]);
+    assert.deepEqual(commands, [{ type: "composer.enterKey", terminal: "t1", text: "hello" }]);
   });
 
   it("notes that it gained the keyboard, and lost it", () => {
