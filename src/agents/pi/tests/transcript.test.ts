@@ -1056,3 +1056,56 @@ describe("the shell prefix and the permission label of Pi", () => {
     assert.equal(source.permissionLabel(), undefined);
   });
 });
+
+describe("a Pi conversation that grows line by line", () => {
+  const entry = (id: string, parentId: string | null, message: object) => ({ type: "message", id, parentId, message });
+  const records = [
+    entry("a", null, { role: "user", content: "one" }),
+    entry("b", "a", {
+      role: "assistant",
+      stopReason: "toolUse",
+      content: [{ type: "toolCall", id: "t", name: "bash", arguments: {} }],
+    }),
+    { type: "model_change", id: "quiet", parentId: "b" },
+    entry("c", "quiet", { role: "toolResult", toolCallId: "t", content: "got" }),
+    entry("d", "c", { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "done" }] }),
+    entry("e", "d", { role: "user", content: "two" }),
+    entry("f", "a", { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "another branch" }] }),
+    entry("g", "f", { role: "user", content: "three" }),
+  ];
+  const written = records.map((record, index) => ({
+    start: index * 10,
+    end: index * 10 + 9,
+    text: JSON.stringify(record),
+  }));
+  const cases = { "a session with another branch": written, "bash-resumed.jsonl": loaded("bash-resumed.jsonl").lines };
+
+  for (const [what, lines] of Object.entries(cases))
+    it(`has the turns that reading ${what} at once gives, after each line`, () => {
+      const grown = new PiConversation();
+      grown.reset([]);
+      for (let held = 1; held <= lines.length; held += 1) {
+        grown.append(lines.slice(held - 1, held));
+        const atOnce = new PiConversation();
+        atOnce.reset(lines.slice(0, held));
+        assert.deepEqual(grown.turns(), atOnce.turns(), `after line ${held}`);
+      }
+    });
+
+  it("keeps the object of a turn no line changed", () => {
+    const source = new PiConversation();
+    source.reset(written.slice(0, 6));
+    const [first] = source.turns();
+    source.append([
+      {
+        start: 90,
+        end: 99,
+        text: JSON.stringify(
+          entry("h", "e", { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "yes" }] }),
+        ),
+      },
+    ]);
+    assert.equal(source.turns()[0], first);
+    assert.equal(source.turns()[1]?.items.length, 2);
+  });
+});
