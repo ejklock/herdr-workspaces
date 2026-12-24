@@ -223,7 +223,7 @@ describe("another message pressed while a send is in flight", () => {
     );
   });
 
-  it("goes out while the agent works, when the switch is on Steer", async () => {
+  it("goes out while the agent works, when the person chose Steer", async () => {
     const { composer, answers, calls } = card();
     composer.edit("t1", "one");
     const first = composer.submit("t1", "one", "send", "working", BANG, SHOWN);

@@ -47,7 +47,7 @@ export type CardPresses = {
   readonly card: (button: Button) => void;
   /** Sends the draft although the terminal's prompt holds text, after the card said so; with the button drawn, as `card`. */
   readonly sendAnyway: (button: Button) => void;
-  /** Cmd or Ctrl and Enter in the field: the send that Enter does not do, which is queueing while the switch is on Steer. */
+  /** Cmd or Ctrl and Enter in the field: the send that Enter does not do, which is queueing while the person's choice is Steer. */
   readonly sendOther: () => void;
   /** Puts a queued message back in the draft, when the draft is empty. */
   readonly editQueued: (id: number) => void;

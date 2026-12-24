@@ -79,7 +79,7 @@ describe("what the field holds when a terminal is shown", () => {
 });
 
 describe("what the field says while empty", () => {
-  it("is the idle line while no switch applies, and the steer line once the agent works", async () => {
+  it("is the idle line while the agent is idle, and the steer line once the agent works", async () => {
     const chat = await openChat("idle");
     assert.equal(fieldOf(chat).placeholder, IDLE_PLACEHOLDER);
     await becomes(chat, "working", WORKING_PLACEHOLDER);

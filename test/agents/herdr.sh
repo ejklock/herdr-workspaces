@@ -37,7 +37,7 @@
 # logs how long Claude Code takes to draw the prompt's box after a key and fails when that is more than half of the
 # composer's bound for waiting on it, and over a draft that ends in an empty line Send anyway puts the message after the
 # empty line, never joined to the draft's last word. On a held turn it then queues a message with Ctrl+Return and steers one
-# with Return: it fails when the card has a Steer or a Queue button (the choice is in Settings > Look), unless it lists the queued message
+# with Return: it fails when the card has a Steer or a Queue button (the choice is in Settings > Look), and unless it lists the queued message
 # with Edit, Remove and Send now (card-queued.png) while the transcript holds no record of its text, the steered message
 # reaches the transcript during the turn (as the queue operation Claude Code records for it), and the queued one arrives as
 # one user line after it once the turn ended, with its row gone. A message queued on another held turn must be listed again

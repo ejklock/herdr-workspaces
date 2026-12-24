@@ -453,7 +453,7 @@ function sendAnywayOfDrawnCard(chat: Chat): () => void {
 }
 
 describe("Send anyway once the agent's status changed since the last draw", () => {
-  it("queues the text, on Queue, drawn at rest and working by the press", async () => {
+  it("sends the text and queues none, on Queue, drawn at rest and working by the press", async () => {
     const chat = await heldCard(async () => {
       const opened = await chatIn("queue");
       listTerminals([opened.terminal], "idle");
@@ -464,8 +464,8 @@ describe("Send anyway once the agent's status changed since the last draw", () =
     listTerminals([chat.terminal], "working");
     press();
     await settled(chat);
-    assert.equal(worksCount(drawn(chat.view, chat.cx), "Send now"), 1);
-    assert.deepEqual(sends(), []);
+    assert.equal(worksCount(drawn(chat.view, chat.cx), "Send now"), 0);
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
   });
 });
 

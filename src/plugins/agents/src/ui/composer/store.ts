@@ -820,7 +820,7 @@ export class Composer {
    * back, each key followed by reading the screen until the prompt's box was seen to change and then seen as it was
    * before; the message goes out only after that. Any other outcome sends nothing, keeps the draft and the files, and
    * records only what was seen (see `sendOverDraft`). Shell mode takes the notice away, so a shell command never comes
-   * here. When the notice came from a queued message's send, that message is the one sent over the draft.
+   * here. It never queues the message, whatever the person chose for Enter. When the notice came from a queued message's send, that message is the one sent over the draft.
    *
    * @param {string} terminal - The terminal's address.
    * @param {string} text - What the field held at the press; the press does nothing unless the terminal's draft starts with it.
@@ -841,7 +841,11 @@ export class Composer {
     const entry = this.entries.get(terminal);
     if (entry?.held?.appendable !== true || this.refuses(terminal, text, button, status)) return;
     if (entry.heldFor !== undefined) await this.sendQueued(terminal, entry.heldFor, status, shown, "send-over");
-    else await this.pressWith(terminal, text, button, status, shellPrefix, shown, "send-over", false);
+    else {
+      // The person asked for the send itself, so with Queue chosen this press is the one that does not queue.
+      const queues = this.deps.sendMode() === "queue";
+      await this.pressWith(terminal, text, button, status, shellPrefix, shown, "send-over", queues);
+    }
   }
 
   /**

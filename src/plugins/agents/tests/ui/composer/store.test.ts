@@ -1715,6 +1715,18 @@ describe("a send over text already in the terminal's prompt", () => {
       assert.deepEqual(texts(composer, "t1", view(EARLIER)), ["hi"]);
     });
 
+    it("sends into the running turn, and queues nothing, though the person chose Queue", async () => {
+      const { composer, terminal, chosen } = withModel({ draft: "hello" });
+      chosen.mode = "queue";
+      composer.edit("t1", "hi");
+      await composer.submitOther("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
+      assert.notEqual(heldCard(composer), undefined, "the steer was not held for the prompt's text");
+      await composer.sendAnyway("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
+      assert.deepEqual(terminal.submitted, ["hello\nhi"]);
+      assert.deepEqual(composer.card("t1", "working").queued, []);
+      assert.equal(composer.draft("t1"), "");
+    });
+
     it("keeps the message pending until the transcript holds the draft and the message as one person message, then shows it no more", async () => {
       const { composer } = withModel({ draft: "hello" });
       composer.edit("t1", "hi");
