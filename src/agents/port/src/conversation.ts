@@ -136,11 +136,30 @@ export type SubAgent = AgentView & { callId: string };
 /** The agent id of each sub-agent of a session by the id of the call that started it, or why none could be listed. */
 export type SubAgentIds = { kind: "ids"; ids: ReadonlyMap<string, string> } | { kind: "failed"; message: string };
 
+/** The sub-agents found in each turn asked about; a conversation makes a new object of a turn whenever it changes. */
+const subAgentsByTurn = new WeakMap<Turn, readonly SubAgent[]>();
 /** The sub-agents found in each turns array asked about; a conversation makes a new array whenever its turns change. */
 const subAgentsByTurns = new WeakMap<readonly Turn[], readonly SubAgent[]>();
 
 /**
- * The sub-agents the turns started, in the order they were started; the same array for the same turns array.
+ * The sub-agents one turn started, in the order they were started; the same array for the same turn.
+ *
+ * @param {Turn} turn - A turn of a conversation.
+ * @returns {readonly SubAgent[]} One per call whose view is a sub-agent's.
+ */
+export function subAgentsIn(turn: Turn): readonly SubAgent[] {
+  const known = subAgentsByTurn.get(turn);
+  if (known !== undefined) return known;
+  const found = turn.items.flatMap((item) =>
+    item.kind === "tool-call" && item.view.kind === "agent" ? [{ ...item.view, callId: item.callId }] : [],
+  );
+  subAgentsByTurn.set(turn, found);
+  return found;
+}
+
+/**
+ * The sub-agents the turns started, in the order they were started; the same array for the same turns array. Only the
+ * turns that changed since they were last asked about are read.
  *
  * @param {readonly Turn[]} turns - A conversation's turns.
  * @returns {readonly SubAgent[]} One per call whose view is a sub-agent's.
@@ -148,11 +167,7 @@ const subAgentsByTurns = new WeakMap<readonly Turn[], readonly SubAgent[]>();
 export function subAgentsOf(turns: readonly Turn[]): readonly SubAgent[] {
   const known = subAgentsByTurns.get(turns);
   if (known !== undefined) return known;
-  const found = turns.flatMap((turn) =>
-    turn.items.flatMap((item) =>
-      item.kind === "tool-call" && item.view.kind === "agent" ? [{ ...item.view, callId: item.callId }] : [],
-    ),
-  );
+  const found = turns.flatMap(subAgentsIn);
   subAgentsByTurns.set(turns, found);
   return found;
 }

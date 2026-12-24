@@ -81,3 +81,4 @@
 * [0074 — A long output in the chat scrolls to its end](0074-a-long-output-in-the-chat-scrolls-to-its-end.md) - closed
 * [0075 — Files and Git follow the space of the chat in focus](0075-files-and-git-follow-the-space-of-the-chat-in-focus.md) - closed
 * [0076 — The Git tab shows its files at once](0076-the-git-tab-shows-its-files-at-once.md) - closed
+* [0077 — A line that reaches the chat costs the same however long the conversation is](0077-a-line-that-reaches-the-chat-costs-the-same-however-long-the-conversation-is.md) - closed
