@@ -9,14 +9,14 @@ export const REFRESH_MS = 10_000;
 
 /** What Herdr holds that decides which folder the tree shows: the focused pane and its pane, and the active space. */
 export type Where = {
-  /** The pane that has the focus: a mod pane (an editor) carries its `mod`. */
+  /** The pane that has the focus: a mod pane (an editor) carries its `mod`, unless it is the chat of a terminal. */
   readonly pane: { readonly pane: string; readonly mod?: string; readonly cwd: string | null } | undefined;
   readonly focused: {
     readonly pane: string | null;
     readonly terminal: string | null;
     readonly cwd: string | null;
   } | null;
-  readonly space: { readonly folder: string | null; readonly machine: string | null } | undefined;
+  readonly space: { readonly id: string; readonly folder: string | null; readonly machine: string | null } | undefined;
 };
 
 /** One folder's listing, by its path under the root (empty for the root itself). */
@@ -29,6 +29,8 @@ export type FailedListing = { readonly path: string; readonly error: string };
 export type FileTreeModel = {
   /** Names the folder and machine shown; an answer that carries another name is for a view that is gone. */
   readonly context: string | undefined;
+  /** The space the folder was read in: a mod pane keeps the folder only within it. */
+  readonly space: string | undefined;
   /** The folder shown, or none when the focus gives no folder. */
   readonly root: string | undefined;
   /** The machine the folder is on, null for this computer. */
@@ -111,6 +113,7 @@ export type FileTreeMsg =
 /** The model before anything is read from Herdr: no folder, no rows. */
 const START: FileTreeModel = {
   context: undefined,
+  space: undefined,
   root: undefined,
   on: null,
   entries: new Map(),

@@ -107,7 +107,7 @@ Click rules:
 - Otherwise a new editor pane opens to the right of the focused pane, also when the focused pane is an editor showing another file. No existing editor pane is ever closed, replaced or edited.
 - Focus on a layout terminal block (no model pane to split): the file opens as a new tab.
 - A file on another machine always opens a new pane with `on` set, and shows read-only in the editor.
-- The tree keeps its folder and machine while an editor pane has focus; a terminal pane's folder replaces it.
+- The tree keeps its folder and machine while an editor pane of the same space has focus; a terminal pane's folder replaces it, and so does the folder of the terminal behind a chat pane. An editor of a space the tree has not shown gives the folder of another pane of that space, else the space's own. The Changes list follows the focus the same way.
 
 Which pane shows which file is read from the editor's `shared("editor.claims")`. With its claim the editor also keeps, in `shared("editor.last-files")`, the file each space last opened (path, machine and pane, the last 100 spaces), which the workspaces sidebar brings back when a space is put in focus; a file that does not open is dropped from it. The layout wiring (putting `editor-files` in the `workspaces` layout in place of `files`) belongs to the Herdr ADE project and is not done here; until then open it with `herdr-app do pane.split --direction right --mod editor-files`.
 
