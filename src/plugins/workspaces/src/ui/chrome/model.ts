@@ -54,6 +54,8 @@ export type ChromeMsg =
   | { readonly type: "viewSelected"; readonly child: string }
   | { readonly type: "nextViewSelected" }
   | { readonly type: "focusLeft" }
+  | { readonly type: "keyCommand"; readonly name: string }
+  | { readonly type: "projectsOpened"; readonly id: string }
   | { readonly type: "needsOpened"; readonly needs: NeedsElsewhere };
 
 /** What the chrome asks of Herdr. */

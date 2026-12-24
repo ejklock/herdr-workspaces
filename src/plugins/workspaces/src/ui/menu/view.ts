@@ -4,6 +4,7 @@ import { div, svg, type FocusHandle } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { TYPE_SCALE } from "@herdr-ade/look";
 import type { ViewCtx } from "@herdr-ade/view-program";
+import { PROJECTS_MENU } from "#kernel/focus.ts";
 import { DEFAULT_ICON } from "#kernel/store.ts";
 import { iconPath, workspaceColor, type Theme } from "#ui/switcher/workspace-look.ts";
 import { menuIcon, ruledAbove, shortcutOf, type MenuItem, type Shortcut } from "./items.ts";
@@ -11,6 +12,9 @@ import { itemsOf, type MenuModel, type MenuMsg } from "./model.ts";
 
 /** What the loop keeps for the menu's view: the focus handle that gives the menu the keyboard. */
 export type MenuHandles = { readonly focus: FocusHandle };
+
+/** The menus as long as what the person has, which scroll when they outgrow their popup. */
+const SCROLLED: ReadonlySet<string> = new Set(["workspace-move", "group-move", PROJECTS_MENU]);
 
 type Send = ViewCtx<MenuMsg, MenuHandles>["dispatch"];
 
@@ -71,7 +75,7 @@ export function view(model: MenuModel, ctx: ViewCtx<MenuMsg, MenuHandles>) {
     .track_focus(ctx.handles.focus)
     .w_full()
     .min_h(0)
-    .when(model.tab === "workspace-move" || model.tab === "group-move", (el) => el.overflow_y_scroll())
+    .when(SCROLLED.has(model.tab ?? ""), (el) => el.overflow_y_scroll())
     .p(5)
     .bg(t.popover)
     .text_size(TYPE_SCALE.menu)

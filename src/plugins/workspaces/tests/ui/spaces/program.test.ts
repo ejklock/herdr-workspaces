@@ -569,6 +569,27 @@ describe("acting on the list", () => {
     );
   });
 
+  it("offers the focus on the card under the pointer, in the place of its mark, and does not select or drag with it", () => {
+    const { host, commands } = start({ spaces: [space("s1", { status: "blocked" }), space("s2")] });
+    assert.equal(byId(host, "space-focus-s1"), undefined);
+    const hover = byId(host, "space-s1")?.calls.find((c) => c.name === "on_hover")?.args[0];
+    (hover as (on: boolean) => void)(true);
+    host.settle();
+    assert.equal(byId(host, "space-focus-s2"), undefined);
+    assert.doesNotMatch(textOf(byId(host, "space-s1")!), /●/);
+    const button = byId(host, "space-focus-s1");
+    let stops = 0;
+    for (const name of ["on_mouse_down", "on_mouse_up"]) {
+      const handler = button?.calls.find((c) => c.name === name)?.args.at(-1) as Handler;
+      handler({}, { stop_propagation: () => void (stops += 1) });
+    }
+    assert.equal(stops, 2, "neither the press nor the release reaches the card");
+    fire(button, "on_click");
+    host.settle();
+    assert.deepEqual(only(commands, "run"), [{ type: "run", name: "space.select", args: { id: "s1" } }]);
+    assert.equal(byId(host, "space-focus-s1"), undefined);
+  });
+
   it("selects a space from the narrow rail with one click", () => {
     const { host, commands } = start({ narrow: true, spaces: [space("s1")] });
     fire(byId(host, "space-s1"), "on_click");

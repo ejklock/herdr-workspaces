@@ -2,6 +2,7 @@
 // person's actions. One handler per message type; a handler gives the same model object when nothing changed, so the loop
 // asks for no redraw. Pure: it imports no Herdr and no kit.
 
+import { PROJECT_FOCUS_KEY } from "#kernel/focus.ts";
 import { newSpaceOffersFolder, newSpacePopupHeight } from "#kernel/new-space.ts";
 import { firstListedSpace, placeLabelArgs } from "#kernel/rows.ts";
 import { addTarget } from "#kernel/add-target.ts";
@@ -174,6 +175,15 @@ const handlers: { readonly [T in Msg["type"]]: (model: Model, msg: Extract<Msg, 
     return [released, [select(id)]];
   },
   compactRowClicked: (model, { id }) => [model, [select(id)]],
+  rowHovered: (model, { id, on }) => {
+    if ((model.hovered === id) === on) return stay(model);
+    return stay({ ...model, hovered: on ? id : null });
+  },
+  // The list leaves the screen with the focus, so the card never hears the pointer leave it.
+  focusAsked: (model, { id }) => [
+    { ...model, hovered: null },
+    [{ type: "setShared", key: PROJECT_FOCUS_KEY, value: true }, select(id)],
+  ],
   listReleased: (model) => stay(model.pressed === null ? model : { ...model, pressed: null }),
   groupHeaderReleased: (model, { groupId }) => {
     const from = model.pressed;

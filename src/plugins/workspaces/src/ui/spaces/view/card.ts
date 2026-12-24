@@ -36,6 +36,30 @@ export const tone = (theme: Theme, status: string | null): Color =>
 /** Two lines, the badge's and the footer's; a worktree's card a little lower, under its checkout's. */
 const rowHeight = (tree: string | null): number => (tree ? 46 : 48);
 
+/** Whether the space's card offers the focus: the pointer is over it, and drags nothing. */
+const offersFocus = (model: Model, id: string): boolean => model.hovered === id && model.pressed === null;
+
+/** The button at the card's right that puts the space in focus. The press and the release stay with it: the card selects and drags with them. */
+const focusButton = (model: Model, id: string, send: Send): Element =>
+  h_flex()
+    .id(`space-focus-${id}`)
+    .absolute()
+    .right(6)
+    .top(13)
+    .size(22)
+    .items_center()
+    .justify_center()
+    .rounded(6)
+    .cursor_pointer()
+    .text_color(paint(model.theme, "muted"))
+    .bg(paint(model.theme, "selected"))
+    .hover((s) => s.text_color(paint(model.theme, "foreground")))
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
+    .on_click(() => send({ type: "focusAsked", id }))
+    .tooltip("Focus on this space")
+    .child(svg("mods/workspaces/focus.svg").size(14));
+
 /** A card's first line: the badge (a worktree's indent and branch icon instead), the name, and the mark. */
 function cardHead(model: Model, row: ListedRow, foot: Footer): Element {
   const { w, tree } = row;
@@ -60,7 +84,7 @@ function cardHead(model: Model, row: ListedRow, foot: Footer): Element {
         .child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(paint(t, "dim")))
     : h_flex().h(18).gap(9).items_center().child(badge);
   const named = lead.child(div().flex_1().min_w(0).truncate().text_color(paint(t, "foreground")).child(w.name));
-  return when(named, needsYou(w.status), (el) =>
+  return when(named, needsYou(w.status) && !offersFocus(model, w.id), (el) =>
     el.child(div().flex_none().text_color(tone(t, w.status)).child(glyph(w.status))),
   );
 }
@@ -121,12 +145,14 @@ export function spaceCard(model: Model, row: ListedRow, groupId: string | undefi
   card = when(card, model.pressed !== null && model.over === i && model.pressed !== i, (el) =>
     el.border_t(2).border_color(paint(t, "accent")),
   );
-  return card
+  card = card
+    .on_hover((on) => send({ type: "rowHovered", id: w.id, on }))
     .on_mouse_down("left", () => send({ type: "rowPressed", index: i }))
     .on_mouse_up("left", () => send({ type: "rowReleased", index: i, id: w.id, groupId }))
     .on_mouse_down("right", () => send({ type: "spaceMenuAsked", id: w.id, groupSpace }))
     .child(cardHead(model, row, foot))
     .child(cardFoot(row, foot, t));
+  return when(card, offersFocus(model, w.id), (el) => el.child(focusButton(model, w.id, send)));
 }
 
 /**

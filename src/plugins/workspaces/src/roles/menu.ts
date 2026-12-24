@@ -50,7 +50,7 @@ function placeOf(spaceId: string): Place | undefined {
 const reads: MenuReads = {
   theme: () => theme() as Theme,
   activeId: () => shared(ACTIVE_KEY),
-  spaces: () => spaces().map((s) => ({ id: s.id, machine: s.machine })),
+  spaces: () => spaces().map((s) => ({ id: s.id, name: s.name, machine: s.machine })),
   terminals: () => terminals().map(terminalFacts),
   shortcuts: () =>
     keys()

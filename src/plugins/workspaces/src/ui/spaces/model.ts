@@ -145,6 +145,8 @@ export type Model = {
   readonly pressed: number | null;
   /** The index of the row the drag is over. */
   readonly over: number | null;
+  /** The space whose card the pointer is over; its card offers the focus. */
+  readonly hovered: string | null;
   /** The fold keys of the machine headers folded. */
   readonly folded: ReadonlySet<string>;
   /** The ids of the groups folded. */
@@ -199,6 +201,8 @@ export type Msg =
   | { readonly type: "rowPressed"; readonly index: number }
   | { readonly type: "rowReleased"; readonly index: number; readonly id: string; readonly groupId: string | undefined }
   | { readonly type: "compactRowClicked"; readonly id: string }
+  | { readonly type: "rowHovered"; readonly id: string; readonly on: boolean }
+  | { readonly type: "focusAsked"; readonly id: string }
   | { readonly type: "listReleased" }
   | { readonly type: "groupHeaderReleased"; readonly groupId: string }
   | { readonly type: "machineHeaderClicked"; readonly key: string }

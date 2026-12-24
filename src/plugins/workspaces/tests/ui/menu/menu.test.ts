@@ -4,6 +4,7 @@
 // | space items             | mounted, scripted host | remote space, local space, a core's, an unlisted  | Move to workspace… only for a space on an unnamed machine     |
 // | separators              | mounted                | the space menu                                    | a rule above Close only                                       |
 // | focus                   | mounted                | click Focus on this space                         | the switch goes on first; then the menu closes and the space shows |
+// | projects                | mounted                | the active workspace's spaces; click one           | only they, the one in focus checked; the click shows it       |
 // | checkout                | mounted                | a folder read; main, linked, refused, unreachable | one look at git; worktree items follow its answer             |
 // | group of the space      | mounted                | a worktree drawn in its main space's group        | Move to group… names the space the group is drawn on         |
 // | move list               | mounted                | two workspaces, one assigned                      | icon, color and name per row; the current one checked         |
@@ -25,7 +26,7 @@ import { mountOnScriptedHost } from "@herdr-ade/view-program/testing";
 import { THEME, noFailureExpected } from "../switcher/rig.ts";
 import { byId, callArgs, click, hoverStyle, ids, texts, type ElementNode } from "../switcher/tree.ts";
 import { core, groupedStore, grp, space, storeOf, term, workspace } from "../../kernel/fixtures.ts";
-import { PROJECT_FOCUS_KEY } from "#kernel/focus.ts";
+import { PROJECTS_MENU, PROJECT_FOCUS_KEY } from "#kernel/focus.ts";
 import { FOLDER_SPACE_REQUEST_KEY } from "#kernel/new-space.ts";
 
 const { menuProgram } = await import("#ui/menu/index.ts");
@@ -39,7 +40,7 @@ function hostState() {
   return {
     theme: THEME as Record<string, string>,
     activeId: "base" as unknown,
-    spaces: [space("s1", "abby-stg")] as { id: string; machine: string | null }[],
+    spaces: [space("s1", "abby-stg")] as { id: string; name?: string; machine: string | null }[],
     terminals: [] as object[],
     shortcuts: [] as { action: string; keys: string }[],
     folderRequest: undefined as unknown,
@@ -258,6 +259,25 @@ describe("focusing on a space", () => {
       { type: "setShared", key: PROJECT_FOCUS_KEY, value: true },
       closeThen({ type: "run", name: "space.select", args: { id: "s1" } }),
     ]);
+  });
+
+  it("lists the active workspace's spaces by name with the shown one checked, and a click shows another", () => {
+    const { host, seen } = mountMenu({ tab: PROJECTS_MENU, target: { id: "a" } }, (state) => {
+      state.spaces = [
+        { id: "a", name: "Alpha", machine: "base-digital" },
+        { id: "local", name: "Local", machine: null },
+        { id: "b", name: "Beta", machine: "base-digital" },
+      ];
+    });
+    assert.deepEqual(labelsOf(host.drawn!), ["Alpha", "Beta"]);
+    assert.ok(callArgs(host.drawn!, "overflow_y_scroll"), "the list scrolls when it outgrows the popup");
+    assert.deepEqual(
+      rowsOf(host.drawn!).map((row) => row.checked),
+      [true, false],
+    );
+    click(rowOf(host, "Beta"));
+    host.settle();
+    assert.deepEqual(seen, [closeThen({ type: "run", name: "space.select", args: { id: "b" } })]);
   });
 });
 

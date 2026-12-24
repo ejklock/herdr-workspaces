@@ -1,9 +1,17 @@
 // The context menu's model, its messages and its commands, and its starting state. Pure: no Herdr, no kit.
-import type { SpaceRef, Store } from "#kernel/store.ts";
+import type { Store } from "#kernel/store.ts";
 import type { HostCommand, OpenOverlayCommand, RunCommand } from "#ui/switcher/host-commands.ts";
 import { NOT_FOLLOWING, type StoreFollow, type StoreFollowMsg } from "#ui/switcher/store-follow.ts";
 import { UNREAD_THEME, type Theme } from "#ui/switcher/workspace-look.ts";
-import { menuItems, type Checkout, type MenuItem, type MenuTarget, type MenuTerminal, type Shortcut } from "./items.ts";
+import {
+  menuItems,
+  type Checkout,
+  type MenuItem,
+  type MenuTarget,
+  type MenuTerminal,
+  type NamedSpace,
+  type Shortcut,
+} from "./items.ts";
 import type { StoreChange } from "./store-change.ts";
 
 /** Where a space is now: the folder of its first terminal, else where it was made, and the machine it runs on. */
@@ -19,14 +27,14 @@ export type CheckoutAnswer =
 export type MenuModel = StoreFollow & {
   /** The id of this menu's overlay, which choosing closes. */
   readonly overlay: string;
-  /** Which menu this is: "space", "workspace-move", "group-move", "group", "pane", "tab", "spaces-new", or none for the global one. */
+  /** Which menu this is: "space", "workspace-move", "group-move", "group", "pane", "tab", "spaces-new", "projects", or none for the global one. */
   readonly tab: string | undefined;
   readonly target: MenuTarget;
   readonly theme: Theme;
   /** The id of the active workspace; null for Default. */
   readonly activeId: string | null;
   /** Every space Herdr lists. */
-  readonly spaces: readonly SpaceRef[];
+  readonly spaces: readonly NamedSpace[];
   /** The live terminals; read only for the pane menu. */
   readonly terminals: readonly MenuTerminal[];
   readonly shortcuts: readonly Shortcut[];
@@ -45,7 +53,7 @@ export type MenuMsg =
   | StoreFollowMsg
   | { readonly type: "themeRead"; readonly theme: Theme }
   | { readonly type: "activeRead"; readonly id: unknown }
-  | { readonly type: "spacesRead"; readonly spaces: readonly SpaceRef[] }
+  | { readonly type: "spacesRead"; readonly spaces: readonly NamedSpace[] }
   | { readonly type: "terminalsRead"; readonly terminals: readonly MenuTerminal[] }
   | { readonly type: "shortcutsRead"; readonly shortcuts: readonly Shortcut[] }
   | { readonly type: "folderRequestRead"; readonly request: unknown }

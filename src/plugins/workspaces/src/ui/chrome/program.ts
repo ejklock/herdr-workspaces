@@ -31,7 +31,33 @@ export type ChromeReads = FollowReads & {
   readonly openRequest: () => unknown;
   /** What the shared state holds for the tab bar's panel list. */
   readonly panels: () => unknown;
+  /** Waits for the next key command Herdr sends to the mod. */
+  readonly nextCommand: () => PromiseLike<string>;
 };
+
+/**
+ * The key commands, one after the other, while the view lives. The header waits for them because it is always on screen: measured
+ * in Herdr 0.1.21, a copy whose view the sidebar hides, as the spaces list is in focus, receives none.
+ *
+ * @param {ChromeReads["nextCommand"]} next - Waits for the next command.
+ * @returns {Sub<ChromeMsg>} The source of the commands' messages.
+ */
+const keyCommands = (next: ChromeReads["nextCommand"]): Sub<ChromeMsg> => ({
+  key: "key-commands",
+  kind: "source",
+  start: (send, host) => {
+    let live = true;
+    host.spawn(async () => {
+      while (live) {
+        const name = await next();
+        if (live) send({ type: "keyCommand", name });
+      }
+    });
+    return () => {
+      live = false;
+    };
+  },
+});
 
 /**
  * The chrome's subscriptions.
@@ -55,6 +81,7 @@ function subscriptionsOf(reads: ChromeReads, source: StoreSource): (model: Chrom
           reading("active", reads.activeId, (id): ChromeMsg => ({ type: "activeRead", id })),
           reading("open-request", reads.openRequest, (request): ChromeMsg => ({ type: "openRequestRead", request })),
           reading("panels", reads.panels, (value): ChromeMsg => ({ type: "panelsRead", value })),
+          keyCommands(reads.nextCommand),
           ...followSubscriptions(model, reads, source),
         ];
       case "footer":

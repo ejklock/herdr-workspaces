@@ -1,4 +1,4 @@
-// The header while one project is in focus: the project and the exit, over the sidebar's views by name.
+// The header while one project is in focus: the project, whose name opens the list of the others, and the exit, over the sidebar's views by name.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { TYPE_SCALE, badgeFill, type Color } from "@herdr-ade/look";
@@ -13,6 +13,7 @@ import { button } from "./button.ts";
 type Send = (msg: ChromeMsg) => void;
 
 const EXIT_TIP = "Show every space";
+const PROJECTS_TIP = "Change project";
 
 const icon = (name: string, size: number) => svg(`mods/workspaces/${name}.svg`).size(size).flex_none();
 
@@ -59,13 +60,13 @@ function railRows(t: Theme, model: ChromeModel, project: FocusedProject, send: S
     .items_center()
     .justify_center()
     .child(
-      h_flex()
-        .id("focus-project")
-        .size(26)
-        .items_center()
-        .justify_center()
-        .tooltip(project.name)
-        .child(badge(t, project)),
+      button(
+        t,
+        "focus-project",
+        badge(t, project),
+        () => send({ type: "projectsOpened", id: project.id }),
+        project.name,
+      ),
     )
     .child(button(t, "focus-leave", icon("focus", 15), () => send({ type: "focusLeft" }), EXIT_TIP))
     .children(
@@ -79,13 +80,21 @@ function railRows(t: Theme, model: ChromeModel, project: FocusedProject, send: S
 function wideRows(t: Theme, model: ChromeModel, project: FocusedProject, send: Send) {
   const name = h_flex()
     .id("focus-project")
-    .flex_1()
-    .min_w(0)
+    .h(28)
+    .px(6)
     .gap(8)
+    .min_w(0)
     .items_center()
-    .tooltip(project.name)
+    .rounded(6)
+    .text_color(t.foreground)
+    .hover((s) => s.bg(t.hover))
+    .cursor_pointer()
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .on_click(() => send({ type: "projectsOpened", id: project.id }))
+    .tooltip(PROJECTS_TIP)
     .child(badge(t, project))
-    .child(div().min_w(0).truncate().text_size(TYPE_SCALE.base).text_color(t.foreground).child(project.name));
+    .child(div().min_w(0).truncate().text_size(TYPE_SCALE.base).child(project.name))
+    .child(icon("chevron-down", 14).text_color(t.muted));
   const exit = h_flex()
     .id("focus-leave")
     .h(24)
@@ -107,7 +116,7 @@ function wideRows(t: Theme, model: ChromeModel, project: FocusedProject, send: S
     .justify_center()
     .gap(6)
     .px(8)
-    .child(h_flex().h(30).pl(6).gap(8).items_center().child(name).child(exit))
+    .child(h_flex().h(30).gap(8).items_center().justify_between().child(name).child(exit))
     .child(
       h_flex()
         .gap(2)
