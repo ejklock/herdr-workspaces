@@ -89,7 +89,7 @@ import {
   LIMIT,
   STAGED_NUMSTAT_ARGS,
   STATUS_ARGS,
-  WORKTREE_NUMSTAT_ARGS,
+  worktreeNumstatArgs,
   addStats,
   chunkPaths,
   commitSteps,
@@ -123,27 +123,30 @@ export type Loaded =
       progress: Progress | undefined;
     };
 
-/** The line counts of the tracked files one count command reports; a failing command fails the read. */
-async function readStats(git: (args: string[]) => Promise<GitResult>, args: string[]): Promise<Record<string, Stat>> {
-  const result = await git(args);
+/** What a command the load cannot do without printed; a failed one fails the load with git's message. */
+function printed(result: GitResult): string {
   if (result.code !== 0) throw new Error(result.stderr);
+  return result.stdout;
+}
+
+/** The line counts of the tracked files one count command reports. */
+function statsOf(result: GitResult): Record<string, Stat> {
   const stats: Record<string, Stat> = {};
-  addStats(stats, result.stdout);
+  addStats(stats, printed(result));
   return stats;
 }
 
-/** The merge, cherry-pick or revert git left unfinished: where git keeps its state files, then which of them exist. Any failure (git, `ls` or an unreachable machine) means none, so it never fails the load; `ls` exits non-zero when a file is missing, so only its output counts. */
+/** The merge, cherry-pick or revert git left unfinished: which of the state files git named exist. Any failure (git, `ls` or an unreachable machine) means none, so it never fails the load; `ls` exits non-zero when a file is missing, so only its output counts. */
 async function readProgress(
   exec: Exec,
-  git: (args: string[]) => Promise<GitResult>,
-  root: string,
+  where: GitResult | undefined,
+  cwd: string,
   on: string | null,
 ): Promise<Progress | undefined> {
-  const where = await git(PROGRESS_ARGS).catch(() => undefined);
   if (where?.code !== 0) return undefined;
   const paths = progressPaths(where.stdout);
   if (paths.length === 0) return undefined;
-  const listed = await exec("ls", ["-d", "--", ...paths], { cwd: root, on }).then(
+  const listed = await exec("ls", ["-d", "--", ...paths], { cwd, on }).then(
     (r) => r.stdout,
     () => "",
   );
@@ -157,9 +160,7 @@ async function readGraph(
   born: boolean,
 ): Promise<Commit[] | undefined> {
   if (pages === 0) return undefined;
-  const read = await git(graphArgs(pages, born));
-  if (read.code !== 0) throw new Error(read.stderr);
-  return parseGraph(read.stdout);
+  return parseGraph(printed(await git(graphArgs(pages, born))));
 }
 
 /** The current branch's commit lists: the commits only it has, the commits only its upstream has and the first pages of its history, with whether another page may exist. */
@@ -187,30 +188,23 @@ async function readBranchCommits(
   if (!born) return { outgoing: [], incoming: [], history: [], more: false };
   const current = branches.find((b) => b.current);
   const tracking = current?.upstream !== undefined && !current.gone;
-  const outgoing = tracking && (current.ahead ?? 0) > 0 ? await readGroup(git, outgoingArgs()) : [];
-  const incoming = tracking && (current.behind ?? 0) > 0 ? await readGroup(git, incomingArgs()) : [];
-  const read = await git(historyArgs(pages));
-  if (read.code !== 0) throw new Error(read.stderr);
-  const history = parseCommits(read.stdout);
+  const [outgoing, incoming, read] = await Promise.all([
+    tracking && (current.ahead ?? 0) > 0 ? readGroup(git, outgoingArgs()) : [],
+    tracking && (current.behind ?? 0) > 0 ? readGroup(git, incomingArgs()) : [],
+    git(historyArgs(pages)),
+  ]);
+  const history = parseCommits(printed(read));
   return { outgoing, incoming, history, more: history.length >= COMMITS_PAGE * pages };
 }
 
-/** The refs fingerprint of the commit the `head` read names (empty before the first commit), the branch list already read, each stash's ref and sha (not its age text, which changes by itself), and every ref with its object name read here; a failing read fails the load. */
-async function readFingerprint(
-  git: (args: string[]) => Promise<GitResult>,
-  head: GitResult,
-  branches: string,
-  stashes: Stash[],
-): Promise<string> {
-  const objects = await git(REF_OBJECTS_ARGS);
-  if (objects.code !== 0) throw new Error(objects.stderr);
-  return refsFingerprint(
+/** The refs fingerprint of the commit the `head` read names (empty before the first commit), the branch list, every ref with its object name and each stash's ref and sha (not its age text, which changes by itself). */
+const fingerprintOf = (head: GitResult, branches: string, objects: string, stashes: readonly Stash[]): string =>
+  refsFingerprint(
     head.code === 0 ? head.stdout.trim() : "",
     branches,
-    objects.stdout,
+    objects,
     stashes.map((s) => `${s.ref} ${s.sha}`).join("\n"),
   );
-}
 
 /** The pages of the graph log and of the history log to read: none while the caller already holds the logs of these refs (`known` is their fingerprint). */
 function logPages(
@@ -222,7 +216,38 @@ function logPages(
   return known === fingerprint ? [0, 0] : [graphPages, commitPages];
 }
 
-/** Reads the repository of `cwd`: its changed files split into staged, working-tree and conflicted with their counts, its branches, its worktrees, its stashes, what HEAD points at, the merge, cherry-pick or revert in progress, when `graphPages` is above 0 that many pages of its history graph and, when `commitPages` is above 0, the current branch's commit lists, and the refs fingerprint of this read. Neither log is read, and both lists come back undefined, when `known` equals that fingerprint: the caller holds the logs of those refs at these pages. Stale when `current` turns false once the repository is found or at the end. */
+/** The first wave of a load: every command that needs no other's answer, run in the caller's folder. */
+async function readFirst(here: (args: string[]) => Promise<GitResult>) {
+  const [top, status, head, staged, refs, trees, stashed, objects, where] = await Promise.all([
+    here(["rev-parse", "--show-toplevel"]),
+    here(STATUS_ARGS),
+    here(headArgs()),
+    here(STAGED_NUMSTAT_ARGS),
+    here(BRANCH_ARGS),
+    here(WORKTREE_ARGS),
+    here(STASH_LIST_ARGS),
+    here(REF_OBJECTS_ARGS),
+    here(PROGRESS_ARGS).catch(() => undefined),
+  ]);
+  return { top, status, head, staged, refs, trees, stashed, objects, where };
+}
+
+/**
+ * Reads the repository of `cwd` in two waves of commands that run at once, so a load waits for the machine twice however much it
+ * reads: what needs no other answer, then the logs, the line counts of the files the status lists, the state files and a detached HEAD's name.
+ * Neither log is read, and both lists come back undefined, when `known` equals the refs fingerprint of this read: the caller holds the
+ * logs of those refs at these pages.
+ *
+ * @param {Exec} exec - Runs a program on the machine.
+ * @param {string} cwd - A folder of the repository.
+ * @param {string | null} on - The machine; null for this computer.
+ * @param {() => boolean} current - Whether the caller still wants this folder; asked after the first wave and at the end.
+ * @param {number} graphPages - The pages of the history graph to read; 0 reads none.
+ * @param {number} commitPages - The pages of the current branch's commit lists to read; 0 reads none.
+ * @param {string | undefined} known - The fingerprint whose logs the caller holds.
+ * @returns {Promise<Loaded>} The repository's state, that there is none, or that the caller moved on.
+ * @throws {Error} With git's message when a command the load cannot do without fails.
+ */
 export async function loadChanges(
   exec: Exec,
   cwd: string,
@@ -232,32 +257,29 @@ export async function loadChanges(
   commitPages = 0,
   known?: string,
 ): Promise<Loaded> {
-  const top = await gitAt(exec, cwd, on).read(["rev-parse", "--show-toplevel"]);
+  const first = await readFirst((args) => gitAt(exec, cwd, on).read(args));
   if (!current()) return { kind: "stale" };
-  if (top.code !== 0) return { kind: "none" };
-  const root = top.stdout.trim(),
+  if (first.top.code !== 0) return { kind: "none" };
+  const root = first.top.stdout.trim(),
     git = (args: string[]) => gitAt(exec, root, on).read(args);
-  const status = await git(STATUS_ARGS);
-  if (status.code !== 0) throw new Error(status.stderr);
-  const headRead = await git(headArgs());
-  const born = headRead.code === 0;
-  const stagedStats = await readStats(git, STAGED_NUMSTAT_ARGS);
-  const worktreeStats = await readStats(git, WORKTREE_NUMSTAT_ARGS);
-  const refs = await git(BRANCH_ARGS);
-  if (refs.code !== 0) throw new Error(refs.stderr);
-  const branches = parseBranches(refs.stdout);
-  const trees = await git(WORKTREE_ARGS);
-  if (trees.code !== 0) throw new Error(trees.stderr);
-  const stashed = await git(STASH_LIST_ARGS);
-  if (stashed.code !== 0) throw new Error(stashed.stderr);
-  const stashes = parseStashes(stashed.stdout);
-  const fingerprint = await readFingerprint(git, headRead, refs.stdout, stashes);
+  const status = printed(first.status);
+  const born = first.head.code === 0;
+  const stagedStats = statsOf(first.staged);
+  const worktreeCounts = worktreeNumstatArgs(status, LIMIT);
+  const refs = printed(first.refs);
+  const branches = parseBranches(refs);
+  const worktrees = parseWorktrees(printed(first.trees), root);
+  const stashes = parseStashes(printed(first.stashed));
+  const fingerprint = fingerprintOf(first.head, refs, printed(first.objects), stashes);
   const [graphToRead, commitsToRead] = logPages(known, fingerprint, graphPages, commitPages);
-  const commits = await readGraph(git, graphToRead, born);
-  const branchCommits = await readBranchCommits(git, commitsToRead, born, branches);
-  const sha = branches.some((b) => b.current) ? undefined : await git(["rev-parse", "--short", "HEAD"]);
-  const adds = await untrackedAdds(exec, root, untrackedPaths(status.stdout, LIMIT), on);
-  const progress = await readProgress(exec, git, root, on);
+  const [worktreeStats, commits, branchCommits, sha, adds, progress] = await Promise.all([
+    worktreeCounts === undefined ? {} : git(worktreeCounts).then(statsOf),
+    readGraph(git, graphToRead, born),
+    readBranchCommits(git, commitsToRead, born, branches),
+    branches.some((b) => b.current) ? undefined : git(["rev-parse", "--short", "HEAD"]),
+    untrackedAdds(exec, root, untrackedPaths(status, LIMIT), on),
+    readProgress(exec, first.where, cwd, on),
+  ]);
   if (!current()) return { kind: "stale" };
   return {
     kind: "ok",
@@ -265,12 +287,12 @@ export async function loadChanges(
     progress,
     fingerprint,
     branches,
-    worktrees: parseWorktrees(trees.stdout, root),
+    worktrees,
     stashes,
     commits,
     branchCommits,
     head: headLabel(branches, sha?.code === 0 ? sha.stdout.trim() : undefined),
-    ...splitChanges(status.stdout, stagedStats, worktreeStats, adds, LIMIT),
+    ...splitChanges(status, stagedStats, worktreeStats, adds, LIMIT),
   };
 }
 

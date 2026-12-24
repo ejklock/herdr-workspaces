@@ -2,7 +2,7 @@
 type: Issue
 title: Files and Git follow the space of the chat in focus
 description: With a chat in focus, the Files and Git tabs of the sidebar kept the folder shown last; both now read a chat as the terminal behind it and keep a folder only within its space.
-status: open
+status: closed
 timestamp: 2026-12-24T13:16:59Z
 ---
 
@@ -27,4 +27,4 @@ With a chat pane in focus, the sidebar's Files and Changes tabs kept the folder 
 
 ### Plan
 
-- S1: both views read a chat pane as the terminal behind it and keep a folder only within its space | files: src/plugins/editor/ | after: none
+- S1: both views read a chat pane as the terminal behind it and keep a folder only within its space | files: src/plugins/editor/ | after: none | proof: `tests/kernel/focused-place.test.ts`; in Herdr 0.1.21 two spaces shown as chats each show their own folder in both tabs, where the version before showed the folder the spaces were opened from
