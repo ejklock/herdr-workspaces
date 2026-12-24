@@ -1655,6 +1655,10 @@ SEND_OVER_WITHIN=25
 # The longest the card may take to answer a press over a draft, in seconds, found through the accessibility tree; `hc send`
 # alone would take 30 s and fail.
 NOTICE_WITHIN=5
+# How long after the press the first look for the notice comes, in seconds. The chat types a space into the prompt and reads
+# it five times before it says a person's draft is there (about 1.6 s after the press), and a look that finds no such button
+# walks the tree of the whole conversation, which would then be the time measured.
+NOTICE_LOOK_AFTER=2
 
 # prompt_reading <terminal>: what the plugin's own reading of Claude Code's prompt makes of the terminal's screen, as JSON,
 # without the box (see prompt_box).
@@ -1741,6 +1745,7 @@ REPLIES_BEFORE=$(reply_count "$SECOND")
 xdotool type --delay 40 -- "$SEND_OVER_TEXT"
 SENT_AT=$(now_ms)
 xdotool key Return
+sleep "$NOTICE_LOOK_AFTER"
 if ! wait_for "the card to show the notice and Send anyway" 15 notice_up; then
   echo "the card showed no Send anyway after the press over a draft in the prompt; the tree holds: $(timeout 30 python3 /agents/atspi.py find "Send anyway" 1 2>&1 || true)" >&2
   exit 1
