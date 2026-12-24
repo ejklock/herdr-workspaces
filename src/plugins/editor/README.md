@@ -40,8 +40,9 @@ This plugin lives in the Herdr ADE repository under `src/plugins/editor/`; run t
 npm run build        # type checks, then writes into build/editor/mods/ at the repository root, never under src/plugins/ (the tracked mod.json, icons and licenses of mods/ are copied there too, after `assemble` empties each mod's folder); `bin/emit` bundles each mod's entry, `src/mods/<mod>/main.ts`, with the shared bundler (`bin/plugin/bundle.mjs`) into the mod's folder as its one `main.js`, the mod's own entry: mods/editor/main.js, mods/editor-files/main.js, mods/editor-changes/main.js, mods/editor-diff/main.js and mods/editor-search/main.js (`install-files` checks each, copies the mod's folder, and `icons` for editor-files, and removes the folder an earlier install put the bundle in); `herdr`, `gpui-kit`, `gpui-base`, `buffer`, `crypto` and `fs/promises` stay imports, as Herdr's runtime provides them; highlight.js 11.12.0 (the `@highlightjs/cdn-assets` dev dependency, BSD-3-Clause) is inlined in the diff pane's bundle (ADR 0004, amended by ADR 0013), and the licenses of the code a bundle holds sit beside it: `LICENSE-highlight.js.txt` and `LICENSE-vscode.txt` in mods/editor-diff, `LICENSE-vscode.txt` in mods/editor-changes and in mods/editor-search; `bin/emit` refuses, writing nothing, when `@highlightjs/cdn-assets` is not installed
 npm run emit         # the bundling alone, with no type check and no Herdr install needed, as the release runner runs it
 npm run typecheck    # src against the app's .d.ts, tests against @types/node
-npm test
-npm run coverage     # same tests, writes coverage/lcov.info for src and stamps the gate's receipt
+npm test             # the unit tests, which start no program
+npm run test:heavy   # the tests that run real git, rg, shells and formatters
+npm run coverage     # both, writes coverage/lcov.info for src and stamps the gate's receipt
 npm run install:files  # builds, then copies build/editor/mods/editor, editor-files, editor-changes, editor-diff and editor-search into ~/.config/herdr-app/mods/
 ```
 
@@ -77,7 +78,7 @@ The header's "Open in Fresh" button (and `herdr-app do editor.fresh`, which take
 4. Open the file again in a pane, change it from a terminal (`echo external > /tmp/try.txt`), then click "Open in Fresh": the conflict bar shows, no terminal opens and the file keeps `external`.
 5. Symlink: `ln -s /tmp/try.txt /tmp/try-link.txt`, open `/tmp/try-link.txt` in the editor, click "Open in Fresh", edit and save in Fresh, then run `test -L /tmp/try-link.txt && cat /tmp/try.txt`: the link is still a link and the target holds the edit.
 
-`npm test -- --test-name-pattern=<text>` runs only the matching tests.
+`npm test -- --test-name-pattern=<text>` runs only the matching unit tests; `npm run test:heavy` takes the same option.
 
 ## Owner-run check of Cmd+S and the dirty marker
 

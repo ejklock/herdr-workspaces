@@ -40,6 +40,25 @@ for (const path of everyFile) {
 }
 
 const release = readFileSync(join(github, "workflows", "release.yml"), "utf8");
+test("ci.yml runs the unit tests and the heavy ones, each in a job of its own", () => {
+  const ci = readFileSync(join(github, "workflows", "ci.yml"), "utf8");
+  for (const [job, command] of [
+    ["unit", "npm test"],
+    ["heavy", "npm run test:heavy"],
+  ]) {
+    const text = ci.split(/^ {2}(?=\S+:$)/m).find((part) => part.startsWith(`${job}:`));
+    assert.ok(text, `ci.yml has no ${job} job`);
+    assert.ok(text.includes(`- run: ${command}\n`), `the ${job} job does not run ${command}`);
+  }
+});
+
+test("release.yml runs the unit tests and the heavy ones before it packs", () => {
+  for (const command of ["npm test", "npm run test:heavy"]) {
+    const at = release.indexOf(`- run: ${command}\n`);
+    assert.ok(at > 0 && at < release.indexOf("- name: Pack the package"), command);
+  }
+});
+
 const windowsTarget = "x86_64-pc-windows-msvc";
 const helperTargets = [
   "aarch64-apple-darwin",
@@ -247,6 +266,7 @@ test("helper.yml runs on pull requests and on pushes to main that touch the help
     "src/plugins/agents/helper/**",
     "src/plugins/agents/src/helper/**",
     "src/plugins/agents/tests/helper/**",
+    "src/plugins/agents/tests-heavy/helper/**",
     ".github/workflows/helper.yml",
   ];
   const pullRequest = triggers.slice(triggers.indexOf("  pull_request:"), triggers.indexOf("  push:"));
@@ -295,7 +315,7 @@ test("helper.yml runs the install scripts for a Windows machine for real on wind
   assert.match(job, /^ {4}runs-on: windows-2025$/m);
   assert.match(
     job,
-    /^ {8}run: node --test --test-timeout=\d+ src\/plugins\/agents\/tests\/helper\/windows-scripts\.test\.ts$/m,
+    /^ {8}run: node --test --test-timeout=\d+ src\/plugins\/agents\/tests-heavy\/helper\/windows-scripts\.test\.ts$/m,
   );
   assert.match(job, /uses: actions\/setup-node@[0-9a-f]{40} # v\d[\d.]*\n\s+with:\n\s+node-version: 26\n/);
   assert.match(job, /uses: actions\/checkout@[0-9a-f]{40} # v\d[\d.]*\n\s+with:\n\s+persist-credentials: false\n/);

@@ -20,7 +20,7 @@ import { createHash } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const repo = resolve(import.meta.dirname, "..");
+const repo = resolve(import.meta.dirname, "..", "..");
 const script = join(repo, "bin", "install");
 const repoLayout = readFileSync(join(repo, "layouts", "Workspaces.json"), "utf8");
 const scratch = [];

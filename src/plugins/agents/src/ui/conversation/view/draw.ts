@@ -8,7 +8,7 @@
 // rows of messages that wait for the agent's turn to end are drawn here, with their Edit, Remove and Send now. It holds
 // no state of its own: the view passes in what is open and what was measured.
 import { div } from "gpui-kit";
-import type { Context, Element } from "gpui-kit";
+import type { Context, Element, Entity } from "gpui-kit";
 import { Button, TextView, h_flex, v_flex } from "gpui-base";
 import { queuedActions, type QueuedRow } from "#ui/composer/store.ts";
 import { ENTER, ENTER_RISE, FOLD, STATUS_PULSE, TOOL_RAN_THEME_KEY, type Palette } from "@herdr-ade/look";
@@ -17,21 +17,23 @@ import { SMALL_TEXT, SPACE, icon } from "#ui/conversation/view/primitives.ts";
 import type { PendingMessage } from "#chat-view/pending.ts";
 import {
   type Disclosure,
+  type EditRow,
   type FoldedRow,
   type NoticeRow,
   type PersonRow,
   type ChatRow,
   type ToolCallRow,
   type ToolGroupRow,
+  type ToolResultRow,
   type TurnRows,
   type WorkedRow,
   type AgentTextRow,
 } from "#chat-view/rows.ts";
-import { INDENT as RESULT_IMAGE_INDENT, TOOL_TEXT, drawEdit, drawToolCall } from "./draw-tools.ts";
+import { INDENT as RESULT_IMAGE_INDENT, TOOL_TEXT, drawEdit, drawToolCall, moreFold } from "./draw-tools.ts";
 import { drawSubAgentRow, type SubAgentEnv } from "#ui/sub-agent/view/draw-subagents.ts";
 import { drawRequestRow } from "#ui/request/view/draw-request-row.ts";
 import { accentBubble, drawCardsEdit, drawCardsToolCall, groupCard } from "./draw-cards.ts";
-import { fenceBlock } from "./draw-shell.ts";
+import { fenceBlock, outputFold } from "./draw-shell.ts";
 import { shellFences } from "#chat-view/shell-syntax.ts";
 import type { ColumnWidth, ConversationLook } from "#kernel/options.ts";
 
@@ -79,7 +81,26 @@ export type DrawEnv = {
   images: ImageEnv;
   /** What a sub-agent's row asks of the view; a row drawn without it shows only what the parent's transcript says. */
   subAgents?: SubAgentEnv;
+  /**
+   * What a draw mounts for a block that costs much to draw, in a view of its own that is drawn again only when `stamp`
+   * changes (`#ui/blocks/slots.ts`): undefined until the view is made. Without it each block is drawn in place.
+   *
+   * @param {string} place - The block's place, unique in one draw.
+   * @param {string} stamp - What the block is drawn from beside the theme, the look and the font.
+   * @param {() => Element} draw - Draws the block.
+   */
+  block?(place: string, stamp: string, draw: () => Element): Element | Entity | undefined;
 };
+
+/** A block in its own view, or drawn in place by an env that mounts none; nothing while its view is not made. */
+function blockOf(env: DrawEnv, place: string, stamp: readonly unknown[], draw: () => Element): (Element | Entity)[] {
+  const mounted = env.block === undefined ? draw() : env.block(place, stamp.join(":"), draw);
+  return mounted === undefined ? [] : [mounted];
+}
+
+/** What changes in a call's result once it is written; its input is complete before that. */
+const resultStamp = (result: ToolResultRow | undefined): string =>
+  result === undefined ? "running" : `${result.failed}:${result.images.length}:${result.text.length}`;
 
 /** A line of muted text, as under a heading. */
 const muted = (env: DrawEnv, text: string, size = LABEL_TEXT): Element =>
@@ -237,18 +258,26 @@ export function drawQueued(env: QueueEnv, rows: readonly QueuedRow[]): Element[]
 
 function agentText(env: DrawEnv, row: AgentTextRow): Element {
   const parts = shellFences(row.markdown);
-  const drawn = parts.map((part, index) =>
-    part.kind === "shell"
-      ? fenceBlock(env, `text-${row.id}-shell-${index}`, part)
-      : TextView.markdown(`text-${row.id}${index === 0 ? "" : `-${index}`}`, part.text)
-          .raw_html(false)
-          .w_full()
-          .text_size(BODY_TEXT)
-          .selectable(true),
-  );
-  return drawn.length === 1 && parts[0]?.kind === "markdown"
-    ? (drawn[0] as Element)
-    : v_flex().w_full().gap(SPACE.small).children(drawn);
+  const markdown = (text: string, index: number): Element =>
+    TextView.markdown(`text-${row.id}${index === 0 ? "" : `-${index}`}`, text)
+      .raw_html(false)
+      .w_full()
+      .text_size(BODY_TEXT)
+      .selectable(true);
+  const [only] = parts;
+  if (parts.length === 1 && only?.kind === "markdown") return markdown(only.text, 0);
+  return v_flex()
+    .w_full()
+    .gap(SPACE.small)
+    .children(
+      parts.flatMap((part, index) => {
+        if (part.kind === "markdown") return [markdown(part.text, index)];
+        const id = `text-${row.id}-shell-${index}`;
+        // An agent's text only grows while it is written, so its length tells two apart.
+        const stamp = [env.column, part.console, part.code.length];
+        return blockOf(env, id, stamp, () => fenceBlock(env, id, part));
+      }),
+    );
 }
 
 function notice(env: DrawEnv, row: NoticeRow): Element {
@@ -329,14 +358,20 @@ function runningDot(env: DrawEnv, id: string): Element {
  */
 function call(env: DrawEnv, row: ToolCallRow): Element {
   const pictures = row.result === undefined ? [] : images(env, row.result.images, RESULT_INSET);
-  if (env.look === "cards")
-    return v_flex().w_full().gap(SPACE.tight).child(drawCardsToolCall(env, row)).children(pictures);
+  const drawCall = env.look === "cards" ? drawCardsToolCall : drawToolCall;
+  const stamp = [
+    resultStamp(row.result),
+    env.disclosure.isOpen(outputFold(row)),
+    row.content.kind === "command" ? env.column : "",
+  ];
+  const drawn = blockOf(env, `call-${row.id}`, stamp, () => drawCall(env, row));
+  if (env.look === "cards") return v_flex().w_full().gap(SPACE.tight).children(drawn).children(pictures);
   return v_flex()
     .w_full()
     .gap(SPACE.tight)
     .pl(TOOL_INDENT)
     .pb(SPACE.small)
-    .child(drawToolCall(env, row))
+    .children(drawn)
     .children(pictures.map((row) => h_flex().w_full().pl(RESULT_IMAGE_INDENT).child(row)));
 }
 
@@ -384,6 +419,15 @@ function toolGroup(env: DrawEnv, row: ToolGroupRow): Element {
   return fold(env, row, header(env, row, open, TOOL_ROW_HEIGHT, title), () => row.calls.map((item) => call(env, item)));
 }
 
+/** A change to a file, in a box of the column's width, which its view takes the width from. */
+function edit(env: DrawEnv, row: EditRow): Element {
+  const drawEditRow = env.look === "cards" ? drawCardsEdit : drawEdit;
+  const stamp = [resultStamp(row.result), env.disclosure.isOpen(moreFold(row))];
+  return v_flex()
+    .w_full()
+    .children(blockOf(env, `edit-${row.id}`, stamp, () => drawEditRow(env, row)));
+}
+
 function worked(env: DrawEnv, row: WorkedRow): Element {
   const open = env.disclosure.isOpen(row);
   const title = [
@@ -408,7 +452,7 @@ function draw(env: DrawEnv, row: ChatRow | FoldedRow): Element {
     case "tool-group":
       return toolGroup(env, row);
     case "edit":
-      return env.look === "cards" ? drawCardsEdit(env, row) : drawEdit(env, row);
+      return edit(env, row);
     case "worked":
       return worked(env, row);
     case "notice":

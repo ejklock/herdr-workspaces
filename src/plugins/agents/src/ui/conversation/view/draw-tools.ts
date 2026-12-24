@@ -300,6 +300,12 @@ function changeCounts(env: ToolDrawEnv, row: EditRow, tints: DiffTints): Element
   return h_flex().gap(GAP).children(counts);
 }
 
+/** The fold of a change's lines past its first ones. */
+export const moreFold = (row: { id: string }): { id: string; defaultOpen: boolean } => ({
+  id: `${row.id}#more`,
+  defaultOpen: false,
+});
+
 /**
  * A change to a file, drawn open: "Update <folder>/<file> +A −R" and its first lines, the rest behind "… +N lines".
  *
@@ -309,7 +315,7 @@ function changeCounts(env: ToolDrawEnv, row: EditRow, tints: DiffTints): Element
  */
 export function drawEdit(env: ToolDrawEnv, row: EditRow): Element {
   const tints = editTints(env);
-  const fold = { id: `${row.id}#more`, defaultOpen: false };
+  const fold = moreFold(row);
   const lines = hunkLines(env, tints, row.more > 0 && !env.disclosure.isOpen(fold) ? row.head : row.hunks);
   const omitted =
     row.omitted === 0

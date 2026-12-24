@@ -4,7 +4,7 @@ import type { Element } from "gpui-kit";
 import { Palette } from "@herdr-ade/look";
 import type { SessionState } from "#chat-view/session.ts";
 import { chatStateOf } from "#chat-view/state.ts";
-import { chatWidth, columnWidth } from "#kernel/options.ts";
+import { chatWidth, columnWidth, conversationLook } from "#kernel/options.ts";
 import type { Model, Msg } from "#ui/conversation/model.ts";
 import { drawMessage, drawRoot, type RootEvents } from "#ui/conversation/view/chrome.ts";
 import type { ChatHandles } from "#ui/conversation/view/handles.ts";
@@ -80,6 +80,7 @@ export function conversationView(model: Model, handles: ChatHandles, dispatch: (
     agentPrograms: new Set(agentPrograms),
   });
   handles.clocks.begin();
+  handles.blocks.begin(JSON.stringify([app.theme, app.mono, conversationLook(app.options)]));
   const drawn = content({ model, handles, palette, width: columnWidth(chatWidth(app.options)), chat });
   handles.clocks.end();
   return drawRoot(palette, model, drawn, rootEvents(handles));

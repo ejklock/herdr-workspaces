@@ -12,7 +12,8 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test"
+    "test": "node ../../../bin/run-tests.mjs unit",
+    "test:heavy": "node ../../../bin/run-tests.mjs heavy"
   },
   "dependencies": {
     "@herdr-ade/agent-port": "*"

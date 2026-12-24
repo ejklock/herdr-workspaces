@@ -11,6 +11,17 @@ const RULE = /^\s*─{10,}\s*$/;
 const MARK = /^([❯>!])(?:\s(.*))?$/;
 /** How far the lines of a draft after its first are indented under the mark. */
 const INDENT = "  ";
+/**
+ * What Claude Code 2.1.357 draws in its empty prompt while messages wait in its queue. The screen's text has no color,
+ * so only the exact words tell a hint from a draft.
+ */
+const QUEUE_HINTS: readonly string[] = [
+  "Press up to edit queued messages",
+  "Press up to edit queued messages, Enter to send them now",
+];
+/** How Claude Code ends a hint that a narrow terminal has no room for, and the fewest characters of one that still tell it. */
+const CUT_MARK = "…";
+const CUT_HINT_MIN = 8;
 const UNKNOWN: PromptReading = { kind: "unknown" };
 
 /**
@@ -23,6 +34,15 @@ function draftOf(box: readonly string[], mark: string, firstLine: string): strin
   return [first, ...rest].join("\n").trimEnd();
 }
 
+/** Whether the box holds nothing a person typed: only spaces, or a hint of Claude Code's own, whole or cut at its end. */
+function holdsNothing(text: string): boolean {
+  const words = text.trim();
+  if (words === "" || QUEUE_HINTS.includes(words)) return true;
+  if (!words.endsWith(CUT_MARK)) return false;
+  const start = words.slice(0, -CUT_MARK.length);
+  return start.length >= CUT_HINT_MIN && QUEUE_HINTS.some((hint) => hint.startsWith(start));
+}
+
 /**
  * Claude Code's prompt, read off its screen. Only the box between the last two rules is read, so an arrow line of the
  * conversation above it never counts. A screen with fewer than two rules, or whose box does not start with the prompt
@@ -33,7 +53,7 @@ function draftOf(box: readonly string[], mark: string, firstLine: string): strin
  * text below it, is a person's draft.
  *
  * @param {string} screen - The terminal's screen as text.
- * @returns {PromptReading} Empty when the box holds nothing but spaces, a draft with its text when it holds any, else unknown.
+ * @returns {PromptReading} Empty when the box holds nothing but spaces or Claude Code's hint about its queue, a draft with its text when it holds any, else unknown.
  */
 export function readClaudeCodePrompt(screen: string): PromptReading {
   const lines = screen.split("\n");
@@ -46,7 +66,7 @@ export function readClaudeCodePrompt(screen: string): PromptReading {
   const mark = marked[1] ?? "";
   const text = draftOf(box, mark, (marked[2] ?? "").trimEnd());
   const exact = box.join("\n");
-  if (text.trim() === "") return { kind: "empty", box: exact };
+  if (holdsNothing(text)) return { kind: "empty", box: exact };
   const textBelow = box.slice(1).some((line) => line.trim() !== "");
   return {
     kind: "draft",

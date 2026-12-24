@@ -1,9 +1,11 @@
 // What the chat's view draws through: the objects one copy of the chat keeps from one draw to the next. The role makes them
 // before the program starts and releases the kit's as the copy closes.
-import type { FocusHandle } from "gpui-kit";
+import type { Element, FocusHandle } from "gpui-kit";
 import type { TextareaState } from "gpui-base";
 import type { FocusWatch } from "#chat-view/scroll.ts";
 import type { ChatSession } from "#chat-view/session.ts";
+import type { BlockSlots } from "#ui/blocks/slots.ts";
+import type { BlockEntity } from "#ui/blocks/view/block-view.ts";
 import type { ClockSlots } from "#ui/clocks/slots.ts";
 import type { ClockEntity } from "#ui/clocks/view/clock-text.ts";
 import type { Composer } from "#ui/composer/store.ts";
@@ -39,6 +41,8 @@ export type ChatHandles = {
   readonly composer: Pick<Composer, "card" | "forgetAndClaimPending">;
   /** The small views of the words that move with the clock, the turn's time and the running sub-agents' times. */
   readonly clocks: ClockSlots<ClockEntity>;
+  /** The small views of the tool calls, the changes to files and the shell fences, so a draw of the chat only mounts them. */
+  readonly blocks: BlockSlots<BlockEntity, Element>;
   /** Where a click and the first layout are noted for the next look at the focus. */
   readonly focusWatch: Pick<FocusWatch, "noteLikely">;
   readonly rows: DrawnRows;

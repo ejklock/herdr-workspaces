@@ -41,3 +41,29 @@ jobs:
           node-version: 26
 
       - run: npm run arch
+
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: ./.github/actions/install-deps
+        with:
+          node-version: 26
+
+      - run: npm test
+
+  heavy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: ./.github/actions/install-deps
+        with:
+          node-version: 26
+
+      # The editor's search tests run the real rg, which the runner image does not carry.
+      - name: Install ripgrep for the search tests
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+
+      - run: npm run test:heavy

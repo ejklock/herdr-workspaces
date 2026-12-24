@@ -65,7 +65,10 @@
   "scripts": {
     "release": "node bin/release.js",
     "prepack": "npm run build --workspace src/plugins/workspaces && npm run build --workspace src/plugins/editor && npm run build --workspace src/plugins/agents && npm run build --workspace src/plugins/browser",
-    "test": "node --test bin && npm test --workspaces --if-present",
+    "test": "node bin/run-packages.mjs test:root test",
+    "test:root": "node bin/run-tests.mjs unit bin",
+    "test:heavy": "node bin/run-packages.mjs test:heavy:root test:heavy",
+    "test:heavy:root": "node bin/run-tests.mjs heavy test/heavy",
     "lint": "oxlint",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",

@@ -46,7 +46,7 @@ function subAgentRows(draw: ChatDraw, agent: SubAgent): Element[] {
 function rowsArea(draw: ChatDraw, agent: SubAgent): Element {
   const { model, handles } = draw;
   const content = subAgentRows(draw, agent);
-  handles.areas.placeSubAgent(model.subAgent, content.length);
+  handles.areas.placeSubAgent(model.subAgent, content.length, handles.blocks.whole);
   return v_flex()
     .id("chat-sub-agent-scroll")
     .size_full()
