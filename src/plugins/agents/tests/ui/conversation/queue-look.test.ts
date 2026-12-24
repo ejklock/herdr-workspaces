@@ -1,33 +1,12 @@
 // The look at the agents' queues that each copy of the chat view runs, driven through the mounted view: when it is
 // started and cancelled, and what a queued message does meanwhile.
-import { afterEach, describe, it, mock } from "node:test";
+import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { LOOK_MS } from "#chat-view/looks.ts";
-import {
-  drawn,
-  drawnUntil,
-  links,
-  listTerminals,
-  looks,
-  resetBench,
-  start,
-  TERMINAL,
-  waitUntil,
-} from "./bench-mounted.ts";
+import { drawn, drawnUntil, listTerminals, looks, resetBench, start, TERMINAL, waitUntil } from "./bench-mounted.ts";
 import { begin, enterWithModifier, openChat, sends, type, works, type Chat } from "./card-driver.ts";
 
-const { ScrollHandle } = await import("./bench-base.ts");
-
-afterEach(() => {
-  mock.restoreAll();
-  resetBench();
-});
-
-/** The props of the two copies of the chat view: a chat pane's, and the hidden one's of the layout. */
-const COPIES = [
-  { copy: "a chat pane's copy", props: { terminal: TERMINAL } },
-  { copy: "the hidden copy", props: { role: "host" } },
-];
+afterEach(resetBench);
 
 /** Long enough for a look that still runs to tick several times. */
 const SEVERAL_LOOKS_MS = 5 * LOOK_MS;
@@ -69,38 +48,25 @@ describe("the look at the agents' queues", () => {
     assert.deepEqual(sends(), [["send", terminal, "--", "later"]]);
   });
 
-  for (const { copy, props } of COPIES) {
-    it(`is one for ${copy}, started as it starts and cancelled as it closes`, () => {
-      const { view, cx } = start(props);
-      assert.deepEqual(cancelsOfEach(), [0]);
-
-      view.close(cx);
-      assert.deepEqual(cancelsOfEach(), [1]);
-    });
-  }
-
-  it("is cancelled after the program of a chat pane's copy stopped listening and before its screen is released", () => {
-    const { view, cx } = start({ terminal: TERMINAL });
-    view.close(cx);
-    assert.deepEqual(looks[0]?.cancels[0], ["source stopped"]);
+  it("sends nothing once the chat pane's copy that looked is closed", async () => {
+    const { terminal } = await queuedThenClosed();
+    const chat = begin(terminal);
+    chat.view.close(chat.cx);
+    listTerminals([terminal], "idle");
+    await wait(SEVERAL_LOOKS_MS);
+    assert.deepEqual(sends(), []);
   });
 
-  it("is cancelled also when releasing the screen of a chat pane's copy throws", () => {
-    const { view, cx } = start({ terminal: TERMINAL });
-    const [link] = links;
-    assert.ok(link !== undefined);
-    mock.method(link.session, "hide", () => {
-      throw new Error("the screen could not be released");
-    });
-    assert.throws(() => view.close(cx), /could not be released/);
+  it("is on a timer of its own for the hidden copy alone, started as it starts and cancelled as it closes", () => {
+    const { view, cx } = start({ role: "host" });
+    assert.deepEqual(cancelsOfEach(), [0]);
+
+    view.close(cx);
     assert.deepEqual(cancelsOfEach(), [1]);
   });
 
-  it("is not started by a chat pane's copy that fails while building its screen", () => {
-    mock.method(ScrollHandle, "new", () => {
-      throw new Error("no scroll handle");
-    });
-    assert.throws(() => start({ terminal: TERMINAL }), /no scroll handle/);
+  it("wakes the app no more for a chat pane's copy, whose program looks at each of its ticks", () => {
+    start({ terminal: TERMINAL });
     assert.deepEqual(cancelsOfEach(), []);
   });
 });

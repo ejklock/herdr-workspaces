@@ -71,13 +71,9 @@ function world(): World {
     promptReader: () => undefined,
   });
   const startPane: World["startPane"] = (terminals = () => [["t1", agent.status]]) =>
-    startLooking({
-      every: (milliseconds, tick) => timers.every(milliseconds, tick),
-      terminals,
-      shared,
-      later,
-      report: (error) => void reports.push(error),
-    });
+    startLooking({ terminals, shared, later, report: (error) => void reports.push(error) }, (milliseconds, tick) =>
+      timers.every(milliseconds, tick),
+    );
   return {
     shared,
     timers,

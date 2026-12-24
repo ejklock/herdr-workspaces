@@ -235,7 +235,12 @@ export function resetAppFacts(): void {
   for (const name of Object.keys(themeColors)) delete themeColors[name];
   Object.assign(themeColors, DEFAULT_THEME);
 }
-export const window = () => ({ platform: "linux", visible: true });
+/** Whether the app presents its window, which a test sets. */
+export const shownWindow = { visible: true };
+export const window = () => ({ platform: "linux", visible: shownWindow.visible });
+/** The spaces the app lists with their tabs, which a test sets; none by default, so every pane counts as on screen. */
+export const listedSpaces: { active: boolean; tabs: { id: string; active: boolean }[] }[] = [];
+export const spaces = () => listedSpaces;
 export const appHome = () => "/home/app";
 
 /** Puts the reader helper's manifest in the app home, as the installer does, so the chat finds a helper to ask. */

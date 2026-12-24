@@ -7,7 +7,7 @@ import { CHAT_PANES_SHARED, parseChatPanePairs } from "@herdr-ade/kernel";
 import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import type { FocusWatch } from "#chat-view/scroll.ts";
 import type { Msg } from "#ui/conversation/model.ts";
-import type { HostFocus, OwnPaneCommand, OwnPaneMsg, PaneLook } from "#ui/own-pane/model.ts";
+import type { HostFocus, OwnPaneCommand, OwnPaneMsg, PaneClaims, PaneLook } from "#ui/own-pane/model.ts";
 import { claimsOf, claimsWith, namedPanes, sameClaims } from "#ui/own-pane/update.ts";
 
 /** The shared value in which each copy of the chat view claims its pane. */
@@ -19,7 +19,12 @@ const FOCUS_SOURCE = "focusCommands";
 /** What a look reads of the host. */
 export type PaneHost = {
   readonly focused: () => HostFocus | null | undefined;
-  readonly panes: () => readonly { readonly pane: string; readonly mod?: string }[];
+  readonly panes: () => readonly { readonly pane: string; readonly tab: string; readonly mod?: string }[];
+  readonly spaces: () => readonly {
+    readonly active: boolean;
+    readonly tabs: readonly { readonly id: string; readonly active: boolean }[];
+  }[];
+  readonly window: () => { readonly visible: boolean } | null;
   readonly shared: (key: string) => unknown;
   readonly now: () => number;
 };
@@ -83,15 +88,56 @@ function terminalInNoPaneOf(focus: ReturnType<PaneHost["focused"]>): string | un
   return typeof focus?.pane === "string" ? undefined : (focus?.terminal ?? undefined);
 }
 
+/** Whether a tab is the one shown: the active one of the active space. A tab no space lists counts as shown. */
+function tabShown(tab: string | undefined, spaces: ReturnType<PaneHost["spaces"]>): boolean {
+  for (const space of spaces) {
+    const listed = space.tabs.find(({ id }) => id === tab);
+    if (listed !== undefined) return space.active && listed.active;
+  }
+  return true;
+}
+
+/**
+ * Whether the pane a copy claims is on screen: Herdr's window is shown, and so is the pane's tab. The pane with the focus
+ * is on screen, so only a pane without it has the spaces read. A copy that claims no pane counts as on screen.
+ */
+function claimedOnScreen(
+  { window, spaces }: Pick<PaneHost, "window" | "spaces">,
+  token: string,
+  seen: { readonly claims: PaneClaims; readonly focused: string | undefined; readonly panes: PaneHost["panes"] },
+): boolean {
+  if (window()?.visible === false) return false;
+  const own = Object.keys(seen.claims).find((pane) => seen.claims[pane] === token);
+  if (own === undefined || own === seen.focused) return true;
+  return tabShown(seen.panes().find(({ pane }) => pane === own)?.tab, spaces());
+}
+
+/**
+ * The reading of whether the pane a copy claims is on screen, for a copy that is not looking at anything else.
+ *
+ * @param {Omit<PaneHost, "now">} host - The focus, the panes, the spaces, the window and the shared values.
+ * @param {string} token - This copy's token in the claims.
+ * @returns {() => boolean} Reads the host once: false while the window is hidden or another tab is shown.
+ */
+export function onScreenReading(host: Omit<PaneHost, "now">, token: string): () => boolean {
+  return () =>
+    claimedOnScreen(host, token, {
+      claims: claimsOf(host.shared(PANE_CLAIMS)),
+      focused: host.focused()?.pane ?? undefined,
+      panes: host.panes,
+    });
+}
+
 /**
  * The reading of the host that a tick's look carries to the pane's part.
  *
- * @param {PaneHost} host - The focus, the panes, the shared values and the time.
+ * @param {PaneHost} host - The focus, the panes, the spaces, the window, the shared values and the time.
  * @param {string} token - This copy's token in the claims.
  * @param {Pick<FocusWatch, "look">} watch - What the copy keeps between looks.
  * @param {string | undefined} terminal - The terminal the copy's pane is for; undefined for a copy no pair can name.
  * @returns {() => PaneLook} Reads the host once: the focused pane, or the terminal that has the focus in no pane, the
- *   panes of the chat view, the claims and the panes the chat toggle's pairs name for the terminal and for others.
+ *   panes of the chat view, the claims, the panes the chat toggle's pairs name for the terminal and for others, and
+ *   whether the pane claimed is on screen.
  */
 export function paneReading(
   host: PaneHost,
@@ -102,16 +148,16 @@ export function paneReading(
   return () => {
     const focused = host.focused();
     const focus = watch.look(focused?.pane ?? undefined);
-    const chatPanes = host
-      .panes()
-      .filter((row) => row.mod === "chat-view")
-      .map((row) => row.pane);
+    const panes = host.panes();
+    const chatPanes = panes.filter((row) => row.mod === "chat-view").map((row) => row.pane);
+    const claims = claimsOf(host.shared(PANE_CLAIMS));
     return {
       token,
       ...focus,
       terminalInNoPane: terminalInNoPaneOf(focused),
       chatPanes,
-      claims: claimsOf(host.shared(PANE_CLAIMS)),
+      claims,
+      onScreen: claimedOnScreen(host, token, { claims, focused: focus.focused, panes: () => panes }),
       ...namedPanes(parseChatPanePairs(host.shared(CHAT_PANES_SHARED)), chatPanes, terminal),
       now: host.now(),
     };

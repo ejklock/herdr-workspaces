@@ -434,14 +434,23 @@ function leftItsPane({ keyboard, ownPane: { own } }: Model, { focused, terminalI
 /**
  * A tick's look: the pane's part takes what it read of the focus and the panes first, which may end the ask that waits
  * for the keyboard, then the look's time may give up the keyboard on its way, then the scroll's part takes the main area
- * and the sub-agent's the area of its view.
+ * and the sub-agent's the area of its view. Whether the pane is on screen says how often the next looks come.
  */
-function lookStep(model: Model, { pane, scroll, clocksDue }: Extract<Msg, { type: "look" }>): Step {
+function lookStep(model: Model, { pane, scroll, clocksDue, agent }: Extract<Msg, { type: "look" }>): Step {
   const [held, asked] = paneStep(model, { type: "look", look: pane });
   const kept = leftItsPane(held, pane) ? wantEnded(held) : held;
   const [followed, commands] = scrollStep(landingAt(kept, pane.now), { type: "look", look: scroll });
   const [next] = subAgentStep(followed, { type: "look", area: scroll.subAgentArea });
-  return [next, [...asked, ...commands, ...(clocksDue ? [{ type: "clocks.settle" } as const] : [])]];
+  const placed = next.onScreen === pane.onScreen ? next : { ...next, onScreen: pane.onScreen };
+  const [watched, asks] = agent === undefined ? [placed, []] : agentStep(placed, agent);
+  return [watched, [...asked, ...commands, ...asks, ...(clocksDue ? [{ type: "clocks.settle" } as const] : [])]];
+}
+
+/** A draw of a chat last seen off screen: back on it, the draw shows the agent's status as it is now, not as last watched. */
+function screenStep(model: Model, agent: AgentNow | undefined): Step {
+  if (agent === undefined) return [model, []];
+  const back = { ...model, onScreen: true };
+  return model.laidOut ? agentStep(back, agent) : [back, []];
 }
 
 /** A change the session reports, which the scroll's part takes too, before the draw that shows it. */
@@ -502,6 +511,8 @@ export function update(model: Model, msg: Msg): Step {
       return appStep(model, msg.seen);
     case "appEvent":
       return appEventStep(model, msg.msg);
+    case "screen":
+      return screenStep(model, msg.agent);
     case "clocksMade":
       return [{ ...model, clocksMade: model.clocksMade + 1 }, []];
     case "rows":

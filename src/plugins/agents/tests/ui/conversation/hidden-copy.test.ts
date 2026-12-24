@@ -3,12 +3,32 @@
 // asserted exactly.
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { drawnUntilStill, layOut, listTerminals, resetBench, start, TERMINAL } from "./bench-mounted.ts";
-import { openChat, type Chat } from "./card-driver.ts";
+import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
+import { findNode } from "@herdr-ade/view-program/testing";
+import {
+  drawn,
+  drawnUntil,
+  drawnUntilStill,
+  layOut,
+  listedPanes,
+  listTerminals,
+  resetBench,
+  start,
+  TERMINAL,
+  waitUntil,
+} from "./bench-mounted.ts";
+import { enterWithModifier, idOf, openChat, sends, type, works, type Chat } from "./card-driver.ts";
 
-const { listReads, resetListReads } = await import("./bench-herdr.ts");
+const { listedSpaces, listReads, resetListReads, sharedValues, shownWindow } = await import("./bench-herdr.ts");
 
-afterEach(resetBench);
+/** The shared value in which the copies claim their panes. */
+const CLAIMS = "chat-view-panes";
+
+afterEach(() => {
+  listedSpaces.length = 0;
+  shownWindow.visible = true;
+  resetBench();
+});
 
 /** How long a copy that is no longer drawn is watched. */
 const HIDDEN_MS = 5000;
@@ -40,6 +60,17 @@ const UNCHANGED_CEILINGS = { draws: MARGIN, ...READ_CEILINGS };
 
 /** 8 draws are asked for over 5 s after the terminal's status changed, as the loop backs off; the margin allows one more wait. */
 const STATUS_CHANGE_CEILINGS = { draws: 8 + MARGIN, ...READ_CEILINGS };
+
+/**
+ * The 500 ms looks of a copy off screen tick 10 times at most over 5 s, with the reads of a tick on screen. It asks for no
+ * draw, whatever changes: the host draws it when its pane is shown again.
+ */
+const OFF_SCREEN_CEILINGS = {
+  draws: 0,
+  agents: 10 + MARGIN,
+  panes: 20 + MARGIN,
+  terminals: 10 + MARGIN,
+};
 
 /** No draw is asked for over 2 s once a copy that was never laid out has drawn until still; the margin allows a late one. */
 const NOT_LAID_OUT_DRAWS = MARGIN;
@@ -115,5 +146,70 @@ describe("a copy that was never laid out", () => {
     await wait(NEVER_LAID_OUT_MS);
     assert.deepEqual([listReads.agents, listReads.terminals], [0, 0], "it reads the lists the drawing shows");
     assert.ok(cx.notifies <= NEVER_DRAWN_DRAWS, `asked for ${cx.notifies} draws, ceiling ${NEVER_DRAWN_DRAWS}`);
+  });
+});
+
+/** Shows the chat's tab or the one beside it. */
+function showTab(shown: "chat" | "other"): void {
+  const tabs = ["chat", "other"].map((id) => ({ id, active: id === shown }));
+  listedSpaces.splice(0, 1, { active: true, tabs });
+}
+
+/** A chat that holds the pane the chat toggle opened for its terminal, in the tab shown. */
+async function chatInItsTab(): Promise<Chat> {
+  const terminal = "t-in-a-tab";
+  listedPanes.push({ pane: "p1", terminal: null, tab: "chat", mod: "chat-view", branch: null });
+  sharedValues.set(CHAT_PANES_SHARED, [["p1", terminal]]);
+  showTab("chat");
+  const chat = await openChat("working", terminal);
+  await waitUntil(() => Object.keys((sharedValues.get(CLAIMS) as object | undefined) ?? {}).includes("p1"), 2000);
+  await drawnUntilStill(chat.view, chat.cx);
+  return chat;
+}
+
+/** How long a chat takes to see that it left the screen, and how long one on screen takes to read the lists again. */
+const NOTICED_MS = 400;
+
+describe("a copy whose pane is off screen", () => {
+  for (const { how, hide } of [
+    { how: "in another tab", hide: () => showTab("other") },
+    { how: "behind a hidden window", hide: () => void (shownWindow.visible = false) },
+  ]) {
+    it(`reads the app's lists five times less often and asks for no draw ${how}, though its agent's status changes`, async () => {
+      const chat = await chatInItsTab();
+      hide();
+      await wait(NOTICED_MS);
+      atMost(await hiddenCounts(chat, () => listTerminals([chat.terminal], "idle")), OFF_SCREEN_CEILINGS);
+    });
+  }
+
+  it("sends the message queued behind the turn once the turn ends, with no other copy to look", async () => {
+    const chat = await chatInItsTab();
+    type(chat, "later");
+    enterWithModifier(chat);
+    await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Send now"));
+    showTab("other");
+    await wait(NOTICED_MS);
+    assert.deepEqual(sends(), []);
+    listTerminals([chat.terminal], "idle");
+    await waitUntil(() => sends().length > 0, 2000);
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "later"]]);
+  });
+
+  it("shows its agent's status as it is now in the first draw back on screen, and looks often again", async () => {
+    const chat = await chatInItsTab();
+    const marks = (id: string): boolean =>
+      findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === id) !== undefined;
+    assert.ok(marks("chat-pill-spin"), "the pill of a working agent is not drawn");
+    showTab("other");
+    await wait(NOTICED_MS);
+    listTerminals([chat.terminal], "blocked");
+    showTab("chat");
+    assert.ok(marks("chat-pill-dot"), "the first draw shows the status of before");
+
+    await wait(NOTICED_MS);
+    resetListReads();
+    await wait(4 * NOTICED_MS);
+    assert.ok(listReads.agents > 6, `read the agents ${listReads.agents} times in ${4 * NOTICED_MS} ms`);
   });
 });

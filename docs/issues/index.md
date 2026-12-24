@@ -82,4 +82,5 @@
 * [0075 — Files and Git follow the space of the chat in focus](0075-files-and-git-follow-the-space-of-the-chat-in-focus.md) - closed
 * [0076 — The Git tab shows its files at once](0076-the-git-tab-shows-its-files-at-once.md) - closed
 * [0077 — A line that reaches the chat costs the same however long the conversation is](0077-a-line-that-reaches-the-chat-costs-the-same-however-long-the-conversation-is.md) - closed
+* [0078 — A chat off screen costs the app little](0078-a-chat-off-screen-costs-the-app-little.md) - closed
 * [0079 — The window at rest costs less](0079-the-window-at-rest-costs-less.md) - closed

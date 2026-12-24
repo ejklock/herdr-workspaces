@@ -11,10 +11,10 @@ export type RecordedLook = { readonly cancels: (readonly string[])[] };
 /** Every look the chat views started, in the order started. */
 export const looks: RecordedLook[] = [];
 
-export const { LaterActions, LOOK_MS } = real;
+export const { LaterActions, LOOK_MS, queueLook } = real;
 
-export const startLooking: typeof real.startLooking = (deps) => {
-  const task = real.startLooking(deps);
+export const startLooking: typeof real.startLooking = (deps, every) => {
+  const task = real.startLooking(deps, every);
   const recorded: RecordedLook = { cancels: [] };
   looks.push(recorded);
   return {

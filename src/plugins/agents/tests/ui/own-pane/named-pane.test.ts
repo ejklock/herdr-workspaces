@@ -104,6 +104,7 @@ const look = (given: Partial<PaneLook> = {}): PaneLook => ({
   named: undefined,
   namedForOthers: [],
   terminalInNoPane: undefined,
+  onScreen: true,
   now: NOW,
   ...given,
 });

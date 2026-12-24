@@ -65,7 +65,8 @@ function noHandles<Handles>(): Handles {
  * A command never runs inside a render: it waits for the draw that shows the model that asked for it, then runs from a
  * `cx.timer.after(0, ...)` callback. A notify is not trusted to give one render, so a mark that only a render clears is kept
  * and a watchdog notifies again while it stays set, waiting longer after each notify up to two seconds. After three notifies
- * with no render the commands run anyway: they wait only to stay out of a render, and a hidden copy may never draw.
+ * with no render the commands run anyway: they wait only to stay out of a render, and a hidden copy may never draw. A program
+ * that says it is off screen (see `Program.onScreen`) asks for no redraw, and its commands wait for none.
  *
  * Herdr stops a draw that takes too long from outside (between 50 and 60 ms in 0.1.21), which runs no `finally` of it. The
  * next draw or the timers find such a draw and end it (see `renderGoesOn`), so the loop goes on with the next message.
@@ -214,8 +215,17 @@ export class ViewLoop<Model, Msg, Command extends CmdBase, Handles> {
     this.scheduleFlush();
   }
 
-  /** Marks the view dirty and notifies, once per mark; a render clears the mark, and the watchdog covers a notify that draws nothing. */
+  /** Whether the program says that nothing draws it now, so that no redraw is owed: the host draws it when it is shown again. */
+  private isOffScreen(): boolean {
+    return this.program.onScreen?.(this.model) === false;
+  }
+
+  /**
+   * Marks the view dirty and notifies, once per mark; a render clears the mark, and the watchdog covers a notify that draws
+   * nothing. A program off screen is not marked.
+   */
   private requestRender(): void {
+    if (this.isOffScreen()) return;
     const alreadyAsked = this.dirty;
     this.dirty = true;
     if (!alreadyAsked && !this.rendering) this.notifyHost();
@@ -259,8 +269,9 @@ export class ViewLoop<Model, Msg, Command extends CmdBase, Handles> {
     }
   }
 
-  /** Notifies again while a redraw is owed and no draw goes on, and arms the next watchdog. */
+  /** Notifies again while a redraw is owed and no draw goes on, and arms the next watchdog. One asked before the program left the screen is owed no more. */
   private askAgain(rendering: boolean): void {
+    if (this.isOffScreen()) this.dirty = false;
     if (!this.dirty && !rendering) {
       this.scheduleFlush();
       return;

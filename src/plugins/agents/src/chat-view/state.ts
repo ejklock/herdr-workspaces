@@ -86,11 +86,12 @@ export type StatusLists = { agents: readonly AgentRow[]; panes: readonly PaneRow
  * @param {StatusLists} lists - The agents that report a status, every pane with the program it runs, and every terminal.
  * @returns {Status | undefined} The status; undefined when nothing reports one an agent has for the terminal.
  */
-export function statusOfTerminal(terminal: string, { agents, panes, terminals }: StatusLists): Status | undefined {
+export function statusOfTerminal(terminal: string, lists: StatusLists): Status | undefined {
+  // Each list only when the one before says nothing: asking for one may read it from the app.
   return (
-    agents.find((agent) => agent.address === terminal)?.status ??
-    panes.find((pane) => pane.terminal === terminal)?.status ??
-    statusOf(terminals.find((row) => row.address === terminal)?.status)
+    lists.agents.find((agent) => agent.address === terminal)?.status ??
+    lists.panes.find((pane) => pane.terminal === terminal)?.status ??
+    statusOf(lists.terminals.find((row) => row.address === terminal)?.status)
   );
 }
 
