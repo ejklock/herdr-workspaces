@@ -144,12 +144,14 @@ function clickCommands(model: ChromeModel, msg: ClickMsg): readonly ChromeComman
   }
 }
 
-/** Turns the focus on for the space the window shows, or off. */
-const switchFocus = (on: boolean): ChromeCommand => ({
-  type: "setShared",
-  key: PROJECT_FOCUS_KEY,
-  value: on ? true : null,
-});
+/** Turns the focus off; the header then shows every space again. */
+const LEAVE_FOCUS: ChromeCommand = { type: "setShared", key: PROJECT_FOCUS_KEY, value: null };
+
+/** What a key command asks for: the focus on the shown space, or its end when a project is in focus; nothing for another command. */
+function keyCommands(model: ChromeModel, name: string): readonly ChromeCommand[] {
+  if (name !== FOCUS_COMMAND) return [];
+  return [model.focus?.project === undefined ? { type: "focusSpace" } : LEAVE_FOCUS];
+}
 
 /**
  * The model after a value was read, with what the layout still needs when the value is about the layout or the focus. The header
@@ -180,9 +182,9 @@ export function update(model: ChromeModel, msg: ChromeMsg): readonly [ChromeMode
       // The sidebar's views replace the tab bar's Files and Changes buttons, which read this shared list.
       return [model, tabPanelsNeedReset(msg.value) ? [{ type: "setShared", key: PANELS_KEY, value: [] }] : []];
     case "focusLeft":
-      return [model, [switchFocus(false)]];
+      return [model, [LEAVE_FOCUS]];
     case "keyCommand":
-      return [model, msg.name === FOCUS_COMMAND ? [switchFocus(model.focus?.project === undefined)] : []];
+      return [model, keyCommands(model, msg.name)];
     default:
       return isClick(msg) ? [model, clickCommands(model, msg)] : observed(model, msg);
   }

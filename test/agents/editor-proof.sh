@@ -16,6 +16,8 @@
 #     holds the saved file
 #   - the file tree draws a row for a file created on disk
 #   - the search draws a match for a text typed in a file, and none for a text that is in no file
+#   - the focus on a space brings back the file last open in it: the pane it is open in, though another tab was shown, and
+#     a tab of its own once that pane was closed
 # The pixel checks read the window at 1440x900: the sidebar's view buttons, the header's buttons and the list rows are at the
 # places named below, measured on Herdr 0.1.21. A button is drawn when dark pixels fill its label's box; a search match is
 # drawn when the match's highlight (the only coloured pixels of the results) fills the results' area.
@@ -52,6 +54,9 @@ COMMIT_BOX=(94 553)
 COMMIT_BUTTON=(222 553)
 STAGE_ALL_BUTTON=(835 500)
 SEARCH_FIELD=(90 161)
+# The Spaces view button, and the focus button on the first space's card, shown under the pointer.
+SPACES_BUTTON=(156 77)
+FOCUS_BUTTON=(243 165)
 LOCAL_SAVE_POINT=(1281 101)
 REMOTE_EDIT_POINT=(1395 101)
 REMOTE_SAVE_POINT=(1391 101)
@@ -74,6 +79,7 @@ BUTTON_TEXT=typedwithsavebutton
 EDIT_TEXT=typedafteredit
 COMMIT_MESSAGE="commit typed in the box"
 NEW_FILE=zz-new-file.txt
+LAST_FILE=$REPO_DIR/last.txt
 rm -rf "$OUT"; mkdir -p "$SHOTS" "$XDG_RUNTIME_DIR" "$HERDR_APP_HOME" "$MACHINE_HOME" "$MACHINE_RUNTIME" "$LOCAL_DIR" "$REMOTE_DIR"
 chmod 700 "$XDG_RUNTIME_DIR" "$MACHINE_RUNTIME"
 exec > >(tee "$OUT/editor-proof.log") 2>&1
@@ -402,6 +408,64 @@ shot search-match
 return 0
 }
 unit "the search finds a typed text in a file" --needs "a typed change saved with cmd-s is on disk" check_search
+
+# shared_is <expression>: true when the JavaScript expression holds for the window's shared state `s`, with `space` the first argument after it.
+shared_is() {
+  node -e 'const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")), space = process.argv[3]; process.exit(eval(process.argv[2]) ? 0 : 1)' "$HERDR_APP_HOME/shared.json" "$1" "$2"
+}
+
+# status_field <name>: the value of a field of the window's status.
+status_field() {
+  $H status | node -e 'console.log(JSON.parse(require("fs").readFileSync(0, "utf8"))[process.argv[1]] ?? "")' "$1"
+}
+
+# focus_on_work <space> <other space>: shows the other space, then puts the first in focus with the button on its card.
+focus_on_work() {
+  app_do space.select "{\"id\":\"$2\"}" > /dev/null
+  wait_for "the other space" 10 status_is "s.space === \"$2\"" || fail "the other space was not shown"
+  click_at "${FOCUS_BUTTON[@]}"
+  wait_for "the space in focus" 10 status_is "s.space === \"$1\"" || fail "the button on the card did not show the space"
+  shared_is 's["workspaces.project-focus"] === true' "$1" || fail "the button on the card did not turn the focus on"
+}
+
+# end_focus <space>: ends the focus with its key command.
+end_focus() {
+  app_do workspaces.focus-space > /dev/null
+  wait_for "the focus to end" 10 shared_is 's["workspaces.project-focus"] !== true' "$1" || fail "the key command did not end the focus"
+  sleep 1
+}
+
+check_last_file() {
+local work other tab pane
+clear_dialogs
+work=$(status_field space)
+printf 'the last file open in the project\n' > "$LAST_FILE"
+open_editor last "$LAST_FILE" null
+tab=$(status_field tab)
+pane=$(status_field focused_pane)
+wait_for "the file to be kept as the space's last" 10 shared_is "s[\"editor.last-files\"]?.[space]?.path === \"$LAST_FILE\" && s[\"editor.last-files\"][space].pane === \"$pane\"" "$work" || fail "the shared state holds $(grep -o '"editor.last-files.*' "$HERDR_APP_HOME/shared.json" | cut -c1-300) and not $LAST_FILE in pane $pane"
+app_do tab.select '{"index":1}' > /dev/null
+wait_for "another tab" 10 status_is "s.tab !== \"$tab\"" || fail "no other tab was shown"
+app_do space.new '{"name":"other","argv":["bash","-c","cd /tmp; exec sleep infinity"]}' > /dev/null
+wait_for "the other space" 20 status_is "s.space !== \"$work\"" || fail "no second space"
+other=$(status_field space)
+click_at "${SPACES_BUTTON[@]}"
+sleep 1
+focus_on_work "$work" "$other"
+wait_for "the keyboard in the file's pane" 10 status_is "s.focused_pane === \"$pane\"" || fail "the focus shows tab $(status_field tab), pane $(status_field focused_pane), not the file's pane $pane"
+shot last-file-in-its-pane
+end_focus "$work"
+app_do pane.close "{\"pane\":\"$pane\"}" > /dev/null
+sleep 1
+focus_on_work "$work" "$other"
+wait_for "the file in another pane" 15 shared_is "s[\"editor.last-files\"]?.[space]?.path === \"$LAST_FILE\" && s[\"editor.last-files\"][space].pane !== \"$pane\"" "$work" || fail "the focus did not open the closed file again"
+wait_for "the text of the file to be drawn" 15 drawn "$TEXT_AREA" "$ROW_PIXELS" || fail "the focus drew no text for the file"
+status_is "s.tab !== \"$tab\"" || fail "the closed file opened in the tab it was closed in"
+shot last-file-in-a-new-tab
+end_focus "$work"
+return 0
+}
+unit "the focus on a space brings back the file last open in it" --needs "a space opens on the scratch repository" check_last_file
 
 check_no_errors() {
 status_is 's.errors.length === 0' || fail "the window reports errors: $($H status | tr -d '\n ' | cut -c1-400)"

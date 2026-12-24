@@ -4,10 +4,11 @@
 // | on              | the switch is on, one space shown          | that space                      |
 // | off             | null, undefined, a value of another kind   | none                            |
 // | no shown space  | the switch is on, no space active          | none, so nothing is in focus    |
+// | the last file   | its pane open, closed, moved away; no file  | that pane, a new tab, nothing   |
 // | needs elsewhere | blocked here, elsewhere, in two spaces     | how many, where, the first pane |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { focusedSpace, needsElsewhere } from "#kernel/focus.ts";
+import { focusedSpace, lastFileAction, needsElsewhere } from "#kernel/focus.ts";
 
 const spaces = [
   { id: "s1", name: "One" },
@@ -63,5 +64,32 @@ describe("the agents of other spaces that need the person", () => {
   it("is none when only the project's own agent waits, or no agent does", () => {
     assert.equal(needsElsewhere([agent("a", "blocked", "s1"), agent("b", "done", "s2")], "s1"), undefined);
     assert.equal(needsElsewhere([], "s1"), undefined);
+  });
+});
+
+describe("the file last open in a space", () => {
+  const space = { id: "s1", tabs: [{ id: "t1" }, { id: "t2" }] };
+  const files = { s1: { path: "/w/a.ts", on: "box", pane: "p2" } };
+  const inTab = {
+    name: "tab.new",
+    args: { name: "a.ts", space: "s1", mod: "editor", props: { path: "/w/a.ts", on: "box" } },
+  };
+
+  it("is shown in the pane it opened in while the space holds that pane", () => {
+    const panes = [
+      { pane: "p1", tab: "t1" },
+      { pane: "p2", tab: "t2" },
+    ];
+    assert.deepEqual(lastFileAction(space, files, panes), { name: "pane.focus", args: { pane: "p2" } });
+  });
+
+  it("opens in a tab of its own once that pane is gone, or sits in another space", () => {
+    assert.deepEqual(lastFileAction(space, files, []), inTab);
+    assert.deepEqual(lastFileAction(space, files, [{ pane: "p2", tab: "t9" }]), inTab);
+  });
+
+  it("is nothing for a space that opened none, and when the shared value holds none", () => {
+    assert.equal(lastFileAction({ ...space, id: "s2" }, files, []), undefined);
+    assert.equal(lastFileAction(space, undefined, []), undefined);
   });
 });

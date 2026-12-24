@@ -160,7 +160,14 @@ export type EditorPaneCommand =
   | { readonly type: "releaseField" }
   | { readonly type: "setText"; readonly text: string }
   | { readonly type: "publishUnsaved"; readonly pane: string; readonly entry: UnsavedEntry | undefined }
-  | { readonly type: "claimPane"; readonly pane: string; readonly token: string; readonly path: string }
+  | {
+      readonly type: "claimPane";
+      readonly pane: string;
+      readonly token: string;
+      readonly path: string;
+      readonly on: string | null;
+    }
+  | { readonly type: "forgetFile"; readonly path: string; readonly on: string | null }
   | { readonly type: "readPlacement"; readonly adopt: Adopt }
   | { readonly type: "readPictureSize"; readonly path: string }
   | { readonly type: "drawDiagram"; readonly job: DiagramJob }

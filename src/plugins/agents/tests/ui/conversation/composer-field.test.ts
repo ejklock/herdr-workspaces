@@ -91,9 +91,9 @@ describe("what the field says while empty", () => {
     const [row] = terminals();
     assert.ok(row !== undefined);
     row.program = { ...row.program, name: "Codex" };
-    await drawnOnce(chat.view, chat.cx);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal(fieldOf(chat).placeholder, "Message Codex — Enter to steer, Ctrl+Enter to queue");
+    const named = "Message Codex — Enter to steer, Ctrl+Enter to queue";
+    await drawnOnce(chat.view, chat.cx, () => fieldOf(chat).placeholder === named);
+    assert.equal(fieldOf(chat).placeholder, named);
   });
 
   it("stays, in the same field, while the terminal is out of the app's list and its agent still reports a status", async () => {

@@ -26,6 +26,12 @@ const editorPanes = (): string[] =>
     .filter((pane) => pane.mod === "editor")
     .map((pane) => pane.pane);
 
+/** The id of the space whose tabs hold a pane. */
+function spaceOf(id: string): string | undefined {
+  const tab = runHost({ verb: "panes" }).find((pane) => pane.pane === id)?.tab;
+  return runHost({ verb: "spaces" }).find((space) => space.tabs.some((held) => held.id === tab))?.id;
+}
+
 export default mountEachCopy(HostView, () => {
   const { program, adapters } = editorPane({
     token: Math.random().toString(36).slice(2),
@@ -54,6 +60,7 @@ export default mountEachCopy(HostView, () => {
       runHost({ verb: "setShared", key, value });
     },
     editorPanes,
+    spaceOf,
     run: (name, args) => {
       runHost({ verb: "run", name, args });
     },

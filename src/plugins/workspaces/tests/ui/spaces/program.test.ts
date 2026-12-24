@@ -119,6 +119,7 @@ function start(over: Partial<HostState> = {}, answers: Partial<Answers> = {}) {
     setShared: (cmd) => void commands.push(cmd),
     openOverlay: (cmd) => void commands.push(cmd),
     openWorkspaceDialog: (cmd) => void commands.push(cmd),
+    focusSpace: (cmd) => void commands.push(cmd),
     listMachines: (cmd) => {
       commands.push(cmd);
       return { type: "machinesListed", machines: answers.machines ?? null };
@@ -586,7 +587,8 @@ describe("acting on the list", () => {
     assert.equal(stops, 2, "neither the press nor the release reaches the card");
     fire(button, "on_click");
     host.settle();
-    assert.deepEqual(only(commands, "run"), [{ type: "run", name: "space.select", args: { id: "s1" } }]);
+    assert.deepEqual(only(commands, "focusSpace"), [{ type: "focusSpace", space: "s1" }]);
+    assert.deepEqual(only(commands, "run"), []);
     assert.equal(byId(host, "space-focus-s1"), undefined);
   });
 

@@ -216,6 +216,7 @@ export type Command =
   | { readonly type: "run"; readonly name: string; readonly args: Readonly<Record<string, unknown>> }
   | { readonly type: "setShared"; readonly key: string; readonly value: unknown }
   | { readonly type: "openOverlay"; readonly spec: OverlayRequest }
+  | { readonly type: "focusSpace"; readonly space: string }
   | { readonly type: "openWorkspaceDialog"; readonly workspace: Workspace }
   | { readonly type: "listMachines" }
   | { readonly type: "awaitKeyCommand" }

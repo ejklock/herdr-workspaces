@@ -25,5 +25,8 @@ export type CloseOverlayCommand = { readonly type: "closeOverlay"; readonly id: 
 /** Turns the sidebar into the rail, or back to the width it had. */
 export type ToggleSidebarCommand = { readonly type: "toggleSidebar" };
 
+/** Puts a space in focus, with the file last open in it; no space means the one the window shows. */
+export type FocusSpaceCommand = { readonly type: "focusSpace"; readonly space?: string };
+
 /** Every command the chrome and the switcher have in common. */
 export type HostCommand = SetSharedCommand | RunCommand | OpenOverlayCommand | CloseOverlayCommand;

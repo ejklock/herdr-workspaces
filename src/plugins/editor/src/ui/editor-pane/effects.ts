@@ -2,7 +2,7 @@
 // the shared claims and unsaved entries, draw diagrams and read their size, and reach the kit's objects through the ports. The
 // host's calls are handed in, so nothing here imports Herdr or the kit.
 import type { Exec, ExecResult } from "@herdr-ade/kernel";
-import { localMachines, machineToReach } from "@herdr-ade/kernel";
+import { LAST_FILES_SHARED, localMachines, machineToReach, withLastFile, withoutLastFile } from "@herdr-ade/kernel";
 import { EditorDocument } from "#editor/document.ts";
 import { createDiagramRenderer } from "#editor/mermaid.ts";
 import { isImage, previewName } from "#editor/preview.ts";
@@ -44,6 +44,8 @@ export type EditorPaneEffects = {
   readonly setShared: (key: string, value: unknown) => void;
   /** The ids of the panes that run the editor. */
   readonly editorPanes: () => string[];
+  /** The id of the space a pane sits in; undefined for a pane no space lists. */
+  readonly spaceOf: (pane: string) => string | undefined;
   /** Runs a Herdr command by name; throws when it fails. */
   readonly run: (name: string, args: Record<string, unknown>) => void;
   readonly openOverlay: (spec: WindowRequest) => void;
@@ -176,12 +178,22 @@ function openInFresh(
   return { type: "freshOpened" };
 }
 
-/** Writes the claim beside the claims of the panes that are still open, as they are held now. */
+/** Writes the claim beside the claims of the panes that are still open, as they are held now, and the file as the last one its space opened. */
 function writeClaim(effects: EditorPaneEffects, command: Extract<EditorPaneCommand, { type: "claimPane" }>): void {
   const claims = (effects.readShared(CLAIMS_KEY) ?? {}) as Claims;
   const open = new Set(effects.editorPanes());
   const live = Object.fromEntries(Object.entries(claims).filter(([pane]) => open.has(pane)));
   effects.setShared(CLAIMS_KEY, { ...live, [command.pane]: { token: command.token, path: command.path } });
+  const space = effects.spaceOf(command.pane);
+  if (space === undefined || command.path === "") return;
+  const file = { path: command.path, on: command.on, pane: command.pane };
+  effects.setShared(LAST_FILES_SHARED, withLastFile(effects.readShared(LAST_FILES_SHARED), space, file));
+}
+
+/** Forgets a file that did not open, so that putting its space in focus does not bring it back. */
+function forgetFile(effects: EditorPaneEffects, file: Extract<EditorPaneCommand, { type: "forgetFile" }>): void {
+  const kept = withoutLastFile(effects.readShared(LAST_FILES_SHARED), file);
+  if (kept !== undefined) effects.setShared(LAST_FILES_SHARED, kept);
 }
 
 /** The picture's own size is read off the UI thread; a file that cannot be read leaves it unknown. */
@@ -300,6 +312,9 @@ export function editorPaneAdapters(effects: EditorPaneEffects, handles: () => Pa
     },
     claimPane: (command: Extract<EditorPaneCommand, { type: "claimPane" }>): void => {
       writeClaim(effects, command);
+    },
+    forgetFile: (command: Extract<EditorPaneCommand, { type: "forgetFile" }>): void => {
+      forgetFile(effects, command);
     },
     readPlacement: (command: Extract<EditorPaneCommand, { type: "readPlacement" }>): EditorPaneMsg => ({
       type: "placementRead",

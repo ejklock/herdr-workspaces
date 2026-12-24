@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { initModel } from "#ui/spaces/init.ts";
 import { update } from "#ui/spaces/update.ts";
 import type { Command, GitAnswer, Model, Msg } from "#ui/spaces/model.ts";
-import { PROJECT_FOCUS_KEY } from "#kernel/focus.ts";
 import { COLORS_KEY, FOCUS_KEY, STORE_FILE, ids, layout, live, modelOf, pane, seed, space, store } from "./support.ts";
 
 /** Sends the messages in order, as the loop does, and gives the last model and every command asked for. */
@@ -184,15 +183,12 @@ describe("selecting and dragging a space", () => {
 });
 
 describe("putting a space in focus", () => {
-  it("the card's button turns the window's switch on and shows the space, and the pointer counts as gone", () => {
+  it("the card's button puts the space in focus, and the pointer counts as gone", () => {
     const start = modelOf({ spaces: [space("s1"), space("s2")] });
     const over = feed(start, { type: "rowHovered", id: "s2", on: true }).model;
     assert.equal(over.hovered, "s2");
     const asked = feed(over, { type: "focusAsked", id: "s2" });
-    assert.deepEqual(asked.commands, [
-      { type: "setShared", key: PROJECT_FOCUS_KEY, value: true },
-      { type: "run", name: "space.select", args: { id: "s2" } },
-    ]);
+    assert.deepEqual(asked.commands, [{ type: "focusSpace", space: "s2" }]);
     assert.equal(asked.model.hovered, null);
   });
 

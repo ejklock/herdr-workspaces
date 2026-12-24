@@ -68,7 +68,7 @@ function route(model: EditorPaneModel, proof: string | undefined): Step {
   });
   const routed = pane === model.pane ? model : { ...model, pane };
   if (pane === undefined || placement.claims[pane]?.token === model.token) return stay(routed);
-  return [routed, [{ type: "claimPane", pane, token: model.token, path: model.path }]];
+  return [routed, [{ type: "claimPane", pane, token: model.token, path: model.path, on: model.on }]];
 }
 
 /**
@@ -204,7 +204,9 @@ function fileLoaded(model: EditorPaneModel, msg: Msg<"fileLoaded">): Step {
     case "document":
       return [
         { ...known, doc: result.facts, text: result.facts.snapshot },
-        fieldCommand(model, msg.generation, result.facts),
+        result.facts.status.kind === "unavailable"
+          ? [{ type: "forgetFile", path: model.path, on: model.on }]
+          : fieldCommand(model, msg.generation, result.facts),
       ];
     default: {
       const unreachable: never = result;

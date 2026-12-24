@@ -12,7 +12,7 @@
 // | a failed command    | a load, a write, a hand-off, a drawing, any other                          | the message that shows it; the others fail as tasks                |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import type { ExecResult } from "@herdr-ade/kernel";
+import { LAST_FILES_SHARED, type ExecResult } from "@herdr-ade/kernel";
 import { previewName } from "#editor/preview.ts";
 import { CLAIMS_KEY } from "#editor/routing.ts";
 import { UNSAVED_KEY } from "#kernel/unsaved.ts";
@@ -40,6 +40,7 @@ function world(files: Record<string, string> = {}) {
     hcCalls: 0,
     machines: '{"machines":[{"name":"local-box","target":"sh -c"}]}',
     panes: ["p1", "p2"],
+    spaceOf: {} as Record<string, string>,
     /** Answers one exec; the default is an empty success. */
     answer: (_call: ExecCall): ExecResult | Promise<ExecResult> => ok(),
     writeFails: undefined as Error | undefined,
@@ -75,6 +76,7 @@ function world(files: Record<string, string> = {}) {
       state.shared[key] = value;
     },
     editorPanes: () => state.panes,
+    spaceOf: (pane) => state.spaceOf[pane],
     run: (name, args) => {
       if (state.failRun?.name === name) throw state.failRun.error;
       state.runs.push({ name, args });
@@ -407,13 +409,25 @@ describe("the shared values", () => {
       p1: { token: "x", path: "/w/b.ts" },
       gone: { token: "y", path: "/w/c.ts" },
     };
-    await t.run({ type: "claimPane", pane: "p2", token: "tok", path: "/w/a.ts" });
+    await t.run({ type: "claimPane", pane: "p2", token: "tok", path: "/w/a.ts", on: null });
     assert.deepEqual(t.state.setShared, [
       {
         key: CLAIMS_KEY,
         value: { p1: { token: "x", path: "/w/b.ts" }, p2: { token: "tok", path: "/w/a.ts" } },
       },
     ]);
+  });
+
+  it("shares the file as the last one its pane's space opened, and forgets it once it does not open", async () => {
+    const t = rig();
+    t.state.spaceOf = { p2: "s1" };
+    const file = { path: "/w/a.ts", on: "box" };
+    await t.run({ type: "claimPane", pane: "p2", token: "one", ...file });
+    assert.deepEqual(t.state.shared[LAST_FILES_SHARED], { s1: { ...file, pane: "p2" } });
+    await t.run({ type: "forgetFile", path: "/w/b.ts", on: null });
+    assert.deepEqual(t.state.shared[LAST_FILES_SHARED], { s1: { ...file, pane: "p2" } });
+    await t.run({ type: "forgetFile", ...file });
+    assert.deepEqual(t.state.shared[LAST_FILES_SHARED], {});
   });
 
   it("publishes an unsaved entry and releases it, writing only when the map changes", async () => {
