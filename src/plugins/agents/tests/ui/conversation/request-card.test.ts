@@ -173,7 +173,9 @@ function answerInOwnWords(chat: Chat, words: string): void {
 /** The mouse going down in the field for the person's own words: its wrapper hears it, and then the chat's root does. */
 function pressOwnField(chat: Chat): void {
   const frame = drawn(chat.view, chat.cx);
-  takeKeyboard(holderOf(ownFieldOf(chat)));
+  const holder = holderOf(ownFieldOf(chat));
+  assert.ok(holder !== undefined, "the field for own words is drawn nowhere");
+  takeKeyboard(holder);
   for (const id of ["chat-request-own", "chat-root"]) {
     const node = findNode(frame, (candidate) => idOf(candidate) === id);
     if (node?.calls.some((call) => call.name === "on_mouse_down") === true)
