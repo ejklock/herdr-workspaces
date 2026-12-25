@@ -8,7 +8,7 @@ import type { Adapters, Program, SourceSub } from "@herdr-ade/view-program";
 import { paneAdapters, paneReading } from "#adapters/own-pane.ts";
 import { FocusWatch } from "#chat-view/scroll.ts";
 import type { Command, Model, Msg, Seen } from "#ui/conversation/model.ts";
-import { SCROLL_POLL_MS } from "#ui/conversation/program.ts";
+import { ON_SCREEN_LOOK_MS } from "#ui/conversation/program.ts";
 import { programDrawnBy, idleField, restingAgent, restingField, restingFieldAdapters } from "./resting-field.ts";
 
 const NOW = 1_800_000_000_000;
@@ -86,7 +86,7 @@ describe("a look at the focus and the panes", () => {
     const { host, watch, kept, writes, asks, passed } = mounted();
     await passed(0);
     watch.noteLikely(NOW);
-    await passed(SCROLL_POLL_MS);
+    await passed(ON_SCREEN_LOOK_MS);
     assert.deepEqual(kept, [false], "no look reached the program, or the one that learned the pane changed nothing");
     assert.deepEqual(writes, [{ p1: "me" }]);
     // The claim's answer, not a look, spends the proof and asks for the keyboard: one more model and draw, over already.
@@ -94,7 +94,7 @@ describe("a look at the focus and the panes", () => {
     assert.deepEqual(asks(), { asks: 2, due: 2, picked: false, endsAtAnotherPane: false });
 
     const drawn = host.renders;
-    await passed(5 * SCROLL_POLL_MS);
+    await passed(5 * ON_SCREEN_LOOK_MS);
     assert.deepEqual(kept.slice(1), [true, true, true, true, true]);
     assert.equal(host.renders, drawn);
     assert.deepEqual(writes, [{ p1: "me" }]);
@@ -104,12 +104,12 @@ describe("a look at the focus and the panes", () => {
   it("that reads the pane named for the copy writes the claim once, and every idle one after it keeps the model", async () => {
     const { host, kept, writes, passed } = mounted([["p1", "t1"]]);
     await passed(0);
-    await passed(SCROLL_POLL_MS);
+    await passed(ON_SCREEN_LOOK_MS);
     assert.deepEqual(kept, [false], "no look reached the program, or the one that read the named pane changed nothing");
     assert.deepEqual(writes, [{ p1: "me" }]);
 
     const drawn = host.renders;
-    await passed(5 * SCROLL_POLL_MS);
+    await passed(5 * ON_SCREEN_LOOK_MS);
     assert.deepEqual(kept.slice(1), [true, true, true, true, true]);
     assert.equal(host.renders, drawn);
     assert.deepEqual(writes, [{ p1: "me" }]);

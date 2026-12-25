@@ -4,15 +4,10 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { initialModel, type Msg } from "#ui/conversation/model.ts";
 import { update } from "#ui/conversation/update.ts";
-import { restingAgent } from "./resting-field.ts";
+import { lookWith } from "./resting-field.ts";
 
-/** A tick of the scroll's watch that changes nothing else. */
-const look = (clocksDue: boolean): Msg => ({
-  type: "look",
-  scroll: restingAgent.scroll.look(),
-  pane: restingAgent.pane(),
-  clocksDue,
-});
+/** A tick's look that changes nothing else. */
+const look = (clocksDue: boolean): Msg => lookWith({ clocksDue });
 
 describe("a tick over the words that move with the clock", () => {
   it("asks for the small views to be settled when the last draw's places are not those that have one", () => {

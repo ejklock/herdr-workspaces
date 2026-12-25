@@ -12,14 +12,15 @@ export type ViewBase = abstract new (props?: Record<string, unknown>) => View;
 export type Drawn = Element | Entity | string;
 
 /**
- * A recurring tick: `toMsg` is sent to `update` every `ms` milliseconds, from the host's timer.
+ * A recurring tick: `toMsg` is asked every `ms` milliseconds, from the host's timer, and what it gives is sent to `update`;
+ * undefined, from a tick that finds nothing to tell, runs no `update`.
  * A running tick is kept while its key stays in the wanted set; a changed `ms` under the same key does not restart it.
  */
 export type TickSub<Msg> = {
   readonly key: string;
   readonly kind: "tick";
   readonly ms: number;
-  readonly toMsg: () => Msg;
+  readonly toMsg: () => Msg | undefined;
 };
 
 /** What one look at a reading gives: a digest that is equal for equal values, and the message that carries the value. */

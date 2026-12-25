@@ -4,7 +4,7 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { AgentRequest } from "@herdr-ade/agent-port";
 import { findNode } from "@herdr-ade/view-program/testing";
-import { SCROLL_POLL_MS } from "#ui/conversation/program.ts";
+import { ON_SCREEN_LOOK_MS } from "#ui/conversation/program.ts";
 import type { RecordedField } from "./bench-base.ts";
 import { bound } from "./bench-registry.ts";
 import {
@@ -556,7 +556,7 @@ for (const events of ["on time", "a draw late"] as const) {
     };
 
     /** Longer than two looks at the focus, with nothing drawn meanwhile. */
-    const undrawn = (): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, 3 * SCROLL_POLL_MS));
+    const undrawn = (): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, 3 * ON_SCREEN_LOOK_MS));
 
     /** The person stands on another pane, sends the chat the focus command, and the focus reaches its pane. */
     async function commandedFromElsewhere(): Promise<void> {

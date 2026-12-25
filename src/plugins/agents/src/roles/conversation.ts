@@ -357,6 +357,11 @@ export default class ChatView extends View {
         ),
         onScreen: onScreenReading(paneHost, paneToken),
         lookAtQueue: queueLook(queueDeps()),
+        now: clock.now,
+        glance: () => {
+          const focus = focused();
+          return [frame.draws, focus?.pane, focus?.terminal, field.caret(), ...areas.stands(frame)];
+        },
         clocksDue: () => clocks.due(),
         focusCommands: focusSource(nextCommand, clock.now),
         images: images.source,

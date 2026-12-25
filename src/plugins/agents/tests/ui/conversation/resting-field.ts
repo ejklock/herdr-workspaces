@@ -17,6 +17,7 @@ import { linkImages, type ImageDeps } from "#adapters/images.ts";
 import { requestAdapters, type OwnField } from "#adapters/request.ts";
 import { scrollAdapters } from "#adapters/scroll.ts";
 import { subAgentAdapters, type SubAgentDeps } from "#adapters/sub-agent.ts";
+import type { Glance } from "#chat-view/look-pace.ts";
 import type { RequestDesk } from "#chat-view/requests.ts";
 import type { ComposerField } from "#ui/composer/field.ts";
 import type {
@@ -104,6 +105,8 @@ export const restingAgent = {
   pane: restingPane,
   onScreen: (): boolean => true,
   lookAtQueue: (): void => undefined,
+  glance: (): Glance => [],
+  now: (): number => 0,
   clocksDue: (): boolean => false,
   focusCommands: restingCommands,
   pending: (): readonly never[] => [],
@@ -113,6 +116,20 @@ export const restingAgent = {
   framePictures: (): undefined => undefined,
   images: linkImages({} as ImageDeps).source,
 };
+
+/**
+ * A tick's look that finds nothing new of the scroll and the panes.
+ *
+ * @param {Partial<Extract<Msg, { type: "look" }>>} over - What else it read.
+ * @returns {Msg} The message.
+ */
+export const lookWith = (over: Partial<Extract<Msg, { type: "look" }>> = {}): Msg => ({
+  type: "look",
+  scroll: restingScroll(),
+  pane: restingPane(),
+  clocksDue: false,
+  ...over,
+});
 
 /** An app's answer that never comes, so the commands the program asks as it starts change nothing of the model. */
 const unanswered = <T>(): Promise<T> => new Promise<T>(() => undefined);

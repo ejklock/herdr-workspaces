@@ -62,6 +62,30 @@ describe("the readings of one render", () => {
   });
 });
 
+describe("a tick", () => {
+  it("that finds nothing to tell runs no update, and the next one that does runs one", () => {
+    const told: (number | undefined)[] = [undefined, undefined, 7];
+    const updates: number[] = [];
+    const program: Program<number, number> = {
+      init: () => [0, []],
+      update: (_model, msg) => {
+        updates.push(msg);
+        return [msg, []];
+      },
+      subscriptions: () => [{ key: "tick", kind: "tick", ms: 10, toMsg: () => told.shift() }],
+      view: (model) => String(model),
+    };
+    const host = mountOnScriptedHost(program, { adapters: {}, commandFailed: () => -1 });
+    host.settle();
+    host.advance(20);
+    host.settle();
+    assert.deepEqual([updates, host.renders], [[], 1]);
+    host.advance(10);
+    host.settle();
+    assert.deepEqual([updates, host.drawn], [[7], "7"]);
+  });
+});
+
 describe("the handles of a program", () => {
   it("are made once, when the view starts, and given to every render", () => {
     let made = 0;

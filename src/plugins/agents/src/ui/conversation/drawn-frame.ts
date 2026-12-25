@@ -20,6 +20,8 @@ export class DrawnFrame {
    * by the choice.
    */
   subAgent: SubAgentModel = initialModel.subAgent;
+  /** How many draws there were. */
+  draws = 0;
   private readonly holders = new Set<KeyboardHolder>();
   /** What stood in place of the pane said, before the draw that left it out, of having the keyboard. */
   private paneHeld = false;
@@ -36,6 +38,7 @@ export class DrawnFrame {
    */
   begin(model: Model, dispatch: (msg: Msg) => void, onPane: boolean): void {
     if (onPane || this.holders.has("pane")) this.paneHeld = onPane;
+    this.draws += 1;
     this.shown = model;
     this.dispatch = dispatch;
     this.subAgent = model.subAgent;

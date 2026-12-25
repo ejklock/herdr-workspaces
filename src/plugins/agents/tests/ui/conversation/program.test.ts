@@ -8,7 +8,7 @@ import type { SessionAdapter, SessionState, ShownTerminal } from "#chat-view/ses
 import { composerAdapters, type ComposerStore } from "#adapters/composer.ts";
 import { conversationAdapters, linkSession, sessionSource, type SessionLink } from "#adapters/session.ts";
 import type { AppSeen, Command, Msg, ObserveCommand, Seen, Model } from "#ui/conversation/model.ts";
-import { MENU_FOLLOW_MS } from "#ui/conversation/program.ts";
+import { ON_SCREEN_LOOK_MS } from "#ui/conversation/program.ts";
 import { idleField, programDrawnBy, restingAgent, restingField, restingFieldAdapters } from "./resting-field.ts";
 
 /** The composer's source for a test that has no composer: it starts, and says nothing. */
@@ -221,7 +221,7 @@ describe("telling the session what the chat sees", () => {
 });
 
 describe("the completion menu's follow on the root program", () => {
-  it("is a tick of its own that carries what the host reads then, and asks for each list once", async () => {
+  it("is part of each look, which carries what the host reads then, and asks for each list once", async () => {
     const screen = fakeScreen();
     let time = 1_000;
     const read: string[] = [];
@@ -267,11 +267,11 @@ describe("the completion menu's follow on the root program", () => {
     );
     await settled(host);
     assert.deepEqual(read, []);
-    host.advance(MENU_FOLLOW_MS);
+    host.advance(ON_SCREEN_LOOK_MS);
     await host.idle();
     assert.deepEqual(read, ["command t1 1"]);
-    time += MENU_FOLLOW_MS;
-    host.advance(10 * MENU_FOLLOW_MS);
+    time += ON_SCREEN_LOOK_MS;
+    host.advance(10 * ON_SCREEN_LOOK_MS);
     await host.idle();
     assert.deepEqual(read, ["command t1 1"], "a follow that changes nothing asked for another read");
   });

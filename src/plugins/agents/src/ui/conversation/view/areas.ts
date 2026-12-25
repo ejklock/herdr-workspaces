@@ -57,6 +57,18 @@ export class ScrollAreas {
   }
 
   /**
+   * Where the area drawn stands, for the glance between two looks.
+   *
+   * @param {Pick<DrawnFrame, "laidOut" | "mainArea">} frame - The last frame.
+   * @returns {readonly number[]} The offset and the heights of the area in the pane; empty before the chat is laid out.
+   */
+  stands({ laidOut, mainArea }: Pick<DrawnFrame, "laidOut" | "mainArea">): readonly number[] {
+    if (!laidOut) return [];
+    const area = mainArea ? this.main : this.subAgent;
+    return [area.offset().y, area.viewport_size().height, area.content_size().height];
+  }
+
+  /**
    * Takes the main area where the scroll's part last asked, once. It is the only scroll of the main area, and it runs as
    * the area is built, so the layout of the same draw moves it and the index is one of the rows that draw built. A scroll
    * to the newest row asked before the person scrolled up is not made. A conversation that comes back from a sub-agent's
