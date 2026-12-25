@@ -25,7 +25,6 @@ import {
   type ChatRow,
   type ToolCallRow,
   type ToolGroupRow,
-  type ToolResultRow,
   type TurnRows,
   type WorkedRow,
   type AgentTextRow,
@@ -33,11 +32,14 @@ import {
 import { INDENT as RESULT_IMAGE_INDENT, TOOL_TEXT, drawEdit, drawToolCall, moreFold } from "./draw-tools.ts";
 import { drawSubAgentRow, type SubAgentEnv } from "#ui/sub-agent/view/draw-subagents.ts";
 import { drawRequestRow } from "#ui/request/view/draw-request-row.ts";
-import { accentBubble, drawCardsEdit, drawCardsToolCall, groupCard } from "./draw-cards.ts";
+import { GAP as CARD_GAP, accentBubble, drawCardsEdit, drawCardsToolCall, groupCard } from "./draw-cards.ts";
 import { fenceBlock, outputFold } from "./draw-shell.ts";
 import { shellFences } from "#chat-view/shell-syntax.ts";
 import type { ColumnWidth, ConversationLook } from "#kernel/options.ts";
 import { scrollBox } from "#ui/conversation/view/scroll-box.ts";
+import type { NearList } from "#ui/conversation/near-window.ts";
+import { resultStamp, rowStamp } from "#ui/conversation/row-stamp.ts";
+import { nearItems, type NearEnv } from "#ui/conversation/view/near-items.ts";
 import type { BlockScrolls } from "#ui/blocks/view/block-view.ts";
 import type { BlockDraw } from "#ui/blocks/slots.ts";
 
@@ -83,6 +85,8 @@ export type DrawEnv = {
   column: number;
   /** A turn was laid out at another size than before, in the window's pixels; its width is the column's. */
   turnMeasured(id: string, size: { width: number; height: number }, cx: Context): void;
+  /** What cutting a turn to what is near the screen asks of the view; a turn drawn without it is drawn whole. */
+  near?: NearEnv;
   images: ImageEnv;
   /** What a sub-agent's row asks of the view; a row drawn without it shows only what the parent's transcript says. */
   subAgents?: SubAgentEnv;
@@ -107,10 +111,6 @@ function blockOf(
   const mounted = env.block === undefined ? draw() : env.block(place, stamp.join(":"), draw);
   return mounted === undefined ? [] : [mounted];
 }
-
-/** What changes in a call's result once it is written; its input is complete before that. */
-const resultStamp = (result: ToolResultRow | undefined): string =>
-  result === undefined ? "running" : `${result.failed}:${result.images.length}:${result.text.length}`;
 
 /** A line of muted text, as under a heading. */
 const muted = (env: DrawEnv, text: string, size = LABEL_TEXT): Element =>
@@ -390,7 +390,36 @@ function code(env: DrawEnv, text: string, color: string): Element {
   return env.mono === "" ? run : run.font_family(env.mono);
 }
 
-function toolGroup(env: DrawEnv, row: ToolGroupRow): Element {
+/** The calls of a group that are near the screen. */
+const callsOf = (env: DrawEnv, row: ToolGroupRow, within: NearList | undefined): Element[] => {
+  const cards = env.look === "cards";
+  return nearItems(env.near, within, {
+    items: row.calls,
+    gap: cards ? CARD_GAP : 0,
+    inset: cards ? CARD_ROW_HEIGHT + CARD_GAP : TOOL_ROW_HEIGHT,
+    of: ({ result }) => resultStamp(result),
+    moves: ({ result }, { loads }) => result?.images.some(loads) === true,
+    draw: (item) => call(env, item),
+  });
+};
+
+/** The rows of a list that are near the screen: a turn's own, or those a "Worked" row folds. */
+const rowsOf = (
+  env: DrawEnv,
+  rows: readonly (ChatRow | FoldedRow)[],
+  within: NearList | undefined,
+  inset = 0,
+): Element[] =>
+  nearItems(env.near, within, {
+    items: rows,
+    gap: SPACE.medium,
+    inset,
+    of: rowStamp,
+    moves: (row, { moves }) => moves(row),
+    draw: (row, own) => draw(env, row, own),
+  });
+
+function toolGroup(env: DrawEnv, row: ToolGroupRow, within: NearList | undefined): Element {
   const open = env.disclosure.isOpen(row);
   const status = row.running
     ? runningDot(env, row.id)
@@ -416,7 +445,7 @@ function toolGroup(env: DrawEnv, row: ToolGroupRow): Element {
     ];
     return groupCard(env.palette, (cardHeader, cardBody) =>
       fold(env, row, cardHeader(header(env, row, open, CARD_ROW_HEIGHT, title)), () =>
-        cardBody(row.calls.map((item) => call(env, item))),
+        cardBody(callsOf(env, row, within)),
       ),
     );
   }
@@ -425,7 +454,7 @@ function toolGroup(env: DrawEnv, row: ToolGroupRow): Element {
     code(env, row.names, "muted").min_w(0).truncate().flex_1(),
     status,
   ];
-  return fold(env, row, header(env, row, open, TOOL_ROW_HEIGHT, title), () => row.calls.map((item) => call(env, item)));
+  return fold(env, row, header(env, row, open, TOOL_ROW_HEIGHT, title), () => callsOf(env, row, within));
 }
 
 /** A change to a file, in a box of the column's width, which its view takes the width from. */
@@ -437,7 +466,7 @@ function edit(env: DrawEnv, row: EditRow): Element {
     .children(blockOf(env, `edit-${row.id}`, stamp, (scrolls) => drawEditRow({ ...env, scrolls }, row)));
 }
 
-function worked(env: DrawEnv, row: WorkedRow): Element {
+function worked(env: DrawEnv, row: WorkedRow, within: NearList | undefined): Element {
   const open = env.disclosure.isOpen(row);
   const title = [
     div().text_size(LABEL_TEXT).text_color(env.palette.get("muted")).child(row.label),
@@ -448,22 +477,22 @@ function worked(env: DrawEnv, row: WorkedRow): Element {
       .w_full()
       .gap(SPACE.medium)
       .pb(SPACE.small)
-      .children(row.rows.map((item) => draw(env, item))),
+      .children(rowsOf(env, row.rows, within, WORKED_ROW_HEIGHT)),
   ]);
 }
 
-function draw(env: DrawEnv, row: ChatRow | FoldedRow): Element {
+function draw(env: DrawEnv, row: ChatRow | FoldedRow, within: NearList | undefined): Element {
   switch (row.kind) {
     case "person":
       return person(env, row);
     case "agent-text":
       return agentText(env, row);
     case "tool-group":
-      return toolGroup(env, row);
+      return toolGroup(env, row, within);
     case "edit":
       return edit(env, row);
     case "worked":
-      return worked(env, row);
+      return worked(env, row, within);
     case "notice":
       return notice(env, row);
     case "request":
@@ -493,21 +522,26 @@ const entrance = (row: Element, waiting: boolean): Element =>
     .transition("opacity", ENTER)
     .transition("top", ENTER);
 
+/** How a turn's window has it: the height it takes at least, undefined for its rows' own, and the list its rows are in. */
+export type TurnPlace = { readonly least: number | undefined; readonly within: NearList | undefined };
+
+const WHOLE: TurnPlace = { least: undefined, within: undefined };
+
 /**
  * One turn: its rows in a column. A turn that has just arrived is drawn faded and a little below its place, and moves
  * to its place when `env.entering` no longer holds it.
  *
  * @param {DrawEnv} env - What the view gives the drawing.
  * @param {TurnRows} turn - The turn.
- * @param {number} [least] - The height it takes at least; undefined for its rows' own.
+ * @param {TurnPlace} [place] - How its window has it; nothing for a turn drawn whole.
  * @returns {Element} The turn's column.
  */
-export function drawTurn(env: DrawEnv, turn: TurnRows, least?: number): Element {
+export function drawTurn(env: DrawEnv, turn: TurnRows, { least, within }: TurnPlace = WHOLE): Element {
   const column = v_flex().id(`turn-${turn.id}`);
   return entrance(least === undefined ? column : column.min_h(least), env.entering.has(turn.id))
     .w_full()
     .max_w(env.width)
     .gap(SPACE.medium)
     .on_size_change((size, cx) => env.turnMeasured(turn.id, size, cx))
-    .children(turn.rows.map((row) => draw(env, row)));
+    .children(rowsOf(env, turn.rows, within));
 }

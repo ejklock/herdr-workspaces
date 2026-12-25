@@ -18,12 +18,20 @@ import type { SubAgentModel } from "#ui/sub-agent/model.ts";
 /** What a look at the areas reads beside their handles. */
 export type AreaLookParts = {
   readonly session: Pick<ChatSession, "state" | "recheckDue">;
-  readonly frame: Pick<DrawnFrame, "laidOut" | "mainArea" | "model">;
+  readonly frame: Pick<DrawnFrame, "laidOut" | "area" | "model">;
   readonly between: Pick<BetweenDraws, "pending">;
 };
 
 /** The children of an area, and what their heights depend on. */
 export type AreaItems = Pick<WindowDraw, "gap" | "stamp" | "now" | "moves"> & { readonly items: readonly WindowItem[] };
+
+/**
+ * Where a draw builds an area. One that follows its newest row is at the end only once a draw took it there: after a
+ * flick of the wheel up from the end it stands elsewhere, and the model says so at the chat's next look, up to 100 ms
+ * later.
+ */
+const aroundOf = (area: Pick<ScrollHandle, "offset">, takenToEnd: boolean): Around =>
+  takenToEnd ? "end" : { offset: area.offset().y };
 
 /** The scroll areas of one copy of the chat. */
 export class ScrollAreas {
@@ -33,8 +41,10 @@ export class ScrollAreas {
   readonly subAgent = ScrollHandle.new();
   /** The entries of the list of sub-agents. */
   readonly list = ScrollHandle.new();
-  /** Which turns a draw of the main area builds. */
+  /** What a draw of the main area builds. */
   readonly mainNear = new NearWindow();
+  /** What a draw of the sub-agent's view builds. */
+  readonly subAgentNear = new NearWindow();
   /** Where the look before found the main area, and which scroll a draw made last. */
   private readonly watch = new AreaWatch();
   /** Where the look before found the sub-agent's view, and which scroll a draw of it made last. */
@@ -50,14 +60,14 @@ export class ScrollAreas {
    * @param {AreaLookParts} parts - The session, the frame drawn last and the messages not yet shown.
    * @returns {ScrollLook} Each area now, untracked while the chat is not laid out or draws something else in its place,
    *   the messages not yet shown, whether the session's recheck is due (30 s on one turn, or 3 s after a send the
-   *   conversation does not show yet), and whether the main area, on screen, is to build other turns.
+   *   conversation does not show yet), and whether the area, on screen, is to build other parts.
    */
   look({ session, frame, between }: AreaLookParts): ScrollLook {
     const state = session.state();
     const kindAndEpoch = state.kind === "conversation" ? `${state.kind} ${state.epoch}` : state.kind;
-    const drawn = frame.laidOut && frame.mainArea;
+    const drawn = frame.laidOut && frame.area === "main";
     const { shown } = frame.model.subAgent;
-    const inPlace = frame.laidOut && !frame.mainArea && shown !== undefined && state.kind === "conversation";
+    const inPlace = frame.laidOut && frame.area === "subAgent" && state.kind === "conversation";
     const dueKey = frame.laidOut ? session.recheckDue() : undefined;
     return {
       area: this.watch.look(kindAndEpoch, drawn ? this.main : undefined),
@@ -72,25 +82,26 @@ export class ScrollAreas {
   /**
    * Where the area drawn stands, for the glance between two looks.
    *
-   * @param {Pick<DrawnFrame, "laidOut" | "mainArea">} frame - The last frame.
-   * @returns {readonly number[]} The offset and the heights of the area in the pane; empty before the chat is laid out.
+   * @param {Pick<DrawnFrame, "laidOut" | "area">} frame - The last frame.
+   * @returns {readonly number[]} The offset and the heights of the area in the pane; empty before the chat is laid out
+   *   and while it draws no area.
    */
-  stands({ laidOut, mainArea }: Pick<DrawnFrame, "laidOut" | "mainArea">): readonly number[] {
-    if (!laidOut) return [];
-    const area = mainArea ? this.main : this.subAgent;
-    return [area.offset().y, area.viewport_size().height, area.content_size().height];
+  stands({ laidOut, area }: Pick<DrawnFrame, "laidOut" | "area">): readonly number[] {
+    if (!laidOut || area === undefined) return [];
+    const handle = this[area];
+    return [handle.offset().y, handle.viewport_size().height, handle.content_size().height];
   }
 
   /**
-   * Whether the main area, where it stands now, is to be drawn again for other turns to be built.
+   * Whether the area drawn, where it stands now, is to be drawn again for other parts of it to be built.
    *
    * @param {AreaLookParts["frame"]} frame - The last frame.
    * @returns {boolean} False while the chat is off screen or drew something else in the area's place.
    */
-  nearDue({ laidOut, mainArea, model }: AreaLookParts["frame"]): boolean {
-    if (!laidOut || !mainArea || !model.onScreen) return false;
-    const { main } = this;
-    return this.mainNear.due({ offset: main.offset().y, viewport: main.viewport_size().height }, Date.now());
+  nearDue({ laidOut, area, model }: AreaLookParts["frame"]): boolean {
+    if (!laidOut || area === undefined || !model.onScreen) return false;
+    const near = area === "main" ? this.mainNear : this.subAgentNear;
+    return near.due({ offset: this[area].offset().y, viewport: this[area].viewport_size().height }, Date.now());
   }
 
   /**
@@ -102,9 +113,25 @@ export class ScrollAreas {
    */
   mainParts({ scrollTo, pinned }: ScrollModel, given: AreaItems): readonly WindowPart[] {
     const target = this.watch.asked(scrollTo);
-    const follows: Around = pinned ? "end" : { offset: this.main.offset().y };
-    const around = typeof target === "number" ? { item: target } : follows;
+    const around = typeof target === "number" ? { item: target } : aroundOf(this.main, target === "newest" && pinned);
     return this.mainNear.draw(given.items, { ...given, around, viewport: this.main.viewport_size().height });
+  }
+
+  /**
+   * What a draw of a sub-agent's view builds: what is around its newest row when it takes the view there, or around
+   * where the view stands.
+   *
+   * @param {Pick<SubAgentModel, "scrollTo" | "following">} model - The sub-agent's part of the model being drawn.
+   * @param {AreaItems} given - The prompt's card and the turns.
+   * @returns {readonly WindowPart[]} What to build and the spaces in place of the rest.
+   */
+  subAgentParts(
+    { scrollTo, following }: Pick<SubAgentModel, "scrollTo" | "following">,
+    given: AreaItems,
+  ): readonly WindowPart[] {
+    const { subAgent } = this;
+    const around = aroundOf(subAgent, following && this.subAgentWatch.asked(scrollTo) !== undefined);
+    return this.subAgentNear.draw(given.items, { ...given, around, viewport: subAgent.viewport_size().height });
   }
 
   /**

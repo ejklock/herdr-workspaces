@@ -2,7 +2,7 @@
 // main conversation and those of the sub-agent shown. What reads a draw's content before it is made (the pictures it shows,
 // the turns of a sub-agent's view) asks here too, so it sees the rows that draw then draws. Pure: it imports no Herdr and no
 // kit.
-import type { ImageReference, SubAgent } from "@herdr-ade/agent-port";
+import type { ImageReference, SubAgent, Turn } from "@herdr-ade/agent-port";
 import { ConversationRows, type ChatRow, type ChatRows, type Disclosure, type TurnRows } from "#chat-view/rows.ts";
 import type { ChatSession, SessionState } from "#chat-view/session.ts";
 import { promptOf } from "#chat-view/subagent-lines.ts";
@@ -22,6 +22,8 @@ export type DrawnRowsParts = {
 
 type Options = Parameters<typeof toolCallsShown>[0];
 
+const NO_TURNS: readonly Turn[] = [];
+
 /** Whether a row shows a sub-agent that runs, whose line of what it does now comes and goes with its own transcript. */
 const showsRunning = (row: ChatRow): boolean =>
   row.kind === "worked" ? row.rows.some(showsRunning) : row.kind === "sub-agent" && row.state === "running";
@@ -34,6 +36,8 @@ export class DrawnRows {
   private readonly main = new ConversationRows();
   /** The rows of the sub-agent shown, kept apart from the main conversation's so neither redraws the other's. */
   private readonly sub = new ConversationRows();
+  /** Those rows with the prompt apart: the same objects while the rows are the same, by which a draw knows a turn. */
+  private split: { readonly from: ChatRows; readonly content: ReturnType<typeof promptOf> } | undefined;
 
   /**
    * @param {DrawnRowsParts} parts - The session, the layout's options and what the pane was opened for.
@@ -67,7 +71,9 @@ export class DrawnRows {
    */
   subAgentContent(agent: SubAgent) {
     const live = this.parts.session.subAgentLive(agent.callId);
-    const { prompt, turns } = promptOf(this.sub.of(live?.turns ?? []));
+    const rows = this.sub.of(live?.turns ?? NO_TURNS);
+    if (this.split?.from !== rows) this.split = { from: rows, content: promptOf(rows) };
+    const { prompt, turns } = this.split.content;
     return { live, prompt, turns, unread: live?.loaded !== true };
   }
 
@@ -105,16 +111,16 @@ export class DrawnRows {
   }
 
   /**
-   * Whether a turn may take another height with the rows it has.
+   * Whether rows may take another height with what they are drawn from.
    *
-   * @param {TurnRows} turn - The turn.
+   * @param {TurnRows["rows"]} rows - The rows of a turn, or some of them.
    * @param {Disclosure} open - Which rows are open.
    * @param {(picture: ImageReference) => boolean} loads - Whether a picture is still to come, whose size is then unknown.
-   * @returns {boolean} True while it shows a sub-agent that runs or such a picture.
+   * @returns {boolean} True while they show a sub-agent that runs or such a picture.
    */
-  movesByItself(turn: TurnRows, open: Disclosure, loads: (picture: ImageReference) => boolean): boolean {
-    if (turn.rows.some(showsRunning)) return true;
-    return picturesShown({ turns: [turn], disclosure: open, mounted: this.mounted }).some(loads);
+  moveByThemselves(rows: TurnRows["rows"], open: Disclosure, loads: (picture: ImageReference) => boolean): boolean {
+    if (rows.some(showsRunning)) return true;
+    return picturesShown({ turns: [{ id: "", rows }], disclosure: open, mounted: this.mounted }).some(loads);
   }
 
   private picturesOf(source: FramedPictures["source"], turns: ChatRows, disclosure: Disclosure): FramedPictures {

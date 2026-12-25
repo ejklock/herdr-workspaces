@@ -46,7 +46,7 @@ function turnsArea(draw: ChatDraw, view: Conversation): Element {
   const rows = handles.rows.mainRows(view.turns, model.app.options);
   const turns = drawNearTurns(env, rows, handles.areas.mainParts(model.scroll, turnItems(draw, rows)));
   model.scroll.pending.forEach((message) => turns.push(drawPending(env, message)));
-  handles.frame.mainArea = true;
+  handles.frame.area = "main";
   settlePending(draw, view);
   const content: Element[] = turns.length === 0 ? [quietLine(palette, EMPTY_CONVERSATION)] : turns;
   handles.areas.placeMain(model.scroll, content.length, handles.blocks.whole);

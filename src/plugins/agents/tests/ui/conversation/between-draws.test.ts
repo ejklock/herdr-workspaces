@@ -259,11 +259,11 @@ describe("the frame", () => {
     const { frame, draw } = made();
     draw(chat());
     frame.attach("pane");
-    frame.mainArea = true;
+    frame.area = "main";
     frame.laidOut = true;
     assert.equal(frame.holds("pane"), true);
     draw(chat());
-    assert.deepEqual([frame.holds("pane"), frame.mainArea, frame.laidOut], [false, false, true]);
+    assert.deepEqual([frame.holds("pane"), frame.area, frame.laidOut], [false, undefined, true]);
   });
 
   it("sends nothing before the first draw, and to the program the last draw was lent after it", () => {

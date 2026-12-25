@@ -21,13 +21,16 @@ const asked = (handle: unknown): number[] => (handle as { scrolls: number[] }).s
 
 const PARTS = {
   session: { state: () => ({ kind: "conversation", epoch: 1 }), recheckDue: () => undefined },
-  frame: { laidOut: true, mainArea: true, model: { subAgent: { shown: undefined } } },
+  frame: { laidOut: true, area: "main", model: { subAgent: { shown: undefined } } },
   between: { pending: () => [] },
 } as unknown as AreaLookParts;
 
 /** The same chat with the view of this sub-agent drawn in the main area's place. */
 const showing = (shown: string): AreaLookParts =>
-  ({ ...PARTS, frame: { laidOut: true, mainArea: false, model: { subAgent: { shown } } } }) as unknown as AreaLookParts;
+  ({
+    ...PARTS,
+    frame: { laidOut: true, area: "subAgent", model: { subAgent: { shown } } },
+  }) as unknown as AreaLookParts;
 
 /** Where the look before found the main area, as a look now says it. */
 const before = (areas: Areas): unknown => areas.look(PARTS).area.before;
@@ -61,9 +64,9 @@ describe("the scroll areas", () => {
       });
     place(areas.main, -5);
     place(areas.subAgent, -7);
-    assert.deepEqual(areas.stands({ laidOut: true, mainArea: true }), [-5, 10, 90]);
-    assert.deepEqual(areas.stands({ laidOut: true, mainArea: false }), [-7, 10, 90]);
-    assert.deepEqual(areas.stands({ laidOut: false, mainArea: true }), []);
+    assert.deepEqual(areas.stands({ laidOut: true, area: "main" }), [-5, 10, 90]);
+    assert.deepEqual(areas.stands({ laidOut: true, area: "subAgent" }), [-7, 10, 90]);
+    assert.deepEqual(areas.stands({ laidOut: false, area: "main" }), []);
   });
 
   it("are looked at only while they are the one drawn", () => {
