@@ -5,6 +5,13 @@ import { AreaWatch } from "#chat-view/scroll.ts";
 import type { ChatSession } from "#chat-view/session.ts";
 import type { BetweenDraws } from "#ui/conversation/between-draws.ts";
 import type { DrawnFrame } from "#ui/conversation/drawn-frame.ts";
+import {
+  NearWindow,
+  type Around,
+  type WindowDraw,
+  type WindowItem,
+  type WindowPart,
+} from "#ui/conversation/near-window.ts";
 import type { ScrollLook, ScrollModel } from "#ui/scroll/model.ts";
 import type { SubAgentModel } from "#ui/sub-agent/model.ts";
 
@@ -15,6 +22,9 @@ export type AreaLookParts = {
   readonly between: Pick<BetweenDraws, "pending">;
 };
 
+/** The children of an area, and what their heights depend on. */
+export type AreaItems = Pick<WindowDraw, "gap" | "stamp" | "now" | "moves"> & { readonly items: readonly WindowItem[] };
+
 /** The scroll areas of one copy of the chat. */
 export class ScrollAreas {
   /** The main conversation's area. */
@@ -23,6 +33,8 @@ export class ScrollAreas {
   readonly subAgent = ScrollHandle.new();
   /** The entries of the list of sub-agents. */
   readonly list = ScrollHandle.new();
+  /** Which turns a draw of the main area builds. */
+  readonly mainNear = new NearWindow();
   /** Where the look before found the main area, and which scroll a draw made last. */
   private readonly watch = new AreaWatch();
   /** Where the look before found the sub-agent's view, and which scroll a draw of it made last. */
@@ -37,8 +49,8 @@ export class ScrollAreas {
    *
    * @param {AreaLookParts} parts - The session, the frame drawn last and the messages not yet shown.
    * @returns {ScrollLook} Each area now, untracked while the chat is not laid out or draws something else in its place,
-   *   the messages not yet shown, and whether the session's recheck is due: 30 s on one turn, or 3 s after a send the
-   *   conversation does not show yet.
+   *   the messages not yet shown, whether the session's recheck is due (30 s on one turn, or 3 s after a send the
+   *   conversation does not show yet), and whether the main area, on screen, is to build other turns.
    */
   look({ session, frame, between }: AreaLookParts): ScrollLook {
     const state = session.state();
@@ -50,6 +62,7 @@ export class ScrollAreas {
     return {
       area: this.watch.look(kindAndEpoch, drawn ? this.main : undefined),
       subAgentArea: this.subAgentWatch.look(`${kindAndEpoch} ${shown}`, inPlace ? this.subAgent : undefined),
+      nearDue: this.nearDue(frame),
       pending: between.pending(),
       recheckDue: dueKey !== undefined,
       dueBefore: this.watch.dueBefore(dueKey),
@@ -66,6 +79,32 @@ export class ScrollAreas {
     if (!laidOut) return [];
     const area = mainArea ? this.main : this.subAgent;
     return [area.offset().y, area.viewport_size().height, area.content_size().height];
+  }
+
+  /**
+   * Whether the main area, where it stands now, is to be drawn again for other turns to be built.
+   *
+   * @param {AreaLookParts["frame"]} frame - The last frame.
+   * @returns {boolean} False while the chat is off screen or drew something else in the area's place.
+   */
+  nearDue({ laidOut, mainArea, model }: AreaLookParts["frame"]): boolean {
+    if (!laidOut || !mainArea || !model.onScreen) return false;
+    const { main } = this;
+    return this.mainNear.due({ offset: main.offset().y, viewport: main.viewport_size().height }, Date.now());
+  }
+
+  /**
+   * What a draw of the main area builds: the turns around where it takes the area, or around where the area stands.
+   *
+   * @param {ScrollModel} model - The scroll's part of the model being drawn.
+   * @param {AreaItems} given - The turns.
+   * @returns {readonly WindowPart[]} The turns to build and the spaces in place of the others.
+   */
+  mainParts({ scrollTo, pinned }: ScrollModel, given: AreaItems): readonly WindowPart[] {
+    const target = this.watch.asked(scrollTo);
+    const follows: Around = pinned ? "end" : { offset: this.main.offset().y };
+    const around = typeof target === "number" ? { item: target } : follows;
+    return this.mainNear.draw(given.items, { ...given, around, viewport: this.main.viewport_size().height });
   }
 
   /**
@@ -88,7 +127,8 @@ export class ScrollAreas {
     this.returning = false;
     const target = this.watch.due(scrollTo);
     if (target === undefined || (target === "newest" && !pinned)) return;
-    this.main.scroll_to_item(target === "newest" ? end : target);
+    const child = target === "newest" ? end : this.mainNear.childOf(target);
+    if (child !== undefined) this.main.scroll_to_item(child);
   }
 
   /**

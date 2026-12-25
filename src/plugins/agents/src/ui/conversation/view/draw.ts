@@ -81,7 +81,8 @@ export type DrawEnv = {
   width: ColumnWidth;
   /** The width the conversation's column was measured at; the column's own largest width until it is. */
   column: number;
-  columnMeasured(width: number, cx: Context): void;
+  /** A turn was laid out at another size than before, in the window's pixels; its width is the column's. */
+  turnMeasured(id: string, size: { width: number; height: number }, cx: Context): void;
   images: ImageEnv;
   /** What a sub-agent's row asks of the view; a row drawn without it shows only what the parent's transcript says. */
   subAgents?: SubAgentEnv;
@@ -495,12 +496,18 @@ const entrance = (row: Element, waiting: boolean): Element =>
 /**
  * One turn: its rows in a column. A turn that has just arrived is drawn faded and a little below its place, and moves
  * to its place when `env.entering` no longer holds it.
+ *
+ * @param {DrawEnv} env - What the view gives the drawing.
+ * @param {TurnRows} turn - The turn.
+ * @param {number} [least] - The height it takes at least; undefined for its rows' own.
+ * @returns {Element} The turn's column.
  */
-export function drawTurn(env: DrawEnv, turn: TurnRows): Element {
-  return entrance(v_flex().id(`turn-${turn.id}`), env.entering.has(turn.id))
+export function drawTurn(env: DrawEnv, turn: TurnRows, least?: number): Element {
+  const column = v_flex().id(`turn-${turn.id}`);
+  return entrance(least === undefined ? column : column.min_h(least), env.entering.has(turn.id))
     .w_full()
     .max_w(env.width)
     .gap(SPACE.medium)
-    .on_size_change((size, cx) => env.columnMeasured(size.width, cx))
+    .on_size_change((size, cx) => env.turnMeasured(turn.id, size, cx))
     .children(turn.rows.map((row) => draw(env, row)));
 }

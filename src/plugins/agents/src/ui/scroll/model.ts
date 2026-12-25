@@ -31,6 +31,8 @@ export type ScrollLook = {
   readonly pending: readonly PendingMessage[];
   readonly recheckDue: boolean;
   readonly dueBefore: boolean;
+  /** Whether the main area is to be drawn again, as other turns are now near the screen or came to rest. */
+  readonly nearDue: boolean;
 };
 
 /** The turns seen, and the session's epoch they were seen in. */
@@ -111,7 +113,9 @@ export type ScrollCommand =
   /** Tells the session when the messages not yet shown were sent; none once every one is shown or gone. */
   | { readonly type: "scroll.awaitSent"; readonly sentAt: readonly number[] }
   /** Asks for the draw whose reading of what the chat sees has the session asked about its terminal again. */
-  | { readonly type: "scroll.drawRecheck" };
+  | { readonly type: "scroll.drawRecheck" }
+  /** Asks for the draw that builds the turns now near the screen. */
+  | { readonly type: "scroll.drawNear" };
 
 /** The model after a message, and the commands it asks for, in order. */
 export type ScrollStep = readonly [ScrollModel, readonly ScrollCommand[]];

@@ -1,16 +1,20 @@
 // What the two conversations of the chat are drawn with, the main one and a sub-agent's: one draw's model, theme and column,
-// and from them what the drawing of the turns, of the sub-agents and of the pictures asks and sends.
-import type { Element, Entity } from "gpui-kit";
+// and from them what the drawing of the turns, of the sub-agents and of the pictures asks and sends, and which turns are drawn.
+import { div, type Element, type Entity } from "gpui-kit";
 import type { Palette } from "@herdr-ade/look";
-import type { SubAgent } from "@herdr-ade/agent-port";
+import type { ImageReference, SubAgent } from "@herdr-ade/agent-port";
 import { imageKey } from "#chat-view/images.ts";
+import type { TurnRows } from "#chat-view/rows.ts";
 import type { ChatState } from "#chat-view/state.ts";
 import { MAIN_ENTRY } from "#chat-view/subagent-keys.ts";
 import { conversationLook, type ColumnWidth } from "#kernel/options.ts";
 import { highlightedIn } from "#ui/composer/list-update.ts";
 import type { Model } from "#ui/conversation/model.ts";
+import type { NearWindow, WindowPart } from "#ui/conversation/near-window.ts";
+import type { AreaItems } from "#ui/conversation/view/areas.ts";
 import type { ChromeEnv } from "#ui/conversation/view/chrome.ts";
-import type { DrawEnv } from "#ui/conversation/view/draw.ts";
+import { drawTurn, type DrawEnv } from "#ui/conversation/view/draw.ts";
+import { SPACE } from "#ui/conversation/view/primitives.ts";
 import type { BlockDraw } from "#ui/blocks/slots.ts";
 import type { BlockScrolls } from "#ui/blocks/view/block-view.ts";
 import type { ChatHandles } from "#ui/conversation/view/handles.ts";
@@ -21,6 +25,12 @@ import type { SubAgentEnv, SubAgentListView } from "#ui/sub-agent/view/draw-suba
 
 /** A sub-agent's turns are drawn in place, with no entrance. */
 const NOTHING_ENTERS: ReadonlySet<string> = new Set();
+
+/** What the main conversation's turns have that a sub-agent's have not. */
+type MainTurns = {
+  readonly entering: ReadonlySet<string>;
+  readonly near: Pick<NearWindow, "measured"> | undefined;
+};
 
 /** One draw of the chat. */
 export type ChatDraw = {
@@ -126,10 +136,14 @@ function imageEnv({ model, handles: { frame } }: ChatDraw): ImageEnv {
  * What the drawing of the turns needs, for the main conversation and a sub-agent's alike, whose columns are one width.
  *
  * @param {ChatDraw} draw - The draw.
- * @param {ReadonlySet<string>} [entering] - The turns that enter; none by default, as a sub-agent's are drawn in place.
+ * @param {MainTurns} [main] - The turns that enter and what takes the height of each; nothing for a sub-agent's, which
+ *   are drawn in place and all of them.
  * @returns {DrawEnv} The colors, what is open and measured, and what a press or a measure does.
  */
-export function turnsEnv(draw: ChatDraw, entering: ReadonlySet<string> = NOTHING_ENTERS): DrawEnv {
+export function turnsEnv(
+  draw: ChatDraw,
+  { entering, near }: MainTurns = { entering: NOTHING_ENTERS, near: undefined },
+): DrawEnv {
   const { model, handles } = draw;
   const { frame, rows, sizes } = handles;
   const { zoom } = model.app;
@@ -148,11 +162,51 @@ export function turnsEnv(draw: ChatDraw, entering: ReadonlySet<string> = NOTHING
       if (sizes.tookHeight(id, height, zoom)) cx.notify();
     },
     column: sizes.column,
-    columnMeasured: (width, cx) => {
+    turnMeasured: (id, { width, height }, cx) => {
+      near?.measured(id, height / zoom, Date.now());
       if (sizes.tookColumn(width, zoom)) cx.notify();
     },
     images: imageEnv(draw),
     subAgents,
     block: blockIn(handles.blocks),
   };
+}
+
+/**
+ * The children of a conversation's scroll area as its window takes them.
+ *
+ * @param {ChatDraw} draw - The draw.
+ * @param {readonly TurnRows[]} turns - The turns, in order.
+ * @returns {AreaItems} One item per turn, what every height depends on, and which turns may change height unasked.
+ */
+export function turnItems({ model, handles, width }: ChatDraw, turns: readonly TurnRows[]): AreaItems {
+  const { app, disclosure, images } = model;
+  const loads = (picture: ImageReference): boolean =>
+    (images.states.get(imageKey(picture)) ?? { kind: "loading" }).kind === "loading";
+  return {
+    items: turns.map((turn) => ({ id: turn.id, of: turn })),
+    gap: SPACE.section,
+    stamp: [handles.sizes.column, width, app.zoom, app.mono, conversationLook(app.options)].join("|"),
+    now: Date.now(),
+    moves: (index) => {
+      const turn = turns[index];
+      return turn !== undefined && handles.rows.movesByItself(turn, disclosure, loads);
+    },
+  };
+}
+
+/**
+ * Draws the turns near the screen, and a space in place of each run of the others.
+ *
+ * @param {DrawEnv} env - What the drawing of the turns needs.
+ * @param {readonly TurnRows[]} turns - Every turn, in order.
+ * @param {readonly WindowPart[]} parts - What the area's window has this draw build.
+ * @returns {Element[]} One child of the scroll area per part.
+ */
+export function drawNearTurns(env: DrawEnv, turns: readonly TurnRows[], parts: readonly WindowPart[]): Element[] {
+  return parts.flatMap((part) => {
+    if (part.kind === "space") return [div().id(part.id).w_full().h(part.height).flex_shrink_0()];
+    const turn = turns[part.index];
+    return turn === undefined ? [] : [drawTurn(env, turn, part.least)];
+  });
 }

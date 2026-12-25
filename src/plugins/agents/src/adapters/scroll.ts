@@ -1,7 +1,7 @@
 // The scroll's commands as the root program reaches the host: the session's earlier page, the times of the messages it
-// does not show yet, the draw a due recheck needs and the wait before the turns that arrived enter. No command moves the
-// scroll area: the draw does. No adapter throws. It imports nothing from Herdr or the kit, so a node test runs it against
-// a session, an ask for a draw and a wait that are fakes.
+// does not show yet, the draws a due recheck and the turns near the screen need, and the wait before the turns that arrived
+// enter. No command moves the scroll area: the draw does. No adapter throws. It imports nothing from Herdr or the kit, so a
+// node test runs it against a session, an ask for a draw and a wait that are fakes.
 import { ENTER_DELAY_MS } from "@herdr-ade/look";
 import type { Adapters } from "@herdr-ade/view-program";
 import type { ChatSession } from "#chat-view/session.ts";
@@ -11,7 +11,7 @@ import type { ScrollCommand, ScrollMsg } from "#ui/scroll/model.ts";
 /** What the scroll's commands need of the host. */
 export type ScrollDeps = {
   readonly session: Pick<ChatSession, "loadEarlier" | "awaitSent">;
-  /** Asks for the draw a due recheck needs, wherever the area stands. */
+  /** Asks for a draw that no change of the model asks for, wherever the area stands. */
   readonly askDraw: () => void;
   readonly sleep: (ms: number) => Promise<void>;
   /** Where the line about a command that threw is written. */
@@ -46,6 +46,7 @@ export function scrollAdapters(deps: ScrollDeps): Adapters<ScrollCommand, Msg> {
     },
     "scroll.awaitSent": ({ type, sentAt }) => attempt(type, () => session.awaitSent(sentAt)),
     "scroll.drawRecheck": ({ type }) => attempt(type, askDraw),
+    "scroll.drawNear": ({ type }) => attempt(type, askDraw),
     "scroll.enter": async () => {
       try {
         await sleep(ENTER_DELAY_MS);

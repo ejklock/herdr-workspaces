@@ -87,7 +87,7 @@ function pane(look: ConversationLook = "terminal") {
     toggle: () => undefined,
     measured: () => undefined,
     width: 700,
-    columnMeasured: () => undefined,
+    turnMeasured: () => undefined,
     images: {
       stateOf: () => ({ kind: "loading" }),
       retry: () => undefined,

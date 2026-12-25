@@ -7,14 +7,16 @@ import { shownOf } from "#chat-view/pending.ts";
 import type { SessionState } from "#chat-view/session.ts";
 import { listedSubAgents } from "#chat-view/subagent-lines.ts";
 import { drawHeader, drawLatest, drawNotice, quietLine, SIDE_PADDING } from "#ui/conversation/view/chrome.ts";
-import { drawPending, drawTurn } from "#ui/conversation/view/draw.ts";
+import { drawPending } from "#ui/conversation/view/draw.ts";
 import { inputArea, queuedArea } from "#ui/conversation/view/input-area.ts";
 import { SPACE } from "#ui/conversation/view/primitives.ts";
 import {
   chromeEnv,
+  drawNearTurns,
   inputParts,
   subAgentEnv,
   subAgentListView,
+  turnItems,
   turnsEnv,
   type ChatDraw,
 } from "#ui/conversation/view/turns.ts";
@@ -40,8 +42,9 @@ function settlePending({ handles: { between, composer } }: ChatDraw, view: Conve
 /** The turns and, after them, the messages sent that the conversation does not hold yet, in the main scroll area. */
 function turnsArea(draw: ChatDraw, view: Conversation): Element {
   const { model, handles, palette } = draw;
-  const env = turnsEnv(draw, model.scroll.entering);
-  const turns = handles.rows.mainRows(view.turns, model.app.options).map((turn) => drawTurn(env, turn));
+  const env = turnsEnv(draw, { entering: model.scroll.entering, near: handles.areas.mainNear });
+  const rows = handles.rows.mainRows(view.turns, model.app.options);
+  const turns = drawNearTurns(env, rows, handles.areas.mainParts(model.scroll, turnItems(draw, rows)));
   model.scroll.pending.forEach((message) => turns.push(drawPending(env, message)));
   handles.frame.mainArea = true;
   settlePending(draw, view);
@@ -71,6 +74,7 @@ function turnsArea(draw: ChatDraw, view: Conversation): Element {
  */
 export function drawMainConversation(draw: ChatDraw, view: Conversation): Element {
   const { model, palette, width, chat } = draw;
+  const { areas, frame } = draw.handles;
   const chrome = chromeEnv(draw);
   const input = inputParts(draw);
   const area = turnsArea(draw, view);
@@ -85,6 +89,11 @@ export function drawMainConversation(draw: ChatDraw, view: Conversation): Elemen
         .flex_1()
         .min_h(0)
         .child(area)
+        // Heard here once the area moved: the turns that came near the screen are then in the very next frame, where the
+        // chat's next look, up to 100 ms away, would leave a fast scroll on a space for a moment.
+        .on_scroll_wheel((_event, cx) => {
+          if (areas.nearDue(frame)) cx.notify();
+        })
         .child(drawLatest(chrome, model))
         .children(drawPill(palette, model.pill.mark, { column: width, sidePadding: SIDE_PADDING })),
     )

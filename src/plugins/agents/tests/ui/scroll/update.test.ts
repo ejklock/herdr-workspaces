@@ -71,6 +71,7 @@ const tick = (over: Partial<ScrollLook> = {}): ScrollMsg => ({
     pending: [],
     recheckDue: false,
     dueBefore: false,
+    nearDue: false,
     ...over,
   },
 });
@@ -607,6 +608,14 @@ describe("a look that finds the session's recheck due", () => {
   it("asks nothing for a recheck that is not due", () => {
     for (const dueBefore of [false, true])
       assert.deepEqual(updateScroll(initialScroll, tick({ dueBefore }), around())[1], []);
+  });
+});
+
+describe("a look that finds other turns near the screen", () => {
+  it("asks for the draw that builds them and keeps the model", () => {
+    const [next, commands] = updateScroll(initialScroll, tick({ nearDue: true }), around());
+    assert.equal(next, initialScroll);
+    assert.deepEqual(commands, [{ type: "scroll.drawNear" }]);
   });
 });
 

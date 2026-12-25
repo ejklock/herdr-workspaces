@@ -22,8 +22,8 @@ export type BlockHost<H extends BlockHandle, E, P = undefined> = {
 const MOST_AT_ONCE = 200;
 
 /**
- * How many views the newest draw does not use are kept: those of the main conversation while a sub-agent's shows, which
- * come back with their heights, so its folded rows do not close and open again.
+ * How many views the newest draw does not use are kept: those of the turns far from the screen, and those of the main
+ * conversation while a sub-agent's shows, which come back with their heights, so its folded rows do not close and open again.
  */
 const KEPT_UNUSED = 500;
 
