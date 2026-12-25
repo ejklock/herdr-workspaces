@@ -149,6 +149,7 @@ export class ScrollAreas {
    */
   placeMain({ scrollTo, pinned }: ScrollModel, end: number, whole: boolean): void {
     this.subAgentWatch.forget();
+    this.watch.drawn(this.main);
     if (!whole && this.returning) this.watch.forget();
     if (!whole) return;
     this.returning = false;
@@ -169,6 +170,7 @@ export class ScrollAreas {
    */
   placeSubAgent({ scrollTo, following }: SubAgentModel, end: number, whole: boolean): void {
     this.returning = true;
+    this.subAgentWatch.drawn(this.subAgent);
     if (whole && this.subAgentWatch.due(scrollTo) !== undefined && following) this.subAgent.scroll_to_item(end);
   }
 

@@ -80,6 +80,22 @@ export class KeyboardWatch {
   }
 }
 
+/** A view within this many pixels of the end is at the end, as the handle's own rule says. */
+const END_TOLERANCE = 1;
+
+/**
+ * @param {AreaStanding} area - Where an area stands.
+ * @returns {boolean} Whether its part on screen reaches the end of its content.
+ */
+export const atEnd = ({ offset, viewport, content }: AreaStanding): boolean =>
+  offset + viewport >= content - END_TOLERANCE;
+
+const standingOf = (area: WatchedArea): AreaStanding => ({
+  offset: area.offset().y,
+  viewport: area.viewport_size().height,
+  content: area.content_size().height,
+});
+
 /** Remembers the last sample of an area, for one state of the session, and the last scroll asked of it that was made. */
 export class AreaWatch {
   private session: string | undefined;
@@ -124,6 +140,20 @@ export class AreaWatch {
   }
 
   /**
+   * A draw finds the area. One at the end of its content is remembered as if a look had found it there: content that
+   * shrinks takes the area up with its end, and where it grows again before the next look, that look would take the way
+   * up for the person's. A message just sent does both as it lands, its "Sending…" row leaving 84 pixels less and its
+   * group of calls unfolding 20 ms later (Herdr 0.1.21).
+   *
+   * @param {WatchedArea} area - The area's handle.
+   */
+  drawn(area: WatchedArea): void {
+    if (this.before === undefined) return;
+    const stands = standingOf(area);
+    if (stands.viewport > 0 && atEnd(stands)) this.before = stands;
+  }
+
+  /**
    * @param {string} session - The session's kind and epoch; another one starts with no sample before.
    * @param {WatchedArea | undefined} area - The main area's handle; undefined while the area is not the one drawn.
    * @returns {AreaLook} The area now and where the look before found it. An area that is not drawn, or has no size yet,
@@ -136,11 +166,7 @@ export class AreaWatch {
     }
     const { before } = this;
     if (area === undefined) return { offset: 0, viewport: 0, content: 0, before, tracked: false };
-    const stands = {
-      offset: area.offset().y,
-      viewport: area.viewport_size().height,
-      content: area.content_size().height,
-    };
+    const stands = standingOf(area);
     if (stands.viewport > 0) this.before = stands;
     return { ...stands, before, tracked: true };
   }
