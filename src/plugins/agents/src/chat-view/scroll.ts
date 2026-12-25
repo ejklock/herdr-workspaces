@@ -89,13 +89,22 @@ export class AreaWatch {
 
   /**
    * @param {ScrollIntent | undefined} intent - The last scroll the model asks of a draw.
-   * @returns {ScrollIntent["target"] | undefined} Where this draw is to take the area; undefined when the model asks none
-   *   or the one it asks was made.
+   * @returns {ScrollIntent["target"] | undefined} Where a draw is still to take the area; undefined when the model asks
+   *   none or the one it asks was made.
+   */
+  asked(intent: ScrollIntent | undefined): ScrollIntent["target"] | undefined {
+    return intent === undefined || intent.seq === this.made ? undefined : intent.target;
+  }
+
+  /**
+   * @param {ScrollIntent | undefined} intent - The last scroll the model asks of a draw.
+   * @returns {ScrollIntent["target"] | undefined} Where this draw is to take the area, which is then made; undefined when
+   *   the model asks none or the one it asks was made.
    */
   due(intent: ScrollIntent | undefined): ScrollIntent["target"] | undefined {
-    if (intent === undefined || intent.seq === this.made) return undefined;
-    this.made = intent.seq;
-    return intent.target;
+    const target = this.asked(intent);
+    this.made = intent?.seq ?? this.made;
+    return target;
   }
 
   /**

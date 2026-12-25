@@ -219,6 +219,7 @@ const newlyDue = (model: Model): readonly [Model, readonly Command[]] =>
         pending: [],
         recheckDue: true,
         dueBefore: false,
+        nearDue: false,
       },
     },
   });

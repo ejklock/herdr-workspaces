@@ -2,8 +2,8 @@
 // main conversation and those of the sub-agent shown. What reads a draw's content before it is made (the pictures it shows,
 // the turns of a sub-agent's view) asks here too, so it sees the rows that draw then draws. Pure: it imports no Herdr and no
 // kit.
-import type { SubAgent } from "@herdr-ade/agent-port";
-import { ConversationRows, type ChatRows, type Disclosure } from "#chat-view/rows.ts";
+import type { ImageReference, SubAgent } from "@herdr-ade/agent-port";
+import { ConversationRows, type ChatRow, type ChatRows, type Disclosure, type TurnRows } from "#chat-view/rows.ts";
 import type { ChatSession, SessionState } from "#chat-view/session.ts";
 import { promptOf } from "#chat-view/subagent-lines.ts";
 import { toolCallsShown } from "#kernel/options.ts";
@@ -21,6 +21,10 @@ export type DrawnRowsParts = {
 };
 
 type Options = Parameters<typeof toolCallsShown>[0];
+
+/** Whether a row shows a sub-agent that runs, whose line of what it does now comes and goes with its own transcript. */
+const showsRunning = (row: ChatRow): boolean =>
+  row.kind === "worked" ? row.rows.some(showsRunning) : row.kind === "sub-agent" && row.state === "running";
 
 /** The rows of one copy of the chat. */
 export class DrawnRows {
@@ -98,6 +102,19 @@ export class DrawnRows {
     }
     if (this.parts.pinnedFor !== undefined) return undefined;
     return this.picturesOf(state.source, this.mainRows(state.turns, this.parts.layoutOptions()), open);
+  }
+
+  /**
+   * Whether a turn may take another height with the rows it has.
+   *
+   * @param {TurnRows} turn - The turn.
+   * @param {Disclosure} open - Which rows are open.
+   * @param {(picture: ImageReference) => boolean} loads - Whether a picture is still to come, whose size is then unknown.
+   * @returns {boolean} True while it shows a sub-agent that runs or such a picture.
+   */
+  movesByItself(turn: TurnRows, open: Disclosure, loads: (picture: ImageReference) => boolean): boolean {
+    if (turn.rows.some(showsRunning)) return true;
+    return picturesShown({ turns: [turn], disclosure: open, mounted: this.mounted }).some(loads);
   }
 
   private picturesOf(source: FramedPictures["source"], turns: ChatRows, disclosure: Disclosure): FramedPictures {

@@ -78,7 +78,7 @@ function drawnPictures(turns: ChatRows, pane: Pane, look: ConversationLook): num
     measured: () => undefined,
     width: 700,
     column: 700,
-    columnMeasured: () => undefined,
+    turnMeasured: () => undefined,
     images: {
       stateOf: (reference) => {
         asked.push(reference.start);

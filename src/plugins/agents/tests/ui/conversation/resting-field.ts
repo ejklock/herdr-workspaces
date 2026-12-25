@@ -76,6 +76,7 @@ const restingScroll = (): ScrollLook => ({
   pending: [],
   recheckDue: false,
   dueBefore: false,
+  nearDue: false,
 });
 
 /** A look that finds no chat pane and no focus, so the pane's part changes nothing. */

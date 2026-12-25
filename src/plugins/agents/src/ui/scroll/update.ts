@@ -213,14 +213,15 @@ function followed(model: ScrollModel, { area }: ScrollLook, { laidOut, session, 
 }
 
 /**
- * A tick's look: the rows are taken and a recheck newly due asks for its draw, whatever the chat draws, then the area is
- * followed.
+ * A tick's look: the rows are taken, a recheck newly due and rows newly near the screen ask for their draw, whatever the
+ * chat draws, then the area is followed.
  */
 function looked(model: ScrollModel, look: ScrollLook, around: ScrollAround): ScrollStep {
   const [rows, told] = withRows(model, look.pending, around.laidOut);
   const due: ScrollStep[1] = look.recheckDue && !look.dueBefore ? [{ type: "scroll.drawRecheck" }] : [];
   const [next, commands] = followed(rows, look, around);
-  return [next, [...told, ...due, ...commands]];
+  const near: ScrollStep[1] = look.nearDue ? [{ type: "scroll.drawNear" }] : [];
+  return [next, [...told, ...due, ...near, ...commands]];
 }
 
 /**
