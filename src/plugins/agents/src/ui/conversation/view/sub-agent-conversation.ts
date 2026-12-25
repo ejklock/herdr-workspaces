@@ -5,17 +5,26 @@ import { div } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import type { SubAgent } from "@herdr-ade/agent-port";
+import type { ChatRows } from "#chat-view/rows.ts";
 import type { SessionState } from "#chat-view/session.ts";
 import type { ListKey } from "#chat-view/subagent-keys.ts";
 import { listedSubAgents } from "#chat-view/subagent-lines.ts";
 import { subAgentPlace, subAgentViewParts } from "#kernel/options.ts";
 import { LIST_ACTIONS, LIST_PANE_CONTEXT } from "#ui/composer/view/card.ts";
 import { HEADER_HEIGHT, quietLine, SIDE_PADDING } from "#ui/conversation/view/chrome.ts";
+import { drawParts } from "#ui/conversation/view/near-items.ts";
 import { drawTurn } from "#ui/conversation/view/draw.ts";
 import { inputArea } from "#ui/conversation/view/input-area.ts";
 import { EMPTY_CONVERSATION } from "#ui/conversation/view/main-conversation.ts";
 import { SPACE } from "#ui/conversation/view/primitives.ts";
-import { inputParts, subAgentEnv, subAgentListView, turnsEnv, type ChatDraw } from "#ui/conversation/view/turns.ts";
+import {
+  inputParts,
+  subAgentEnv,
+  subAgentListView,
+  turnItems,
+  turnsEnv,
+  type ChatDraw,
+} from "#ui/conversation/view/turns.ts";
 import { conversationEndSpacer } from "#ui/pill/running-pill.ts";
 import { drawPill } from "#ui/pill/view/draw-pill.ts";
 import {
@@ -28,17 +37,43 @@ import {
 
 const FINDING_SUB_AGENT = "Finding the sub-agent…";
 
+/** A sub-agent's turns are drawn in place, with no entrance. */
+const NOTHING_ENTERS: ReadonlySet<string> = new Set();
+
+/** The prompt's card among the children of the area. */
+const PROMPT = "prompt";
+
 type ViewParts = ReturnType<typeof subAgentViewParts>;
+
+/** The prompt's card and the turns after it, those near the screen. */
+function nearRows(draw: ChatDraw, prompt: string | undefined, turns: ChatRows): Element[] {
+  const { model, handles } = draw;
+  const { areas } = handles;
+  const env = turnsEnv(draw, { entering: NOTHING_ENTERS, near: areas.subAgentNear });
+  const given = turnItems(draw, turns);
+  const over = prompt === undefined ? [] : [{ id: PROMPT, of: prompt }];
+  const parts = areas.subAgentParts(model.subAgent, {
+    ...given,
+    items: [...over, ...given.items],
+    moves: (index) => given.moves(index - over.length),
+  });
+  return drawParts(parts, (part) => {
+    const turn = turns[part.index - over.length];
+    if (turn !== undefined) return drawTurn(env, turn, part);
+    if (prompt === undefined) return undefined;
+    const card = drawPromptCard(subAgentEnv(draw), prompt);
+    return (part.least === undefined ? card : card.min_h(part.least)).on_size_change(({ height }) =>
+      areas.subAgentNear.measured(PROMPT, height / model.app.zoom, Date.now()),
+    );
+  });
+}
 
 /** The rows of a sub-agent's conversation: the prompt's card, its turns, a line while it is not read, and its footer. */
 function subAgentRows(draw: ChatDraw, agent: SubAgent): Element[] {
   const { prompt, turns, unread } = draw.handles.rows.subAgentContent(agent);
-  const env = turnsEnv(draw);
-  const subAgents = subAgentEnv(draw);
-  const content: Element[] = prompt === undefined ? [] : [drawPromptCard(subAgents, prompt)];
-  content.push(...turns.map((turn) => drawTurn(env, turn)));
+  const content = nearRows(draw, prompt, turns);
   if (unread) content.push(quietLine(draw.palette, agent.state === "running" ? FINDING_SUB_AGENT : EMPTY_CONVERSATION));
-  content.push(...drawWorkingFooter(subAgents, agent));
+  content.push(...drawWorkingFooter(subAgentEnv(draw), agent));
   return content;
 }
 
@@ -46,6 +81,7 @@ function subAgentRows(draw: ChatDraw, agent: SubAgent): Element[] {
 function rowsArea(draw: ChatDraw, agent: SubAgent): Element {
   const { model, handles } = draw;
   const content = subAgentRows(draw, agent);
+  handles.frame.area = "subAgent";
   handles.areas.placeSubAgent(model.subAgent, content.length, handles.blocks.whole);
   // Part of the marker, not a padding of the area, as in the main conversation: showing the marker is then the end.
   const marker = conversationEndSpacer(SPACE.section) + SPACE.medium;
@@ -126,6 +162,10 @@ export function drawSubAgentConversation(draw: ChatDraw, view: Conversation, age
         .flex_1()
         .min_h(0)
         .child(area)
+        // As in the main conversation: what came near the screen is in the very next frame.
+        .on_scroll_wheel((_event, cx) => {
+          if (handles.areas.nearDue(handles.frame)) cx.notify();
+        })
         .children(drawPill(palette, model.pill.mark, { column: width, sidePadding: SIDE_PADDING })),
     )
     .children(under(draw, view, agent, parts));

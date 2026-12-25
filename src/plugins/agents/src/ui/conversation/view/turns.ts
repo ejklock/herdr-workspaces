@@ -1,8 +1,8 @@
 // What the two conversations of the chat are drawn with, the main one and a sub-agent's: one draw's model, theme and column,
 // and from them what the drawing of the turns, of the sub-agents and of the pictures asks and sends, and which turns are drawn.
-import { div, type Element, type Entity } from "gpui-kit";
+import type { Element, Entity } from "gpui-kit";
 import type { Palette } from "@herdr-ade/look";
-import type { ImageReference, SubAgent } from "@herdr-ade/agent-port";
+import type { SubAgent } from "@herdr-ade/agent-port";
 import { imageKey } from "#chat-view/images.ts";
 import type { TurnRows } from "#chat-view/rows.ts";
 import type { ChatState } from "#chat-view/state.ts";
@@ -14,6 +14,7 @@ import type { NearWindow, WindowPart } from "#ui/conversation/near-window.ts";
 import type { AreaItems } from "#ui/conversation/view/areas.ts";
 import type { ChromeEnv } from "#ui/conversation/view/chrome.ts";
 import { drawTurn, type DrawEnv } from "#ui/conversation/view/draw.ts";
+import { drawParts, type NearEnv } from "#ui/conversation/view/near-items.ts";
 import { SPACE } from "#ui/conversation/view/primitives.ts";
 import type { BlockDraw } from "#ui/blocks/slots.ts";
 import type { BlockScrolls } from "#ui/blocks/view/block-view.ts";
@@ -23,13 +24,12 @@ import type { ImagesMsg } from "#ui/images/model.ts";
 import type { ImageEnv } from "#ui/images/view/draw-images.ts";
 import type { SubAgentEnv, SubAgentListView } from "#ui/sub-agent/view/draw-subagents.ts";
 
-/** A sub-agent's turns are drawn in place, with no entrance. */
-const NOTHING_ENTERS: ReadonlySet<string> = new Set();
-
-/** What the main conversation's turns have that a sub-agent's have not. */
-type MainTurns = {
+/** The turns of one of the two conversations, as this draw has them. */
+type DrawnTurns = {
+  /** The turns that enter with this draw. */
   readonly entering: ReadonlySet<string>;
-  readonly near: Pick<NearWindow, "measured"> | undefined;
+  /** The window of their area, which takes the height of each. */
+  readonly near: Pick<NearWindow, "measured">;
 };
 
 /** One draw of the chat. */
@@ -132,22 +132,25 @@ function imageEnv({ model, handles: { frame } }: ChatDraw): ImageEnv {
   };
 }
 
+/** Whether a picture is still to come, whose size is then unknown. */
+const loadsIn =
+  ({ model: { images } }: ChatDraw): NearEnv["loads"] =>
+  (picture) =>
+    (images.states.get(imageKey(picture)) ?? { kind: "loading" }).kind === "loading";
+
 /**
  * What the drawing of the turns needs, for the main conversation and a sub-agent's alike, whose columns are one width.
  *
  * @param {ChatDraw} draw - The draw.
- * @param {MainTurns} [main] - The turns that enter and what takes the height of each; nothing for a sub-agent's, which
- *   are drawn in place and all of them.
+ * @param {DrawnTurns} turns - The turns that enter and what takes the height of each.
  * @returns {DrawEnv} The colors, what is open and measured, and what a press or a measure does.
  */
-export function turnsEnv(
-  draw: ChatDraw,
-  { entering, near }: MainTurns = { entering: NOTHING_ENTERS, near: undefined },
-): DrawEnv {
+export function turnsEnv(draw: ChatDraw, { entering, near }: DrawnTurns): DrawEnv {
   const { model, handles } = draw;
   const { frame, rows, sizes } = handles;
   const { zoom } = model.app;
   const subAgents = subAgentEnv(draw);
+  const loads = loadsIn(draw);
   return {
     palette: subAgents.palette,
     width: subAgents.width,
@@ -163,8 +166,13 @@ export function turnsEnv(
     },
     column: sizes.column,
     turnMeasured: (id, { width, height }, cx) => {
-      near?.measured(id, height / zoom, Date.now());
+      near.measured(id, height / zoom, Date.now());
       if (sizes.tookColumn(width, zoom)) cx.notify();
+    },
+    near: {
+      measured: (list, id, height) => list.measured(id, height / zoom, Date.now()),
+      moves: (row) => rows.moveByThemselves([row], model.disclosure, loads),
+      loads,
     },
     images: imageEnv(draw),
     subAgents,
@@ -179,10 +187,10 @@ export function turnsEnv(
  * @param {readonly TurnRows[]} turns - The turns, in order.
  * @returns {AreaItems} One item per turn, what every height depends on, and which turns may change height unasked.
  */
-export function turnItems({ model, handles, width }: ChatDraw, turns: readonly TurnRows[]): AreaItems {
-  const { app, disclosure, images } = model;
-  const loads = (picture: ImageReference): boolean =>
-    (images.states.get(imageKey(picture)) ?? { kind: "loading" }).kind === "loading";
+export function turnItems(draw: ChatDraw, turns: readonly TurnRows[]): AreaItems {
+  const { model, handles, width } = draw;
+  const { app, disclosure } = model;
+  const loads = loadsIn(draw);
   return {
     items: turns.map((turn) => ({ id: turn.id, of: turn })),
     gap: SPACE.section,
@@ -190,7 +198,7 @@ export function turnItems({ model, handles, width }: ChatDraw, turns: readonly T
     now: Date.now(),
     moves: (index) => {
       const turn = turns[index];
-      return turn !== undefined && handles.rows.movesByItself(turn, disclosure, loads);
+      return turn !== undefined && handles.rows.moveByThemselves(turn.rows, disclosure, loads);
     },
   };
 }
@@ -204,9 +212,8 @@ export function turnItems({ model, handles, width }: ChatDraw, turns: readonly T
  * @returns {Element[]} One child of the scroll area per part.
  */
 export function drawNearTurns(env: DrawEnv, turns: readonly TurnRows[], parts: readonly WindowPart[]): Element[] {
-  return parts.flatMap((part) => {
-    if (part.kind === "space") return [div().id(part.id).w_full().h(part.height).flex_shrink_0()];
+  return drawParts(parts, (part) => {
     const turn = turns[part.index];
-    return turn === undefined ? [] : [drawTurn(env, turn, part.least)];
+    return turn && drawTurn(env, turn, part);
   });
 }

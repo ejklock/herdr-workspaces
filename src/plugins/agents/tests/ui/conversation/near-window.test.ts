@@ -45,9 +45,9 @@ const built = (parts: readonly WindowPart[]): number[] =>
 const tall = (parts: readonly WindowPart[]): number =>
   parts.reduce((sum, part) => sum + (part.kind === "item" ? HEIGHT : part.height), 0) + (parts.length - 1) * GAP;
 
-/** The height the first item takes at least; nothing when it is not built. */
-const leastOfFirst = (parts: readonly WindowPart[]): unknown =>
-  parts.flatMap((part) => (part.kind === "item" && part.index === 0 ? [part.least] : []));
+/** The height an item takes at least; nothing when it is not built. */
+const leastOf = (parts: readonly WindowPart[], index: number): unknown =>
+  parts.flatMap((part) => (part.kind === "item" && part.index === index ? [part.least] : []));
 
 const all = (count: number): number[] => Array.from({ length: count }, (_, at) => at);
 
@@ -121,14 +121,7 @@ describe("an item far from the screen", () => {
     settle();
     state.items[3] = { id: "t3", of: "changed" };
     const parts = draw("end");
-    assert.deepEqual(
-      parts.find((part) => part.kind === "item" && part.index === 3),
-      {
-        kind: "item",
-        index: 3,
-        least: undefined,
-      },
-    );
+    assert.deepEqual(leastOf(parts, 3), [undefined]);
     measure(parts);
     rest();
     assert.ok(!built(draw("end")).includes(3));
@@ -166,10 +159,10 @@ describe("an item that comes back on screen", () => {
   it("takes at least the height it left with, until its content had the time to be laid out", () => {
     const { draw, rest, settle } = area(30);
     settle();
-    assert.deepEqual(leastOfFirst(draw({ offset: 0 })), [HEIGHT]);
-    assert.deepEqual(leastOfFirst(draw({ offset: 0 })), [HEIGHT]);
+    assert.deepEqual(leastOf(draw({ offset: 0 }), 0), [HEIGHT]);
+    assert.deepEqual(leastOf(draw({ offset: 0 }), 0), [HEIGHT]);
     rest();
-    assert.deepEqual(leastOfFirst(draw({ offset: 0 })), [undefined]);
+    assert.deepEqual(leastOf(draw({ offset: 0 }), 0), [undefined]);
   });
 });
 
@@ -213,5 +206,91 @@ describe("a draw of an area", () => {
     const { window, state, settle } = area(2);
     settle();
     assert.equal(window.due({ offset: 0, viewport: VIEWPORT }, state.now), false);
+  });
+});
+
+describe("an item left out that changed", () => {
+  it("still says where the items after it are, so those on screen stay built", () => {
+    const { state, draw, settle } = area(60);
+    const offset = 40 * (HEIGHT + GAP);
+    settle({ offset });
+    for (let at = 0; at < 20; at += 1) state.items[at] = { id: `t${at}`, of: "changed" };
+    const shown = built(draw({ offset }));
+    assert.deepEqual([shown.includes(40), shown.includes(41), shown.includes(3)], [true, true, true]);
+  });
+});
+
+/** How tall the header over an item's own list is. */
+const INSET = 30;
+
+/** An area whose one item in the middle holds a list of its own, laid out by hand. */
+function nested(rows: number) {
+  const window = new NearWindow();
+  const state = { now: 1000, moving: undefined as number | undefined };
+  const outer = itemsOf(3);
+  const inner = Array.from({ length: rows }, (_, at) => ({ id: `r${at}`, of: `row ${at}` }));
+  const still = { gap: GAP, moves: () => false };
+  const tallOf = (index: number): number => (index === 1 ? INSET + rows * (HEIGHT + GAP) - GAP : HEIGHT);
+  const known = new Set<string>();
+  /** Draws the area and the list, and tells the size of what was not in the frame before. */
+  const draw = (around: Around) => {
+    const parts = window.draw(outer, { ...still, around, viewport: VIEWPORT, stamp: "", now: state.now });
+    const holder = parts.find((part) => part.kind === "item" && part.index === 1);
+    const list = holder?.kind === "item" ? holder.within : undefined;
+    const own = list?.parts(inner, { gap: GAP, moves: (index) => index === state.moving }, INSET) ?? [];
+    const before = new Set(known);
+    known.clear();
+    const lay = (id: string, tell: () => void): void => {
+      known.add(id);
+      if (!before.has(id)) tell();
+    };
+    for (const at of built(parts)) lay(`t${at}`, () => window.measured(`t${at}`, tallOf(at), state.now));
+    for (const at of built(own)) lay(`r${at}`, () => list?.measured(`r${at}`, HEIGHT, state.now));
+    return own;
+  };
+  const settle = (around: Around): readonly WindowPart[] => {
+    draw(around);
+    state.now += REST_MS;
+    return draw(around);
+  };
+  return { window, state, draw, settle };
+}
+
+describe("a list that an item holds", () => {
+  it("builds its items near the screen, by where the item stands, in a list as tall as with all of them", () => {
+    const own = nested(60).settle({ offset: HEIGHT + GAP + INSET + 30 * (HEIGHT + GAP) });
+    assert.equal(tall(own), 60 * HEIGHT + 59 * GAP);
+    assert.deepEqual(
+      [29, 30, 31, 32].filter((at) => !built(own).includes(at)),
+      [],
+    );
+    assert.ok(built(own).length <= 8, `${built(own).length} are built`);
+  });
+
+  it("asks for a draw once its items are at rest, and as the screen comes near the edge of what is built", () => {
+    const { window, state, draw } = nested(60);
+    const offset = 30 * (HEIGHT + GAP);
+    const due = (at: number): boolean => window.due({ offset: at, viewport: VIEWPORT }, state.now);
+    draw({ offset });
+    assert.equal(due(offset), false);
+    state.now += REST_MS;
+    assert.equal(due(offset), true);
+    draw({ offset });
+    assert.deepEqual([due(offset), due(offset - VIEWPORT), due(offset + VIEWPORT)], [false, true, true]);
+  });
+
+  it("keeps an item that moves by itself", () => {
+    const { state, settle } = nested(60);
+    state.moving = 5;
+    assert.ok(built(settle({ offset: 30 * (HEIGHT + GAP) })).includes(5));
+  });
+
+  it("comes back with its item, whose rows on screen take the height they left with", () => {
+    const { draw, settle } = nested(60);
+    settle({ offset: 0 });
+    settle({ offset: 100 * (HEIGHT + GAP) });
+    const own = draw({ offset: 0 });
+    assert.deepEqual(leastOf(own, 0), [HEIGHT]);
+    assert.ok(built(own).length < 60);
   });
 });

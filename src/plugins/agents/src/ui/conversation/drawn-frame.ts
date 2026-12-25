@@ -1,6 +1,6 @@
 // The frame drawn last, for the code that runs between two draws: a press, a tick, a command and the shared composer's
 // questions act on what the person sees, which is what the last draw was given, and not on a model still to be drawn. The
-// view fills it as it draws. Beside the model it keeps what only the drawing knows: what was attached, whether the main
+// view fills it as it draws. Beside the model it keeps what only the drawing knows: what was attached, which scroll
 // area was drawn and whether the chat was given a size. Pure: it imports no Herdr and no kit.
 import type { KeyboardHolder } from "#ui/conversation/keyboard.ts";
 import { initialModel, type Model, type Msg } from "#ui/conversation/model.ts";
@@ -8,8 +8,8 @@ import type { SubAgentModel } from "#ui/sub-agent/model.ts";
 
 /** What the last draw showed and attached, and the way to send the program a message from it. */
 export class DrawnFrame {
-  /** Whether the main scroll area was drawn, rather than a sub-agent's view or a message. */
-  mainArea = false;
+  /** Which scroll area was drawn, the main one or a sub-agent's; undefined while a message stands in its place. */
+  area: "main" | "subAgent" | undefined;
   /**
    * Whether the chat was given a size, from the layout itself on: a tick between it and the next draw already counts it,
    * and the model drawn last does not say it yet.
@@ -42,7 +42,7 @@ export class DrawnFrame {
     this.shown = model;
     this.dispatch = dispatch;
     this.subAgent = model.subAgent;
-    this.mainArea = false;
+    this.area = undefined;
     this.holders.clear();
   }
 

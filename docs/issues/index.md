@@ -89,3 +89,4 @@
 * [0082 — The list of spaces rests while nothing changes](0082-the-list-of-spaces-rests-while-nothing-changes.md) - closed
 * [0083 — A chat at rest looks in full only when something moved](0083-a-chat-at-rest-looks-in-full-only-when-something-moved.md) - closed
 * [0084 — The chat draws only the turns near the screen](0084-the-chat-draws-only-the-turns-near-the-screen.md) - closed
+* [0085 — The chat draws only the rows of a long turn near the screen](0085-the-chat-draws-only-the-rows-of-a-long-turn-near-the-screen.md) - closed
