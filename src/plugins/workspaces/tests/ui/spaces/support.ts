@@ -104,7 +104,7 @@ export const live = (extra: Partial<LiveFacts> = {}): LiveFacts => ({
   spaces: [],
   panes: [],
   layouts: [layout(null, "ready")],
-  windowActive: false,
+  inFront: false,
   active: undefined,
   focusFlag: null,
   ...extra,

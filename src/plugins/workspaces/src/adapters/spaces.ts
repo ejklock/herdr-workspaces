@@ -1,7 +1,7 @@
 // The spaces list's side of the host: the reads that give it Herdr's values as plain data, and the adapters that run each of its
 // commands through the host interpreter. The program itself imports no Herdr; this is where its reads and commands meet it.
 
-import { appHome, machines, panes, shared, spaces, terminals, theme, window } from "herdr";
+import { appHome, layout, machines, panes, shared, spaces, terminals, theme, window } from "herdr";
 import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import type { Adapters } from "@herdr-ade/view-program";
 import { runHost } from "#adapters/host.ts";
@@ -11,9 +11,10 @@ import { changeStoreFile } from "#adapters/store-file.ts";
 import { followWorkspaceStore } from "#adapters/store-source.ts";
 import { FOLDER_PICKER_BUTTON } from "#kernel/folders.ts";
 import { moveToGroup, storeFromShared } from "#kernel/store.ts";
-import { FOCUS_KEY } from "#kernel/window.ts";
+import { FOCUS_KEY, SPACES_VIEW } from "#kernel/window.ts";
 import { FOLDER_SPACE_REQUEST_KEY } from "#kernel/new-space.ts";
-import { narrow } from "#adapters/sidebar.ts";
+import { find, narrow, type LayoutBlock } from "#adapters/sidebar.ts";
+import { railOf } from "#ui/chrome/rail.ts";
 import { COLORS_KEY } from "#ui/spaces/colors.ts";
 import { STORE_CACHE_KEY } from "#ui/switcher/keys.ts";
 import { workspaceDialogSpec } from "#ui/switcher/workspace-look.ts";
@@ -87,6 +88,11 @@ function factsOfTerminal(t: ReturnType<typeof terminals>[number]): TerminalFacts
   };
 }
 
+/** Whether the sidebar shows the view that holds the list; a layout without the stack of views counts as showing it. */
+function listShown(): boolean {
+  return railOf(find(layout() as LayoutBlock | undefined, "sidebar-views") ?? undefined).shown === SPACES_VIEW;
+}
+
 /** The host's values the spaces list reads, and what follows the workspace store's file. */
 export const spacesReads: Reads = {
   now: () => Date.now(),
@@ -103,7 +109,8 @@ export const spacesReads: Reads = {
   sharedColors: () => colorsOf(shared(COLORS_KEY)),
   focusFlag: () => shared(FOCUS_KEY),
   folderRequest: () => shared(FOLDER_SPACE_REQUEST_KEY),
-  windowActive: () => window()?.active === true,
+  inFront: () => window()?.active === true && listShown(),
+  seen: () => window()?.visible !== false && listShown(),
   folds: (key) => savedFolds(key),
   storeCache: () => storeFromShared(shared(STORE_CACHE_KEY)),
   followStore: followWorkspaceStore,

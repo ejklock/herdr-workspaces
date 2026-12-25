@@ -4,6 +4,9 @@
 // In a render it refuses what Herdr refuses there (`cx.notify`, `cx.new`, `cx.focus_handle`, `entity.set_props`, and the stand-in's
 // `InputState.new`) and accepts what Herdr accepts (`cx.timer.after`, `cx.sleep`, `cx.spawn`); the first part of a task spawned in
 // a render runs in the render, so it is refused the same. `cx.sleep(ms)` resolves once the virtual clock has moved `ms`.
+//
+// As in Herdr, the context `init` gets speaks for whichever view is running when it is used, and the one a task or a timer
+// hands its body for the view that made it; `fromAnotherView` runs code in the call of another view of the mod.
 import type { AsyncContext, Entity, FocusHandle, Task } from "gpui-kit";
 import { mount } from "#view-program/mount.ts";
 import type { CmdBase, MountOptions, Program, RenderGuard } from "#view-program/program.ts";
@@ -32,7 +35,12 @@ type Timer = {
   readonly handler: (cx: AsyncContext) => void;
   cancelled: boolean;
   fired: boolean;
+  /** The view whose call armed it, which owns it: closed, the timer never fires. */
+  readonly owner: Runner;
 };
+
+/** The view a call belongs to: the one mounted, or another view of the mod. */
+type Runner = "own" | "other";
 
 /** The most frames one `settle` runs; a loop that never quiets is a test failure, not a hang. */
 const SETTLE_LIMIT = 1000;
@@ -65,7 +73,10 @@ export class ScriptedHost {
   private readonly madeHandles: RecordedFocusHandle[] = [];
   private readonly tasks: { cancelled: boolean; done: boolean }[] = [];
   private readonly timersFirst: boolean;
+  private running: Runner = "own";
+  private otherClosed = false;
   private readonly cx: AsyncContext;
+  private readonly boundTo: Readonly<Record<Runner, AsyncContext>>;
   private readonly view: { render: (cx: AsyncContext) => unknown; close: (cx: AsyncContext) => void | Promise<void> };
 
   constructor(
@@ -80,7 +91,8 @@ export class ScriptedHost {
   ) {
     this.warnings = warnings;
     this.timersFirst = options.timersFirst ?? false;
-    this.cx = this.makeContext();
+    this.cx = this.makeContext(() => this.running);
+    this.boundTo = { own: this.makeContext(() => "own"), other: this.makeContext(() => "other") };
     const view = madeByHost(() => new mounted());
     this.view = view;
     this.within("event", () => view.init(props, this.cx));
@@ -127,6 +139,20 @@ export class ScriptedHost {
     this.invalidated = true;
   }
 
+  /**
+   * Runs code in a task of another view of the mod, as when a wait the two share resolves on the other's timer.
+   *
+   * @param {() => void} body - What runs there.
+   */
+  fromAnotherView(body: () => void): void {
+    this.as("other", () => this.within("task", body));
+  }
+
+  /** Closes that other view: a timer armed in its calls never fires. */
+  closeOtherView(): void {
+    this.otherClosed = true;
+  }
+
   /** Draws the view once, now, in the host's render phase. */
   render(): void {
     this.invalidated = false;
@@ -143,7 +169,8 @@ export class ScriptedHost {
       if (timer.cancelled) continue;
       if (timer.every === null) timer.fired = true;
       else timer.due = this.now + timer.every;
-      this.within("task", () => timer.handler(this.cx));
+      if (timer.owner === "other" && this.otherClosed) continue;
+      this.as(timer.owner, () => this.within("task", () => timer.handler(this.boundTo[timer.owner])));
     }
     return due.length > 0;
   }
@@ -211,6 +238,17 @@ export class ScriptedHost {
     return dues.length === 0 ? null : Math.min(...dues);
   }
 
+  /** Runs `body` in a call of the view given. */
+  private as(runner: Runner, body: () => void): void {
+    const before = this.running;
+    this.running = runner;
+    try {
+      body();
+    } finally {
+      this.running = before;
+    }
+  }
+
   /** Runs `body` with the call phase `cx.phase()` reports set to `phase`, and puts the earlier phase back. */
   private within<Result>(phase: Phase, body: () => Result): Result {
     const before = this.phase;
@@ -229,16 +267,17 @@ export class ScriptedHost {
     if (this.phase === "render") throw new Error(`${call} is refused during render`);
   }
 
-  private notify(): void {
+  private notify(runner: Runner): void {
     this.refuseInRender("cx.notify()");
     this.notifies += 1;
+    if (runner === "other") return;
     if (this.refusal !== undefined) throw new Error(this.refusal);
     if (this.dropped > 0) this.dropped -= 1;
     else this.invalidated = true;
   }
 
   private arm(ms: number, every: number | null, handler: (cx: AsyncContext) => void): Task {
-    const timer: Timer = { due: this.now + ms, every, handler, cancelled: false, fired: false };
+    const timer: Timer = { due: this.now + ms, every, handler, cancelled: false, fired: false, owner: this.running };
     this.timers.push(timer);
     return {
       cancel: () => {
@@ -282,7 +321,7 @@ export class ScriptedHost {
     };
     let result: unknown;
     try {
-      result = this.within(this.phase === "render" ? "render" : "task", () => body(this.cx));
+      result = this.within(this.phase === "render" ? "render" : "task", () => body(this.boundTo[this.running]));
     } catch (error) {
       finish();
       throw error;
@@ -312,10 +351,14 @@ export class ScriptedHost {
     return handle;
   }
 
-  /** The one context every call gets: what the loop and a view's handles use, so a call outside that fails loudly. */
-  private makeContext(): AsyncContext {
+  /**
+   * A context: what the loop and a view's handles use, so a call outside that fails loudly.
+   *
+   * @param {() => Runner} view - The view its `notify` redraws, asked at each call.
+   */
+  private makeContext(view: () => Runner): AsyncContext {
     const parts = {
-      notify: () => this.notify(),
+      notify: () => this.notify(view()),
       phase: () => this.phase,
       new: () => {
         this.refuseInRender("cx.new()");

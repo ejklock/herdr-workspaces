@@ -560,51 +560,47 @@ describe("looking at git", () => {
       modelOf({ spaces: [s1] }, { git: { [key]: info }, checked: { [key]: 1000 }, spacePlace: { s1: key }, ...over });
 
     it("looks at a repo in view once a minute has passed while the window is in front", () => {
-      const { commands } = feed(known(), tickOf([s1], 61001, { windowActive: true }));
+      const { commands } = feed(known(), tickOf([s1], 61001, { inFront: true }));
       assert.deepEqual(commands, [{ type: "checkGit", key, on: null, cwd: "/work/s1" }]);
     });
 
     it("waits until more than a minute has passed", () => {
-      assert.deepEqual(feed(known(), tickOf([s1], 61000, { windowActive: true })).commands, []);
+      assert.deepEqual(feed(known(), tickOf([s1], 61000, { inFront: true })).commands, []);
     });
 
     it("does not look while the window is behind another", () => {
-      assert.deepEqual(feed(known(), tickOf([s1], 90000, { windowActive: false })).commands, []);
+      assert.deepEqual(feed(known(), tickOf([s1], 90000, { inFront: false })).commands, []);
     });
 
     it("does not look at a repo whose machine header is folded away", () => {
       const start = known({ folded: new Set(["/null"]) });
-      assert.deepEqual(feed(start, tickOf([s1], 90000, { windowActive: true })).commands, []);
+      assert.deepEqual(feed(start, tickOf([s1], 90000, { inFront: true })).commands, []);
     });
 
     it("looks at a place git could not answer for, even if it holds no repo", () => {
       const start = known({ git: { [key]: null }, unsure: new Set([key]) });
-      const { commands } = feed(start, tickOf([s1], 90000, { windowActive: true }));
+      const { commands } = feed(start, tickOf([s1], 90000, { inFront: true }));
       assert.deepEqual(commands, [{ type: "checkGit", key, on: null, cwd: "/work/s1" }]);
     });
 
     it("does not look again at a place known not to be a repo", () => {
       const start = known({ git: { [key]: null } });
-      assert.deepEqual(feed(start, tickOf([s1], 90000, { windowActive: true })).commands, []);
+      assert.deepEqual(feed(start, tickOf([s1], 90000, { inFront: true })).commands, []);
     });
 
     it("counts the minute from the look that began last, and asks again just after it, not just before", () => {
-      const first = feed(known(), tickOf([s1], 61001, { windowActive: true }));
+      const first = feed(known(), tickOf([s1], 61001, { inFront: true }));
       const answered = feed(first.model, { type: "gitChecked", key, startedAt: 61001, answer: readAnswer() });
-      assert.deepEqual(feed(answered.model, tickOf([s1], 121000, { windowActive: true })).commands, []);
-      assert.deepEqual(feed(answered.model, tickOf([s1], 121002, { windowActive: true })).commands, [
+      assert.deepEqual(feed(answered.model, tickOf([s1], 121000, { inFront: true })).commands, []);
+      assert.deepEqual(feed(answered.model, tickOf([s1], 121002, { inFront: true })).commands, [
         { type: "checkGit", key, on: null, cwd: "/work/s1" },
       ]);
     });
 
     it("does not ask for a repo whose look is still in flight, and its answer does not start another look", () => {
-      const first = feed(known(), tickOf([s1], 61001, { windowActive: true }));
+      const first = feed(known(), tickOf([s1], 61001, { inFront: true }));
       assert.deepEqual(first.commands, [{ type: "checkGit", key, on: null, cwd: "/work/s1" }]);
-      const during = feed(
-        first.model,
-        tickOf([s1], 61251, { windowActive: true }),
-        tickOf([s1], 61501, { windowActive: true }),
-      );
+      const during = feed(first.model, tickOf([s1], 61251, { inFront: true }), tickOf([s1], 61501, { inFront: true }));
       assert.deepEqual(during.commands, []);
       const answered = feed(during.model, { type: "gitChecked", key, startedAt: 61001, answer: readAnswer() });
       assert.deepEqual(
@@ -615,14 +611,14 @@ describe("looking at git", () => {
 
     it("counts a look as made, and the place as sure, from the moment it begins", () => {
       const unsureStart = known({ git: { [key]: null }, unsure: new Set([key]) });
-      const { model } = feed(unsureStart, tickOf([s1], 90000, { windowActive: true }));
+      const { model } = feed(unsureStart, tickOf([s1], 90000, { inFront: true }));
       assert.equal(model.checked[key], 90000);
       assert.equal(model.unsure.has(key), false);
     });
 
     it("leaves a place out of the unsure ones when its look found git's own no, and keeps it there after any other failure", () => {
       const start = known({ git: { [key]: null }, unsure: new Set([key]) });
-      const asked = feed(start, tickOf([s1], 90000, { windowActive: true }));
+      const asked = feed(start, tickOf([s1], 90000, { inFront: true }));
       const no = feed(asked.model, {
         type: "gitChecked",
         key,
@@ -696,13 +692,65 @@ describe("a new space waiting for its git", () => {
   });
 });
 
+describe("a change that Herdr draws the list again for", () => {
+  const s1 = space("s1");
+  const s2 = space("s2");
+  const at = (folder: string) => pane("s1", { cwd: folder });
+
+  it("is looked at at once: a new space, a pane that moved, and a command that ended", () => {
+    const start = modelOf({ spaces: [s1] }, { git: looked(s1, s2), spacePlace: { s1: placeKey(null, "/work/s1") } });
+    const other = space("s3");
+    assert.deepEqual(feed(start, { type: "spacesRead", spaces: [s1, other] }).commands[0], {
+      type: "checkGit",
+      key: placeKey(null, "/work/s3"),
+      on: null,
+      cwd: "/work/s3",
+    });
+    const moved = feed(start, { type: "panesRead", panes: [at("/work/s2")] });
+    assert.deepEqual(moved.commands, [
+      { type: "checkGit", key: placeKey(null, "/work/s2"), on: null, cwd: "/work/s2" },
+    ]);
+    const running = modelOf(
+      { spaces: [s1], panes: [pane("s1")] },
+      { git: looked(s1), busy: { [pane("s1").pane]: true } },
+    );
+    const ended = feed(running, { type: "panesRead", panes: [pane("s1", { shell: true, status: "idle" })] });
+    assert.deepEqual(
+      ended.commands.map((command) => command.type),
+      ["checkGit"],
+    );
+  });
+
+  it("is looked at for a machine that is back", () => {
+    const far = space("s3", { machine: "abby" });
+    const away = modelOf(
+      { spaces: [far], layouts: [layout("abby", "unavailable")] },
+      { git: { [placeKey("abby", "/work/s3")]: null }, machineReady: { abby: false } },
+    );
+    const { model, commands } = feed(away, { type: "layoutsRead", layouts: [layout("abby", "ready")] });
+    assert.deepEqual(
+      commands.map((command) => command.type),
+      ["checkGit"],
+    );
+    assert.equal(model.machineReady.abby, true);
+  });
+
+  it("asks for no look at a place that is only old: that is the clock's", () => {
+    const start = modelOf({ spaces: [s1] }, { git: looked(s1), checked: { [placeKey(null, "/work/s1")]: 0 } });
+    assert.deepEqual(feed(start, { type: "spacesRead", spaces: [{ ...s1, name: "Renamed" }] }).commands, []);
+  });
+});
+
 describe("the badge colors", () => {
+  /** The writes among what a message asks for; a change of the spaces asks git too. */
+  const writesIn = (commands: readonly Command[]) => commands.filter((command) => command.type === "setShared");
+
   it("gives a space with no color the palette color used least, and writes the colors", () => {
     const start = modelOf({ spaces: [space("s1")], sharedColors: { s1: "ansi6" } });
     const spaces = [space("s1"), space("s2"), space("s3")];
     const { model, commands } = feed(start, { type: "spacesRead", spaces });
     assert.deepEqual(model.colors, { s1: "ansi6", s2: "ansi3", s3: "ansi4" });
-    assert.deepEqual(commands, [
+    assert.deepEqual(writesIn(commands), [
       { type: "setShared", key: "space.colors", value: { s1: "ansi6", s2: "ansi3", s3: "ansi4" } },
     ]);
   });
@@ -711,7 +759,7 @@ describe("the badge colors", () => {
     const start = modelOf({ spaces: [space("s1"), space("s2")], sharedColors: { s1: "ansi6", s2: "ansi3" } });
     const { model, commands } = feed(start, { type: "spacesRead", spaces: [space("s1")] });
     assert.deepEqual(model.colors, { s1: "ansi6" });
-    assert.deepEqual(commands, [{ type: "setShared", key: "space.colors", value: { s1: "ansi6" } }]);
+    assert.deepEqual(writesIn(commands), [{ type: "setShared", key: "space.colors", value: { s1: "ansi6" } }]);
   });
 
   it("writes nothing when every space has its color", () => {
@@ -731,7 +779,7 @@ describe("the badge colors", () => {
     const start = modelOf({ spaces: [space("s1")], sharedColors: { s1: "ansi6" } });
     const { model, commands } = feed(start, { type: "colorsRead", colors: {} });
     assert.deepEqual(model.colors, { s1: "ansi6" });
-    assert.deepEqual(commands, [{ type: "setShared", key: COLORS_KEY, value: { s1: "ansi6" } }]);
+    assert.deepEqual(writesIn(commands), [{ type: "setShared", key: COLORS_KEY, value: { s1: "ansi6" } }]);
   });
 
   it("writes once more, with the latest colors, when the spaces changed twice while a write was pending", () => {
@@ -741,7 +789,7 @@ describe("the badge colors", () => {
     const [model, started] = initModel(seed({ spaces: [s1] }));
     assert.deepEqual(started.slice(1), [{ type: "setShared", key: COLORS_KEY, value: { s1: "ansi6" } }]);
     const during = feed(model, spaces(space("s2")), spaces(space("s2"), space("s3")));
-    assert.deepEqual(during.commands, []);
+    assert.deepEqual(writesIn(during.commands), []);
     const landed = feed(during.model, { type: "colorsRead", colors: { s1: "ansi6" } });
     assert.deepEqual(landed.commands, [
       { type: "setShared", key: COLORS_KEY, value: { s1: "ansi6", s2: "ansi3", s3: "ansi4" } },
@@ -762,7 +810,7 @@ describe("the badge colors", () => {
     const failed = feed(model, { type: "commandFailed", command: "setShared", key: FOCUS_KEY });
     assert.equal(failed.model, model);
     const changed = feed(failed.model, { type: "spacesRead", spaces: [space("s1"), space("s2")] });
-    assert.deepEqual(changed.commands, [], "no second write of the colors while the first is pending");
+    assert.deepEqual(writesIn(changed.commands), [], "no second write of the colors while the first is pending");
   });
 
   it("asks for no redraw when a command other than a write of the colors failed", () => {
@@ -772,8 +820,21 @@ describe("the badge colors", () => {
 });
 
 describe("the machines", () => {
+  it("asks for no list while nobody sees it, and for one once it is seen again", () => {
+    const start = modelOf();
+    const away = { type: "machinesRefreshAsked", seen: false } as const;
+    const hidden = feed(start, away, away);
+    assert.deepEqual(hidden.commands, []);
+    assert.equal(feed(hidden.model, away).model, hidden.model);
+    const back = feed(hidden.model, { type: "machinesRefreshAsked", seen: true });
+    assert.deepEqual(back.commands, [{ type: "listMachines" }]);
+    assert.equal(back.model.machinesOwed, false);
+  });
+
   it("asks for the machine list every time the timer fires", () => {
-    assert.deepEqual(feed(modelOf(), { type: "machinesRefreshAsked" }).commands, [{ type: "listMachines" }]);
+    assert.deepEqual(feed(modelOf(), { type: "machinesRefreshAsked", seen: true }).commands, [
+      { type: "listMachines" },
+    ]);
   });
 
   it("lists the machines without the temporary ones", () => {

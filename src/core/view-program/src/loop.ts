@@ -1,4 +1,5 @@
 import type { AsyncContext, Task } from "gpui-kit";
+import { ownContext } from "#view-program/own-context.ts";
 import type {
   Adapters,
   CmdBase,
@@ -79,6 +80,8 @@ export class ViewLoop<Model, Msg, Command extends CmdBase, Handles> {
   private readonly program: Program<Model, Msg, Command, Handles>;
   private readonly options: MountOptions<Command, Msg>;
   private readonly host: AsyncContext;
+  /** The host's context bound to this view: a message may come in the call of another view, whose redraw it is not. */
+  private readonly own: AsyncContext;
   private readonly ctx: ViewCtx<Msg, Handles>;
   private readonly subs = new SubscriptionSet<Msg>();
   private readonly queue: { readonly msg: Msg }[] = [];
@@ -115,6 +118,7 @@ export class ViewLoop<Model, Msg, Command extends CmdBase, Handles> {
     this.program = program;
     this.options = options;
     this.host = host;
+    this.own = ownContext(host);
     const [model, commands] = program.init(props);
     this.model = model;
     this.pending.push(...commands);
@@ -142,7 +146,10 @@ export class ViewLoop<Model, Msg, Command extends CmdBase, Handles> {
     this.dirty = false;
     this.unanswered = 0;
     this.refusal = undefined;
-    // Armed before the draw and not after it, so the commands that wait also run after a draw that Herdr stops.
+    // Armed before the draw and not after it, so the commands that wait also run after a draw that Herdr stops. One armed in
+    // the call of another view went with that view if it closed, so the draw, which is this view's own call, arms it again.
+    this.flushTask?.cancel();
+    this.flushTask = null;
     this.scheduleFlush();
     try {
       this.pollReadings();
@@ -239,7 +246,7 @@ export class ViewLoop<Model, Msg, Command extends CmdBase, Handles> {
   private notifyHost(): void {
     this.unanswered += 1;
     try {
-      this.host.notify();
+      this.own.notify();
     } catch (error) {
       const line = `the host refused a redraw: ${error instanceof Error ? error.message : String(error)}`;
       if (line !== this.refusal) this.options.warn(line);

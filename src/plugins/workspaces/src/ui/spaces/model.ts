@@ -64,12 +64,13 @@ export type GitAnswer =
   | { readonly kind: "refused"; readonly stderr: string }
   | { readonly kind: "unreachable" };
 
-/** The values the host holds that the list re-reads on a timer, because they change with no redraw. */
+/** The values the host holds at one look: the clock reads them itself, since a list off screen is not drawn when they change. */
 export type LiveFacts = {
   readonly spaces: readonly SpaceFacts[];
   readonly panes: readonly PaneFacts[];
   readonly layouts: readonly MachineLayout[];
-  readonly windowActive: boolean;
+  /** Whether the window is in front and shows the list: only then is a place looked at for its age alone. */
+  readonly inFront: boolean;
   readonly active: string | undefined;
   readonly focusFlag: unknown;
 };
@@ -117,6 +118,8 @@ export type Model = {
   readonly storeRead: boolean;
   /** The machines `hc machine ls` lists, without the temporary ones. */
   readonly machines: readonly HcMachine[];
+  /** Whether the machine list came due while nobody saw the list; it is asked for once the list is back. */
+  readonly machinesOwed: boolean;
   /** The spaces already drawn: a new space waits a moment for its git, so a worktree appears under its repo. */
   readonly shown: ReadonlySet<string>;
   /** When each space not yet drawn was first seen, in milliseconds. */
@@ -183,7 +186,8 @@ export type Msg =
   | { readonly type: "folderRequestRead"; readonly request: unknown }
   | { readonly type: "storeFollowed"; readonly store: Store; readonly read: boolean }
   | { readonly type: "tick"; readonly now: number; readonly live: LiveFacts }
-  | { readonly type: "machinesRefreshAsked" }
+  /** The clock of the machine list, or the first draw of a list that owes one; `seen` is whether the list is on screen. */
+  | { readonly type: "machinesRefreshAsked"; readonly seen: boolean }
   | { readonly type: "machinesListed"; readonly machines: readonly HcMachine[] | null }
   | { readonly type: "storeSettled"; readonly store: Store }
   | { readonly type: "folderPicked"; readonly folder: string | null; readonly create: { readonly machine?: string } }

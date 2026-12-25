@@ -88,6 +88,28 @@ describe("the spaces role in the sidebar", () => {
     );
   });
 
+  it("asks for the machine list every 15 seconds only while the sidebar shows the spaces", async () => {
+    const lists = () => called("hc").length;
+    const views = (active: string) => ({
+      id: "root",
+      children: [
+        { id: "sidebar", size: { px: 268 }, children: [{ id: "sidebar-views", active, children: [{ id: "search" }] }] },
+      ],
+    });
+    stub.state.layout = views("sidebar-spaces");
+    const host = startRole();
+    await host.idle();
+    host.advance(15_000);
+    await host.idle();
+    assert.equal(lists(), 2);
+    for (const other of ["files", "changes", "search"]) {
+      stub.state.layout = views(other);
+      host.advance(15_000);
+      await host.idle();
+    }
+    assert.equal(lists(), 2);
+  });
+
   it("draws the row that asks for a core once the store file names a workspace with none, and follows the file after it", async () => {
     stub.state.shared["workspaces.active"] = "solo";
     const solo = (name: string) =>

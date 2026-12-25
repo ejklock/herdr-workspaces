@@ -77,7 +77,24 @@ function focusFirst(model: Model): readonly Command[] {
 }
 
 /**
- * The 250 ms look at the host: a space that waits for its git, the places whose git could have changed, and the focus flag.
+ * Looks at once for the places a change of the spaces, the panes or the machines makes due. Only the clock looks for a place's
+ * age, so this needs no time.
+ */
+function lookAfterChange(model: Model, next: Model): Step {
+  if (next === model) return stay(model);
+  const { keys, ...learned } = findDue(next, { ...next, inFront: false });
+  const looking = { ...next, ...learned };
+  return keys.length > 0 ? requestChecks(looking, keys) : stay(looking);
+}
+
+/** The list of machines is asked for when somebody sees it; else it is owed until the list is back on screen. */
+function machinesRefresh(model: Model, seen: boolean): Step {
+  if (seen) return [model.machinesOwed ? { ...model, machinesOwed: false } : model, [{ type: "listMachines" }]];
+  return stay(model.machinesOwed ? model : { ...model, machinesOwed: true });
+}
+
+/**
+ * The look at the host by the clock: a space that waits for its git, the places whose git could have changed, and the focus flag.
  * The values the host holds are the ones the message carries; the model keeps only what the look learned.
  */
 function tick(model: Model, { now, live }: Extract<Msg, { type: "tick" }>): Step {
@@ -109,12 +126,16 @@ const handlers: { readonly [T in Msg["type"]]: (model: Model, msg: Extract<Msg, 
   narrowRead: (model, { narrow }) => stay(adopt(model, "narrow", narrow)),
   terminalsRead: (model, { terminals }) => stay(adopt(model, "terminals", terminals)),
   chatPanesRead: (model, { chatPanes }) => stay(adopt(model, "chatPanes", chatPanes)),
-  layoutsRead: (model, { layouts }) => stay(adopt(model, "layouts", layouts)),
+  layoutsRead: (model, { layouts }) => lookAfterChange(model, adopt(model, "layouts", layouts)),
   activeRead: (model, { active }) => stay(adopt(model, "active", active)),
   homeRead: (model, { home }) => stay(adopt(model, "home", home)),
   focusFlagRead: (model, { flag }) => stay(adopt(model, "focusFlag", flag)),
-  spacesRead: (model, { spaces }) => withColors(promoteShown(adopt(model, "spaces", spaces))),
-  panesRead: (model, { panes }) => stay(promoteShown(adopt(model, "panes", panes))),
+  spacesRead: (model, { spaces }) => {
+    const [looked, looks] = lookAfterChange(model, promoteShown(adopt(model, "spaces", spaces)));
+    const [colored, writes] = withColors(looked);
+    return [colored, [...looks, ...writes]];
+  },
+  panesRead: (model, { panes }) => lookAfterChange(model, promoteShown(adopt(model, "panes", panes))),
   colorsRead: (model, { colors }) => {
     // The first reading repeats what the list started from; only a change of the shared colors says a write has landed.
     const next = adopt(model, "sharedColors", colors);
@@ -131,7 +152,7 @@ const handlers: { readonly [T in Msg["type"]]: (model: Model, msg: Extract<Msg, 
     return [{ ...model, handledFolderSeq: seq }, [settleStore(model)]];
   },
   tick,
-  machinesRefreshAsked: (model) => [model, [{ type: "listMachines" }]],
+  machinesRefreshAsked: (model, { seen }) => machinesRefresh(model, seen),
   machinesListed: (model, { machines }) =>
     machines === null ? stay(model) : stay({ ...model, machines: machines.filter((m) => !m.temporary) }),
   storeSettled: (model, { store }) => [model, afterSettled(model, store)],

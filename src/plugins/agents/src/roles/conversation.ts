@@ -29,7 +29,7 @@ import {
   writeTextFile,
 } from "herdr";
 import { LogWriter } from "@herdr-ade/kernel";
-import { startProgram, type ProgramCopy } from "@herdr-ade/view-program";
+import { ownContext, startProgram, type ProgramCopy } from "@herdr-ade/view-program";
 import { createHelperRunners } from "#helper/runner.ts";
 import { adapterChooser } from "#adapters/registry.ts";
 import { SystemClipboard } from "#adapters/clipboard.ts";
@@ -296,7 +296,8 @@ export default class ChatView extends View {
     const paneHost = { focused, panes, spaces, window, shared: readShared };
     const store = sharedComposer();
     const fieldNow = fieldReading(field, store.composer, clock.now);
-    const askDraw = (): void => cx.notify();
+    const own = ownContext(cx);
+    const askDraw = (): void => own.notify();
     const frame = new DrawnFrame();
     const asks = new KeyboardWatch();
     bindKeysOnce(cx, macOS);

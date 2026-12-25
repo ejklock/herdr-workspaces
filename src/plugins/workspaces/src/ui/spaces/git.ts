@@ -169,10 +169,10 @@ export type Due = Pick<Model, "spacePlace" | "busy" | "machineReady"> & { readon
  *
  * @param {Model} model - The model, with what the last look saw.
  * @param {LiveFacts} live - The host's values now.
- * @param {number} now - The time now, in milliseconds.
+ * @param {number} [now] - The time now, in milliseconds; without it no fallback look counts as due.
  * @returns {Due} The places to look at, and what this look saw.
  */
-export function findDue(model: Model, live: LiveFacts, now: number): Due {
+export function findDue(model: Model, live: LiveFacts, now?: number): Due {
   const at = new Map(live.spaces.map((s) => [s.id, placeKey(s, live.panes)]));
   const keys = new Set([...at.values()].filter((k) => parsePlace(k).cwd));
   const finished = finishedPlaces(model, live, at, keys);
@@ -182,7 +182,7 @@ export function findDue(model: Model, live: LiveFacts, now: number): Due {
     ...movedPlaces(model, at, keys),
     ...finished.due,
     ...returned.due,
-    ...(live.windowActive ? staleFallback(model, live, at, keys, now) : []),
+    ...(live.inFront && now !== undefined ? staleFallback(model, live, at, keys, now) : []),
   ]);
   // A place whose look is in flight or waits in the batch is not asked for again.
   const inFlight = new Set(model.batch);
