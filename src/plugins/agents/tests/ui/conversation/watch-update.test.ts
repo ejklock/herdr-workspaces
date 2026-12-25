@@ -220,7 +220,7 @@ describe("the tick a copy wants", () => {
   const ticksOf = (model: Model): (readonly [number, ...string[]])[] =>
     ticks(model).map(({ ms, toMsg }) => {
       const msg = toMsg();
-      assert.equal(msg.type, "look");
+      assert.ok(msg?.type === "look");
       return [ms, ...["field", "agent"].filter((read) => read in msg)];
     });
   const laidOut = { ...initialModel, laidOut: true };
