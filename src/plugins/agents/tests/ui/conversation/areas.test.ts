@@ -51,6 +51,21 @@ describe("the scroll areas", () => {
     assert.deepEqual(asked(areas.subAgent), []);
   });
 
+  it("say where the one drawn stands, and nothing before the chat is laid out", () => {
+    const areas = new ScrollAreas();
+    const place = (handle: unknown, y: number): unknown =>
+      Object.assign(handle as object, {
+        offset: () => ({ x: 0, y }),
+        viewport_size: () => ({ width: 0, height: 10 }),
+        content_size: () => ({ width: 0, height: 90 }),
+      });
+    place(areas.main, -5);
+    place(areas.subAgent, -7);
+    assert.deepEqual(areas.stands({ laidOut: true, mainArea: true }), [-5, 10, 90]);
+    assert.deepEqual(areas.stands({ laidOut: true, mainArea: false }), [-7, 10, 90]);
+    assert.deepEqual(areas.stands({ laidOut: false, mainArea: true }), []);
+  });
+
   it("are looked at only while they are the one drawn", () => {
     const areas = new ScrollAreas();
     const tracked = (parts: AreaLookParts): boolean[] => {

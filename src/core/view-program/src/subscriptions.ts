@@ -1,5 +1,5 @@
 import type { Task, Timer } from "gpui-kit";
-import type { ReadingSub, SourceHost, SourceSub, Sub } from "#view-program/program.ts";
+import type { ReadingSub, SourceHost, SourceSub, Sub, TickSub } from "#view-program/program.ts";
 
 /** What starting a tick or a source needs: the host's timer, the way to send a message into the loop and the host's `spawn`. */
 export type StartHost<Msg> = {
@@ -140,11 +140,18 @@ export class SubscriptionSet<Msg> {
     for (const key of this.wanted.keys()) {
       const sub = this.wanted.get(key);
       if (sub === undefined || sub.kind === "reading" || this.held.has(key)) continue;
-      if (sub.kind === "tick") {
-        const task = host.timer.every(sub.ms, () => host.send(sub.toMsg()));
-        this.held.set(sub.key, { kind: "tick", stop: () => task.cancel() });
-      } else this.startSource(sub, host);
+      if (sub.kind === "tick") this.startTick(sub, host);
+      else this.startSource(sub, host);
     }
+  }
+
+  /** Starts a tick, which sends what it finds to tell and nothing when it finds nothing. */
+  private startTick(sub: TickSub<Msg>, host: StartHost<Msg>): void {
+    const task = host.timer.every(sub.ms, () => {
+      const msg = sub.toMsg();
+      if (msg !== undefined) host.send(msg);
+    });
+    this.held.set(sub.key, { kind: "tick", stop: () => task.cancel() });
   }
 
   /**

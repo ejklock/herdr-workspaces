@@ -209,18 +209,6 @@ export type AgentNow = {
   readonly at: number;
 };
 
-/**
- * What a tick of a watch read. It carries only what the host says now, since a tick that runs does not see the model
- * change: the update joins it with the model.
- */
-export type WatchTick =
-  /** The completion menu follows the field. */
-  | { readonly of: "menu"; readonly field: FieldNow }
-  /** The request card waits for an agent that waits for the person, and the running pill follows the agent's status. */
-  | ({ readonly of: "agent" } & AgentNow)
-  /** A pane opened for a sub-agent looks for it in the conversation, which the model holds. */
-  | { readonly of: "pinned" };
-
 /** What the person does on the rows: a press on one that opens, or closes once open. */
 export type RowsMsg = {
   readonly type: "toggled";
@@ -266,8 +254,6 @@ export type Msg =
   | { readonly type: "composer"; readonly msg: ComposerMsg }
   /** What the request card's part of the program is sent: what the person does on the card and what its commands answered. */
   | { readonly type: "request"; readonly msg: RequestMsg }
-  /** A tick of one of the watches, with what it read of the host. */
-  | { readonly type: "watch"; readonly watch: WatchTick }
   /** What the sub-agent's part of the program is sent; undefined for a reading that read nothing. */
   | { readonly type: "subAgent"; readonly msg: SubAgentMsg | undefined }
   /** What the pictures' part of the program is sent; undefined for a reading of a frame that shows none. */
@@ -275,15 +261,17 @@ export type Msg =
   /** What the scroll's part of the program is sent: the rows read before a draw, a press of its button and what its commands answered. */
   | { readonly type: "scroll"; readonly msg: ScrollMsg }
   /**
-   * What a tick of the scroll's watch read: the main area for the scroll's part, the focus and the panes for the pane's,
-   * and whether the last draw's words that move with the clock are not the ones that have a small view. Off screen, where
-   * one tick stands for them all, it says too what decides the agent's status.
+   * What a tick's look read. It carries only what the host says now, since a tick that runs does not see the model change:
+   * the update joins it with the model. It is the main area for the scroll's part, the focus and the panes for the pane's,
+   * whether the last draw's words that move with the clock are not the ones that have a small view, the field for the
+   * completion menu of a chat on screen, and what decides the agent's status once the chat is laid out.
    */
   | {
       readonly type: "look";
       readonly scroll: ScrollLook;
       readonly pane: PaneLook;
       readonly clocksDue: boolean;
+      readonly field?: FieldNow;
       readonly agent?: AgentNow;
     }
   /** The reading of a chat off screen, taken at each draw: whether it is on screen, with the agent's status once it is. */

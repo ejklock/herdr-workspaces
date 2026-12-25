@@ -1,14 +1,15 @@
 // The chat view's root program: the session's changes arrive as the source `session`, the shared composer's as the source
 // `composer` and the composer's text field's events as the source `field`; the store of the pictures' source is kept as a
-// source of its own, and the host's "focus" commands are a source too. Ticks of their own look at the main scroll area,
-// the focus and the panes, have the completion menu follow the field's caret and, once the chat is laid out, watch the
-// agent's status for the request card and the running pill and, in a pane opened for a sub-agent, look for it. Read at each
+// source of its own, and the host's "focus" commands are a source too. One tick looks at the main scroll area, the focus
+// and the panes, the field's caret for the completion menu and, once the chat is laid out, the agent's status for the
+// request card and the running pill; in a pane opened for a sub-agent it looks for it in the conversation too. Read at each
 // draw: what the chat sees, what its field holds, the rows of the messages not yet shown, what the view of a sub-agent and
 // the pictures of a frame are about to show, and what the drawing shows of the app, which is also read as the pane opens.
 // The agent programs Herdr knows and the local machines are asked for as the pane opens. The view is given to it and not
 // imported, so its tests run with no kit.
 import { reading, type Drawn, type Program, type SourceSub, type Sub, type TickSub } from "@herdr-ade/view-program";
 import type { ImageSource } from "#chat-view/images.ts";
+import { LookPace, type Glance } from "#chat-view/look-pace.ts";
 import type { PendingMessage } from "#chat-view/pending.ts";
 import type { Disclosure } from "#chat-view/rows.ts";
 import type { SessionState } from "#chat-view/session.ts";
@@ -23,6 +24,7 @@ import {
   type Msg,
   type Seen,
 } from "#ui/conversation/model.ts";
+import { settled } from "#ui/conversation/settled.ts";
 import { update } from "#ui/conversation/update.ts";
 import type { FramedPictures } from "#ui/images/model.ts";
 import type { PaneLook } from "#ui/own-pane/model.ts";
@@ -30,35 +32,21 @@ import type { ScrollLook } from "#ui/scroll/model.ts";
 import type { SubAgentDrawn } from "#ui/sub-agent/model.ts";
 
 /**
- * How often the scroll area is looked at, to pin it to the newest row and to see when the top is reached, and with it the
- * focus and the panes, from which the copy learns its pane, and the words that move with the clock, for their small views.
+ * How often a chat on screen looks at what no message of the host says: the scroll area, to pin it to the newest row and to
+ * see when the top is reached; the focus and the panes, from which the copy learns its pane; the words that move with the
+ * clock, for their small views; the field's caret, which the completion menu follows; and the agent's status, for the
+ * request card, whose adapter reads the screen only when due, and for the running pill with its own Done time.
+ *
+ * While the chat is settled the tick only takes a glance, and looks in full when the glance moved or `SETTLED_LOOK_MS`
+ * passed. Measured in Herdr 0.1.21 with one chat at rest: the full look ten times a second takes 9 ms of the main thread each
+ * second and the glance 2, while one that also reads the status and the text takes 6, so a glance reads little.
  */
-export const SCROLL_POLL_MS = 100;
-
-/** Names the tick of that look among the program's subscriptions. */
-const SCROLL_TICK = "scroll";
-
-/** How often the completion menu follows the field, which tells the program of an edit but not of a caret that moved. */
-export const MENU_FOLLOW_MS = 100;
+export const ON_SCREEN_LOOK_MS = 100;
 
 /**
- * How often the agent's status is looked at, which no message of the host says: the request card shows once the agent
- * waits for the person and asks for a read of its screen at each look, of which its adapter makes one only when due, and
- * the running pill follows the status and its own Done time.
- */
-export const AGENT_WATCH_MS = 100;
-
-/** Names the tick of that watch among the program's subscriptions. */
-const WATCH_TICK = "agentWatch";
-
-/** How often a pane opened for a sub-agent looks for it in the main conversation. */
-export const PINNED_WATCH_MS = 100;
-
-/**
- * How often a chat looks at all of this while its pane is off screen, in another tab or behind a hidden window: in one tick,
- * since each one wakes the app, and with no look at the caret, which moves in no hidden field. The draw that brings the pane
- * back starts the frequent ticks again. It is less than the second without a look after which the other copies take the
- * pane's claim for one of a copy that is gone.
+ * How often a chat looks at all of this while its pane is off screen, in another tab or behind a hidden window, but for the
+ * caret, which moves in no hidden field. The draw that brings the pane back starts the frequent ticks again. It is less than
+ * the second without a look after which the other copies take the pane's claim for one of a copy that is gone.
  */
 export const OFF_SCREEN_LOOK_MS = 500;
 
@@ -80,21 +68,25 @@ export type ConversationHost = {
   readonly macOS: boolean;
   /** Reads what decides the field's text and placeholder, and what the field is now. */
   readonly fieldSeen: (model: Model) => FieldSeen;
-  /** The main scroll area, looked at on each tick of the scroll's watch. */
+  /** The main scroll area, looked at on each tick. */
   readonly scroll: { readonly look: () => ScrollLook };
-  /** Reads the focus, the chat panes and the shared claims, at each tick of the scroll's watch. */
+  /** Reads the focus, the chat panes and the shared claims, at each tick. */
   readonly pane: () => PaneLook;
   /** Whether the pane is on screen, read at each draw of a chat last seen off it. */
   readonly onScreen: () => boolean;
-  /** Looks at the agents for the messages queued behind a turn, at each tick of the scroll's watch; it never throws. */
+  /** Looks at the agents for the messages queued behind a turn, at each tick; it never throws. */
   readonly lookAtQueue: () => void;
-  /** Whether the last draw's words that move with the clock are not the ones that have a small view, at each such tick. */
+  /** Whether the last draw's words that move with the clock are not the ones that have a small view, at each tick. */
   readonly clocksDue: () => boolean;
   /** Reads the messages sent that the conversation of this model does not show yet, as the clock judges them now. */
   readonly pending: (model: Model) => readonly PendingMessage[];
-  /** Reads what the field is now, with the time, at each tick of the completion menu's follow. */
+  /** Reads whether the chat was drawn, the focus and what moves with no draw, at each tick of a settled chat. */
+  readonly glance: () => Glance;
+  /** The local time, in milliseconds since the epoch. */
+  readonly now: () => number;
+  /** Reads what the field is now, with the time, at each look on screen. */
   readonly fieldNow: () => FieldNow;
-  /** Reads what decides the agent's status now, with the time, at each tick of its watch. */
+  /** Reads what decides the agent's status now, with the time, at each tick of a chat laid out. */
   readonly agentNow: () => AgentNow;
   /** Reads what a draw of this state shows of the sub-agent's view; undefined while it shows none of that sub-agent. */
   readonly subAgentDrawn: (session: SessionState, callId: string) => SubAgentDrawn | undefined;
@@ -138,6 +130,36 @@ export function pinnedBy(props: unknown): string | undefined {
   return nameOf(typeof props === "object" && props !== null && "subAgent" in props ? props.subAgent : undefined);
 }
 
+/** What a full look reads of the host: no field off screen, and no list of the app for a copy never drawn, which has no card to move. */
+const fullLook = (host: ConversationHost, { onScreen, laidOut }: Pick<Model, "onScreen" | "laidOut">): Msg => ({
+  type: "look",
+  scroll: host.scroll.look(),
+  pane: host.pane(),
+  clocksDue: host.clocksDue(),
+  ...(onScreen && { field: host.fieldNow() }),
+  ...(laidOut && { agent: host.agentNow() }),
+});
+
+/**
+ * The one tick of the chat. A tick that runs keeps what it reads and how often while its key stays, so each way to look has
+ * a key of its own.
+ */
+function lookTick(host: ConversationHost, pace: LookPace, model: Model): TickSub<Msg> {
+  // The tick outlives the model it was made for, so it keeps what it needs of it and not the conversation.
+  const { onScreen, laidOut } = model;
+  const rests = settled(model);
+  const place = `${onScreen ? "" : ".offScreen"}${laidOut ? "" : ".notLaidOut"}`;
+  return {
+    key: `look${place}${rests ? ".settled" : ""}`,
+    kind: "tick",
+    ms: onScreen ? ON_SCREEN_LOOK_MS : OFF_SCREEN_LOOK_MS,
+    toMsg: () => {
+      host.lookAtQueue();
+      return rests && !pace.due(host.glance(), host.now()) ? undefined : fullLook(host, { onScreen, laidOut });
+    },
+  };
+}
+
 /** How the program is drawn: its view, and what each draw is made through. */
 export type Drawing<Handles> = {
   readonly view: (model: Model, handles: Handles, dispatch: (msg: Msg) => void) => Drawn;
@@ -155,34 +177,7 @@ export function conversationProgram<Handles>(
   host: ConversationHost,
   { view, handles }: Drawing<Handles>,
 ): Program<Model, Msg, Command, Handles> {
-  const followMenu: TickSub<Msg> = {
-    key: "menuFollow",
-    kind: "tick",
-    ms: MENU_FOLLOW_MS,
-    toMsg: (): Msg => ({ type: "watch", watch: { of: "menu", field: host.fieldNow() } }),
-  };
-  const watchAgent: TickSub<Msg> = {
-    key: WATCH_TICK,
-    kind: "tick",
-    ms: AGENT_WATCH_MS,
-    toMsg: (): Msg => ({ type: "watch", watch: { of: "agent", ...host.agentNow() } }),
-  };
-  const look = (): Extract<Msg, { type: "look" }> => {
-    host.lookAtQueue();
-    return { type: "look", scroll: host.scroll.look(), pane: host.pane(), clocksDue: host.clocksDue() };
-  };
-  const watchScroll: TickSub<Msg> = {
-    key: SCROLL_TICK,
-    kind: "tick",
-    ms: SCROLL_POLL_MS,
-    toMsg: look,
-  };
-  const watchOffScreen = ({ laidOut }: Model): TickSub<Msg> => ({
-    key: "offScreen",
-    kind: "tick",
-    ms: OFF_SCREEN_LOOK_MS,
-    toMsg: () => (laidOut ? { ...look(), agent: host.agentNow() } : look()),
-  });
+  const pace = new LookPace();
   let draws = 0;
   // Numbered, so that every draw is told, also one that shows what the last did: the update knows what was drawn before.
   const drawnReading = (session: SessionState, callId: string): Sub<Msg> =>
@@ -191,20 +186,6 @@ export function conversationProgram<Handles>(
       () => ({ draw: (draws += 1), drawn: host.subAgentDrawn(session, callId) }),
       ({ drawn }): Msg => ({ type: "subAgent", msg: drawn && { type: "drawn", ...drawn } }),
     );
-  const watchPinned: TickSub<Msg> = {
-    key: "pinnedWatch",
-    kind: "tick",
-    ms: PINNED_WATCH_MS,
-    toMsg: (): Msg => ({ type: "watch", watch: { of: "pinned" } }),
-  };
-  // Wanted once the chat is laid out: a copy never drawn reads no list of the app for them and moves no card.
-  const agentTicks = ({ laidOut, subAgent: { pinned } }: Model): TickSub<Msg>[] =>
-    laidOut ? [watchAgent, ...(pinned === undefined ? [] : [watchPinned])] : [];
-  const tickSubs = (model: Model): Sub<Msg>[] => {
-    if (model.onScreen) return [watchScroll, followMenu, ...agentTicks(model)];
-    const pinned: TickSub<Msg> = { ...watchPinned, key: "pinned.offScreen", ms: OFF_SCREEN_LOOK_MS };
-    return [watchOffScreen(model), ...(model.subAgent.pinned === undefined ? [] : [pinned])];
-  };
   // Only a chat on screen is drawn, so the first draw of one last seen off it is how it learns that it is back.
   const screenSubs = ({ onScreen }: Model): Sub<Msg>[] =>
     onScreen
@@ -250,7 +231,7 @@ export function conversationProgram<Handles>(
       host.composer,
       host.field,
       host.focusCommands,
-      ...tickSubs(model),
+      lookTick(host, pace, model),
       ...screenSubs(model),
       reading(
         "seen",

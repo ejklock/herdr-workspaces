@@ -38,3 +38,13 @@ describe("whether the sub-agent's view had the keyboard when a draw left it out"
     });
   }
 });
+
+describe("the draws of the frame", () => {
+  it("are counted, one that shows the same model too, which a glance between two looks goes by", () => {
+    const frame = new DrawnFrame();
+    assert.equal(frame.draws, 0);
+    frame.begin(initialModel, () => undefined, false);
+    frame.begin(initialModel, () => undefined, false);
+    assert.equal(frame.draws, 2);
+  });
+});

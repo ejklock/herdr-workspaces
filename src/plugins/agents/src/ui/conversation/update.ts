@@ -27,13 +27,13 @@ import type {
   AppMsg,
   AppSeen,
   Command,
+  FieldNow,
   KeyboardMsg,
   Model,
   Msg,
   Seen,
   SeenAgent,
   SeenRow,
-  WatchTick,
 } from "#ui/conversation/model.ts";
 import type { ImagesMsg } from "#ui/images/model.ts";
 import { updateImages } from "#ui/images/update.ts";
@@ -244,7 +244,7 @@ function pillAfter(model: Model, look: PillLook): Model {
 }
 
 /**
- * A tick of the agent's watch. The status is the one of the terminal the card acts for: the request card looks at an
+ * A look at the agents. The status is the one of the terminal the card acts for: the request card looks at an
  * agent that waits for the person, with its conversation, and at none else; the pill follows whatever the status is.
  */
 function agentStep(model: Model, { held, lists, at }: AgentNow): Step {
@@ -266,7 +266,7 @@ function subAgentStep(model: Model, msg: SubAgentMsg | undefined): Step {
   return [subAgent === model.subAgent ? model : { ...model, subAgent }, commands];
 }
 
-/** A tick of the watch of a pane opened for a sub-agent: whether the conversation names it, and what lies before. */
+/** A look in a pane opened for a sub-agent: whether the conversation names it, and what lies before. */
 function pinnedStep(model: Model): Step {
   const { session, subAgent } = model;
   if (session.kind !== "conversation" || subAgent.pinned === undefined) return [model, []];
@@ -274,18 +274,10 @@ function pinnedStep(model: Model): Step {
   return subAgentStep(model, { type: "watch", found, earlier: session.earlier });
 }
 
-/** A tick of a watch, joined with the model. */
-function watchStep(model: Model, tick: WatchTick): Step {
-  switch (tick.of) {
-    case "menu": {
-      const chat = { shown: shownTerminal(model)?.terminal, conversation: model.session.kind === "conversation" };
-      return composerStep(model, { type: "menuFollow", seen: menuSeenOf(chat, tick.field) });
-    }
-    case "agent":
-      return agentStep(model, tick);
-    case "pinned":
-      return pinnedStep(model);
-  }
+/** A look at the field, which the completion menu follows: an edit tells the program, a caret that moved does not. */
+function menuStep(model: Model, field: FieldNow): Step {
+  const chat = { shown: shownTerminal(model)?.terminal, conversation: model.session.kind === "conversation" };
+  return composerStep(model, { type: "menuFollow", seen: menuSeenOf(chat, field) });
 }
 
 /** The pictures' part of the program takes the message; none takes nothing. */
@@ -434,16 +426,20 @@ function leftItsPane({ keyboard, ownPane: { own } }: Model, { focused, terminalI
 /**
  * A tick's look: the pane's part takes what it read of the focus and the panes first, which may end the ask that waits
  * for the keyboard, then the look's time may give up the keyboard on its way, then the scroll's part takes the main area
- * and the sub-agent's the area of its view. Whether the pane is on screen says how often the next looks come.
+ * and the sub-agent's the area of its view. Whether the pane is on screen says how often the next looks come. The menu,
+ * the card with the pill and the pane opened for a sub-agent take theirs last.
  */
-function lookStep(model: Model, { pane, scroll, clocksDue, agent }: Extract<Msg, { type: "look" }>): Step {
+function lookStep(model: Model, { pane, scroll, clocksDue, field, agent }: Extract<Msg, { type: "look" }>): Step {
   const [held, asked] = paneStep(model, { type: "look", look: pane });
   const kept = leftItsPane(held, pane) ? wantEnded(held) : held;
   const [followed, commands] = scrollStep(landingAt(kept, pane.now), { type: "look", look: scroll });
   const [next] = subAgentStep(followed, { type: "look", area: scroll.subAgentArea });
   const placed = next.onScreen === pane.onScreen ? next : { ...next, onScreen: pane.onScreen };
-  const [watched, asks] = agent === undefined ? [placed, []] : agentStep(placed, agent);
-  return [watched, [...asked, ...commands, ...asks, ...(clocksDue ? [{ type: "clocks.settle" } as const] : [])]];
+  const [completed, lists] = field === undefined ? [placed, []] : menuStep(placed, field);
+  const [watched, asks] = agent === undefined ? [completed, []] : agentStep(completed, agent);
+  const [found, pages] = pinnedStep(watched);
+  const settle: readonly Command[] = clocksDue ? [{ type: "clocks.settle" }] : [];
+  return [found, [...asked, ...commands, ...lists, ...asks, ...pages, ...settle]];
 }
 
 /** A draw of a chat last seen off screen: back on it, the draw shows the agent's status as it is now, not as last watched. */
@@ -461,12 +457,12 @@ function sessionChangedStep(model: Model, state: SessionState): Step {
 }
 
 /**
- * What is sent to parts of the program: the input card's, the request card's, a tick of the watches, the sub-agent's,
- * the pictures', the scroll's, the pane's or the keyboard asks', and a tick's look, which is the pane's and the scroll's.
+ * What is sent to parts of the program: the input card's, the request card's, the sub-agent's, the pictures', the
+ * scroll's, the pane's or the keyboard asks', and a tick's look, which most of them take a part of.
  */
 type PartMsg = Extract<
   Msg,
-  { type: "composer" | "request" | "watch" | "subAgent" | "images" | "scroll" | "pane" | "keyboard" | "look" }
+  { type: "composer" | "request" | "subAgent" | "images" | "scroll" | "pane" | "keyboard" | "look" }
 >;
 
 function partStep(model: Model, msg: PartMsg): Step {
@@ -475,8 +471,6 @@ function partStep(model: Model, msg: PartMsg): Step {
       return composerStep(model, msg.msg);
     case "request":
       return requestStep(model, msg.msg);
-    case "watch":
-      return watchStep(model, msg.watch);
     case "subAgent":
       return namedSubAgentStep(model, msg.msg);
     case "images":

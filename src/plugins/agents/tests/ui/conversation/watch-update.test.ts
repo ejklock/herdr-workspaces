@@ -1,16 +1,17 @@
-// The terminal the card acts for, and what the root program makes of its watches, whose ticks carry only what the host
-// says now (what the field holds, the app's lists, the time): the completion menu's, the agent's, which is the request
-// card's and the running pill's in one, and that of a pane opened for a sub-agent. Then which of them a copy wants.
+// The terminal the card acts for, and what the root program makes of a tick's look, which carries only what the host says
+// now (what the field holds, the app's lists, the time), for the completion menu, for the request card and the running
+// pill, and for a pane opened for a sub-agent. Then the one tick a copy wants, and what its look reads.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { Turn } from "@herdr-ade/agent-port";
+import type { TickSub } from "@herdr-ade/view-program";
 import type { SessionState } from "#chat-view/session.ts";
 import type { AgentRow, Status, StatusLists } from "#chat-view/state.ts";
 import { initialModel, type FieldNow, type Model, type Msg, type SeenRow } from "#ui/conversation/model.ts";
-import type { ConversationHost } from "#ui/conversation/program.ts";
+import { OFF_SCREEN_LOOK_MS, ON_SCREEN_LOOK_MS, type ConversationHost } from "#ui/conversation/program.ts";
 import { cardTerminalOf, menuSeenOf, shownTerminal } from "#ui/conversation/target.ts";
 import { update } from "#ui/conversation/update.ts";
-import { programDrawnBy, restingAgent } from "./resting-field.ts";
+import { lookWith, programDrawnBy, restingAgent } from "./resting-field.ts";
 
 const row = (address: string): SeenRow => ({ address, status: "idle", program: undefined });
 
@@ -102,7 +103,7 @@ describe("what the completion menu follows", () => {
   });
 
   it("reaches the menu at a tick with the terminal the model shows", () => {
-    const tick: Msg = { type: "watch", watch: { of: "menu", field: field() } };
+    const tick: Msg = lookWith({ field: field() });
     const [followed] = update(chatOf("t1"), tick);
     assert.notStrictEqual(followed, chatOf("t1"));
     assert.deepEqual(
@@ -137,12 +138,9 @@ const listing = (...agents: AgentRow[]): StatusLists => ({
   terminals: agents.map(({ address }) => ({ address })),
 });
 
-const agentTick = (lists: StatusLists, held?: string): Msg => ({
-  type: "watch",
-  watch: { of: "agent", held, lists, at: 1000 },
-});
+const agentTick = (lists: StatusLists, held?: string): Msg => lookWith({ agent: { held, lists, at: 1000 } });
 
-describe("a tick of the agent's watch", () => {
+describe("a look at the agent's status", () => {
   const TURNS = [{ id: "turn-1" }] as unknown as readonly Turn[];
   const talking = (terminal: string): Model => chatOf(terminal, { session: { ...CONVERSATION, turns: TURNS } });
 
@@ -189,8 +187,8 @@ describe("a tick of the agent's watch", () => {
   });
 });
 
-describe("a tick of the watch of a pane opened for a sub-agent", () => {
-  const tick: Msg = { type: "watch", watch: { of: "pinned" } };
+describe("a look in a pane opened for a sub-agent", () => {
+  const tick: Msg = lookWith();
   const pinnedTo = (callId: string | undefined, over: Partial<typeof CONVERSATION> = {}): Model => ({
     ...chatOf("t1", { session: { ...CONVERSATION, ...over } }),
     subAgent: { ...initialModel.subAgent, shown: callId, pinned: callId },
@@ -209,29 +207,46 @@ describe("a tick of the watch of a pane opened for a sub-agent", () => {
   });
 });
 
-describe("the watches a copy wants", () => {
-  const ticksOf = (model: Model): string[] => {
-    const host = { ...restingAgent, session: { key: "s", kind: "source" }, composer: { key: "c", kind: "source" } };
-    const wanted = programDrawnBy({
-      ...host,
-      field: { key: "f", kind: "source" },
-    } as unknown as ConversationHost).subscriptions(model);
-    return wanted.flatMap((sub) => {
-      if (sub.kind !== "tick") return [];
-      const msg = sub.toMsg();
-      return [msg.type === "watch" ? msg.watch.of : msg.type];
+describe("the tick a copy wants", () => {
+  const source = { kind: "source" };
+  const { subscriptions } = programDrawnBy({
+    ...restingAgent,
+    session: source,
+    composer: source,
+    field: source,
+  } as unknown as ConversationHost);
+  const ticks = (model: Model): TickSub<Msg>[] => subscriptions(model).filter((sub) => sub.kind === "tick");
+  /** Each tick the model wants: how often it looks, and what its look read beside the scroll and the panes. */
+  const ticksOf = (model: Model): (readonly [number, ...string[]])[] =>
+    ticks(model).map(({ ms, toMsg }) => {
+      const msg = toMsg();
+      assert.equal(msg.type, "look");
+      return [ms, ...["field", "agent"].filter((read) => read in msg)];
     });
-  };
+  const laidOut = { ...initialModel, laidOut: true };
+  const pinned = { ...initialModel.subAgent, shown: "call-1", pinned: "call-1" };
 
-  it("are the scroll's and the menu's alone before it is laid out, so that it reads no list", () => {
-    const pinned = { ...initialModel.subAgent, shown: "call-1", pinned: "call-1" };
-    assert.deepEqual(ticksOf({ ...initialModel, subAgent: pinned }), ["look", "menu"]);
+  it("is one on screen, that reads the field and the agents, in a pane opened for a sub-agent too", () => {
+    assert.deepEqual(ticksOf(laidOut), [[ON_SCREEN_LOOK_MS, "field", "agent"]]);
+    assert.deepEqual(ticksOf({ ...laidOut, subAgent: pinned }), [[ON_SCREEN_LOOK_MS, "field", "agent"]]);
   });
 
-  it("are the agent's too once it is laid out, and the sub-agent's in a pane opened for one", () => {
-    const laidOut = { ...initialModel, laidOut: true };
-    assert.deepEqual(ticksOf(laidOut), ["look", "menu", "agent"]);
-    const pinned = { ...initialModel.subAgent, shown: "call-1", pinned: "call-1" };
-    assert.deepEqual(ticksOf({ ...laidOut, subAgent: pinned }), ["look", "menu", "agent", "pinned"]);
+  it("reads no list of the app before the copy is laid out", () => {
+    assert.deepEqual(ticksOf(initialModel), [[ON_SCREEN_LOOK_MS, "field"]]);
+    assert.deepEqual(ticksOf({ ...initialModel, onScreen: false }), [[OFF_SCREEN_LOOK_MS]]);
+  });
+
+  it("is one off screen, less often, that reads no field", () => {
+    assert.deepEqual(ticksOf({ ...laidOut, onScreen: false }), [[OFF_SCREEN_LOOK_MS, "agent"]]);
+    assert.deepEqual(ticksOf({ ...laidOut, onScreen: false, subAgent: pinned }), [[OFF_SCREEN_LOOK_MS, "agent"]]);
+  });
+
+  // A tick that runs keeps what it reads and how often while its key stays.
+  it("has another name for each way to look, so that a change of way starts the new one", () => {
+    const ways = [true, false].flatMap((onScreen) => [true, false].map((out) => ({ onScreen, laidOut: out })));
+    assert.equal(
+      new Set(ways.flatMap((way) => ticks({ ...initialModel, ...way }).map(({ key }) => key))).size,
+      ways.length,
+    );
   });
 });
