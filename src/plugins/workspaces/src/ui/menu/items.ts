@@ -2,14 +2,7 @@
 // is the live terminal list, `git` the space's checkout kind.
 import { FOCUS_COMMAND } from "#kernel/focus.ts";
 import { newSpaceArgs, newSpaceOffersFolder } from "#kernel/new-space.ts";
-import {
-  canMoveSpace,
-  spaceGroup,
-  workspaceGroups,
-  type SpaceRef,
-  type Store,
-  type Workspace,
-} from "#kernel/store.ts";
+import { canMoveSpace, spaceGroup, workspaceGroups, type SpaceRef, type Store, type Workspace } from "#kernel/store.ts";
 
 /** What a space's checkout is: a repo's own ("main"), a linked worktree ("linked"), or neither (null). */
 export type Checkout = "main" | "linked" | null;
