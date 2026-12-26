@@ -1,6 +1,6 @@
 // What the sidebar's Files and Changes views read of the focus: the focused pane and the shown space, with a chat pane read as the
 // terminal it stands in for.
-import { parseChatPanePairs } from "@herdr-ade/kernel";
+import { parseChatFolders, parseChatPanePairs } from "@herdr-ade/kernel";
 
 type Focus = {
   readonly space: string;
@@ -24,6 +24,8 @@ export type PlaceReads = {
   readonly spaces: readonly Space[];
   /** What the chat toggle shared under `CHAT_PANES_SHARED`; anything but a list of pairs names no chat. */
   readonly chatPanes: unknown;
+  /** What the chats shared under `CHAT_FOLDERS_SHARED`; anything but a list of pairs tells no folder. */
+  readonly chatFolders: unknown;
   /** Herdr's terminals; asked only while a mod pane has the focus, since a view is drawn again when they change. */
   readonly terminals: () => readonly Readonly<Record<string, unknown>>[];
 };
@@ -39,12 +41,16 @@ export type FocusedPlace = {
 
 type Behind = { readonly address: string; readonly cwd: string };
 
-/** The terminal behind each chat pane, for the terminals that have a folder. */
-function terminalsBehind({ chatPanes, terminals }: PlaceReads): Map<string, Behind> {
+/**
+ * The terminal behind each chat pane, for the terminals that have a folder: the one the chat told its agent works in, else the one the
+ * terminal was opened in, which is all Herdr's list knows.
+ */
+function terminalsBehind({ chatPanes, chatFolders, terminals }: PlaceReads): Map<string, Behind> {
+  const told = parseChatFolders(chatFolders);
   const cwds = new Map(terminals().map((row) => [row["address"], row["cwd"]]));
   return new Map(
     parseChatPanePairs(chatPanes).flatMap(([pane, address]) => {
-      const cwd = cwds.get(address);
+      const cwd = cwds.has(address) ? told.get(address) || cwds.get(address) : undefined;
       return typeof cwd === "string" && cwd !== "" ? [[pane, { address, cwd }] as const] : [];
     }),
   );

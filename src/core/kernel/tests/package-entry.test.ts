@@ -4,6 +4,7 @@ import * as byPackageName from "@herdr-ade/kernel";
 import * as byOwnAlias from "#kernel/index.ts";
 
 const EXPORTS = new Set([
+  "CHAT_FOLDERS_SHARED",
   "CHAT_PANES_SHARED",
   "LAST_FILES_SHARED",
   "LogWriter",
@@ -12,8 +13,10 @@ const EXPORTS = new Set([
   "lastFileOf",
   "localMachines",
   "machineToReach",
+  "parseChatFolders",
   "parseChatPanePairs",
   "shownAgentStatus",
+  "withChatFolder",
   "withLastFile",
   "withoutLastFile",
 ]);

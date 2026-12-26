@@ -42,6 +42,7 @@ const failingLink = (): SessionLink =>
     adapterFor: () => adapter,
     exec: async () => ({ code: 0, stdout: "", stderr: "" }),
     clock: { now: () => 0, sleep: () => never<void>() },
+    worksIn: () => undefined,
   });
 
 const T1: ShownTerminal = { terminal: "t1", machine: null, local: true, programKey: "claude", turn: 1 };

@@ -180,6 +180,8 @@ type Harness = {
   /** Makes every conversation the adapter makes throw when it is fed lines. */
   faults: ConversationFaults;
   changes: () => number;
+  /** What the session told of where each terminal's agent works, in order. */
+  worksIn: [terminal: string, folder: string][];
   /** What `hc get` answers for each terminal; a function is called on each ask. */
   hcAnswer: { turn: number; fail: boolean; foreground: unknown };
   /** What the binder answers for each session; the next call's answer. */
@@ -223,6 +225,7 @@ function harness(subAgents?: SubAgentSource): Harness {
   const conversations: FakeConversation[] = [];
   const faults: ConversationFaults = {};
   let changed = 0;
+  const worksIn: Harness["worksIn"] = [];
   const hcAnswer: Harness["hcAnswer"] = {
     turn: 1,
     fail: false,
@@ -277,6 +280,7 @@ function harness(subAgents?: SubAgentSource): Harness {
       return execAnswer.result;
     },
     clock,
+    worksIn: (terminal, folder) => void worksIn.push([terminal, folder]),
     changed: () => void (changed += 1),
   });
   return {
@@ -289,6 +293,7 @@ function harness(subAgents?: SubAgentSource): Harness {
     conversations,
     faults,
     changes: () => changed,
+    worksIn,
     hcAnswer,
     binding,
     openWith,
@@ -1014,6 +1019,7 @@ describe("what the chat says when there is no conversation to show", () => {
       }),
       exec: () => Promise.reject(new Error("no program was expected to run")),
       clock: h.clock,
+      worksIn: () => assert.fail("a folder was told"),
       changed: () => undefined,
     });
     session.observe(observation());
@@ -1458,6 +1464,7 @@ describe("what the composer's menu lists for the shown terminal", () => {
     assert.equal(h.session.folder(), "/work");
     h.session.observe(observation(null));
     assert.equal(h.session.folder(), undefined);
+    assert.deepEqual(h.worksIn, [["t7", "/work"]]);
   });
 
   it("gives no working folder when the description names none", async () => {
@@ -1471,6 +1478,7 @@ describe("what the composer's menu lists for the shown terminal", () => {
       h.hcAnswer.foreground = foreground;
       await following(h);
       assert.equal(h.session.folder(), undefined);
+      assert.deepEqual(h.worksIn, []);
     }
   });
 
@@ -1482,6 +1490,15 @@ describe("what the composer's menu lists for the shown terminal", () => {
     h.session.observe(observation({ turn: 2 }));
     await settle();
     assert.equal(h.session.folder(), "/work/sub");
+    assert.deepEqual(h.worksIn.at(-1), ["t7", "/work/sub"]);
+  });
+
+  it("tells no folder for a terminal that left the chat before Herdr answered", async () => {
+    const h = harness();
+    h.session.observe(observation());
+    h.session.observe(observation(null));
+    await settle();
+    assert.deepEqual(h.worksIn, []);
   });
 
   it("never reports a change when it lists", async () => {

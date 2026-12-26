@@ -1,5 +1,5 @@
 // Reads from Herdr where the focus is, for the sidebar's views that follow it.
-import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
+import { CHAT_FOLDERS_SHARED, CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import { runHost } from "#adapters/host.ts";
 import { focusedPlace, type FocusedPlace } from "#kernel/focused-place.ts";
 
@@ -14,5 +14,6 @@ export const readFocusedPlace = (): FocusedPlace =>
     panes: runHost({ verb: "panes" }),
     spaces: runHost({ verb: "spaces" }),
     chatPanes: runHost({ verb: "shared", key: CHAT_PANES_SHARED }),
+    chatFolders: runHost({ verb: "shared", key: CHAT_FOLDERS_SHARED }),
     terminals: () => runHost({ verb: "terminals" }),
   });

@@ -162,13 +162,16 @@ case $mode in
   herdr|pane|send|image|effect|host-probe|sidebar|composer|paste|requests|loops|engine|editor|chat-remote|idle)
     (cd "$REPO" && npm run emit --silent --workspace src/plugins/workspaces) || host_fails "the workspaces plugin did not emit" ;;
 esac
-# The editor's five mods are bundled the same way for the mode that installs them.
-if [ "$mode" = editor ]; then
-  (cd "$REPO" && npm run emit --silent --workspace src/plugins/editor) || host_fails "the editor plugin did not emit"
-fi
+# The editor's five mods are bundled the same way for the modes that install them.
+case $mode in
+  editor|sidebar)
+    (cd "$REPO" && npm run emit --silent --workspace src/plugins/editor) || host_fails "the editor plugin did not emit" ;;
+esac
 rm -rf "$SNAP"; mkdir -p "$SNAP"
 if [ -d "$REPO/build/workspaces" ]; then cp -R "$REPO/build/workspaces" "$SNAP/workspaces"; fi
-if [ "$mode" = editor ] && [ -d "$REPO/build/editor" ]; then cp -R "$REPO/build/editor" "$SNAP/editor"; fi
+case $mode in
+  editor|sidebar) if [ -d "$REPO/build/editor" ]; then cp -R "$REPO/build/editor" "$SNAP/editor"; fi ;;
+esac
 if [ -d "$REPO/build/agents/helper" ]; then cp -R "$REPO/build/agents/helper" "$SNAP/helper"; fi
 trap 'rm -rf "$SNAP"' EXIT
 rm -f "$LOCK"
