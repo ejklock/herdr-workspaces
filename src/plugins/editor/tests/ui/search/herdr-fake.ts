@@ -22,6 +22,8 @@ export const world = {
     solid_foreground: "#ffffff",
     surface: "#181818",
     border: "#2a2a2a",
+    accent: "#4499ff",
+    hover: "#303030",
   } as Record<string, string>,
   /** Answers one `exec`. */
   exec: (_call: ExecCall): Promise<ExecReply> | ExecReply => ({ code: 0, stdout: "", stderr: "" }),

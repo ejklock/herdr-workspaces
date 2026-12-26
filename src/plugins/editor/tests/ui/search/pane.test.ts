@@ -13,18 +13,22 @@
 // | the focused space     | mounted                | another space with another folder gets the focus                   | a search of the new folder starts at once                            |
 // | a click               | mounted                | a match, a file row                                                | the diff pane's targets once and a split; the file's matches fold    |
 // | replace all           | mounted                | the replace controls, a count, a cancel, a confirm                 | the question names the count; a cancel writes nothing; a confirm writes the file and searches again |
+// | the fields            | mounted                | the keyboard comes to a field and moves to the next one           | a filled box each; the accent on the one with the keyboard; the switches inside the query |
 // | another machine       | mounted                | a space on another machine, replace all confirmed                  | nothing is written and the note says why                             |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   byId,
+  callArgs,
   clickRow,
   drawn,
   elapse,
   fake,
   flip,
+  focusField,
   focusSpace,
   machine,
+  madeWith,
   mountSearch,
   press,
   resultRows,
@@ -382,6 +386,34 @@ describe("replace all", () => {
     await press(host, "replace-all");
     await press(host, "replace-confirm");
     assert.equal(fake.writes.length, 1);
+  });
+
+  it("fills each field's box, and gives the accent to the border of the one with the keyboard", async () => {
+    machine();
+    const host = await mountSearch();
+    const border = (id: string) => callArgs(byId(drawn(host), id), "border_color")?.[0];
+    const { raised, dim, accent } = fake.world.theme;
+    for (const id of ["search-query", "search-include", "search-exclude"]) {
+      assert.equal(callArgs(byId(drawn(host), id), "bg")?.[0], raised, id);
+      assert.equal(border(id), dim, id);
+    }
+    focusField(host, "search-query", true);
+    assert.equal(border("search-query"), accent);
+    // The host says that a field took the keyboard before it says that the other one lost it.
+    focusField(host, "search-include", true);
+    focusField(host, "search-query", false);
+    assert.deepEqual([border("search-query"), border("search-include")], [dim, accent]);
+    focusField(host, "search-include", false);
+    assert.equal(border("search-include"), dim);
+  });
+
+  it("holds the switches inside the field they change, and names the folder it searches", async () => {
+    machine();
+    focusSpace("/work/shop");
+    const host = await mountSearch();
+    const query = byId(drawn(host), "search-query");
+    for (const id of ["search-case", "search-word", "search-regex"]) assert.ok(query && madeWith(query, id), id);
+    assert.deepEqual(byId(drawn(host), "search-folder")?.children, ["shop"]);
   });
 
   it("opens and closes the replace controls with their toggle", async () => {

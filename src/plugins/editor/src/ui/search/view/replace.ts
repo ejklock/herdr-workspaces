@@ -81,20 +81,24 @@ export function replaceControls(view: ReplaceView, t: Colors): Element {
   return v_flex()
     .gap(6)
     .child(
-      h_flex()
-        .gap(4)
-        .items_center()
-        .child(inputBox("search-replace", field, t))
-        .child(
-          toggle(
-            "search-preserve-case",
-            "AB",
-            "Preserve case",
-            model.preserveCase,
-            (on) => dispatch({ type: "preserveCaseToggled", on }),
-            t,
-          ),
-        ),
+      inputBox(
+        {
+          id: "search-replace",
+          field,
+          focused: model.focused === "replace",
+          switches: [
+            toggle(
+              "search-preserve-case",
+              "AB",
+              "Preserve case",
+              model.preserveCase,
+              (on) => dispatch({ type: "preserveCaseToggled", on }),
+              t,
+            ),
+          ],
+        },
+        t,
+      ),
     )
     .when(totals.occurrences > 0, (el) =>
       el.child(
@@ -105,7 +109,8 @@ export function replaceControls(view: ReplaceView, t: Colors): Element {
             actionButton(
               {
                 id: "replace-match",
-                label: "Replace match",
+                label: "This match",
+                title: "Replace match",
                 enabled: selectedKind === "match" && canAct,
                 onClick: () => dispatch({ type: "replaceMatchAsked" }),
               },
@@ -116,7 +121,8 @@ export function replaceControls(view: ReplaceView, t: Colors): Element {
             actionButton(
               {
                 id: "replace-file",
-                label: "Replace in file",
+                label: "This file",
+                title: "Replace in file",
                 enabled: selectedKind !== undefined && canAct,
                 onClick: () => dispatch({ type: "replaceFileAsked" }),
               },
@@ -127,7 +133,8 @@ export function replaceControls(view: ReplaceView, t: Colors): Element {
             actionButton(
               {
                 id: "replace-all",
-                label: "Replace All",
+                label: "All files",
+                title: "Replace All",
                 enabled: canAct,
                 onClick: () => dispatch({ type: "replaceAllAsked" }),
               },

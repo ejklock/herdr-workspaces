@@ -2,7 +2,7 @@
 type: Issue
 title: The focus has a button in the title of the spaces
 description: The way into the focus showed only under the pointer; it now has a button of its own beside the +, and the footer no longer repeats the exit.
-status: open
+status: closed
 timestamp: 2026-12-26T16:18:34Z
 ---
 
@@ -29,4 +29,4 @@ The focus on one space was entered from an icon that shows only with the pointer
 
 ### Plan
 
-- S1: the button in the title, and the footer without "All spaces" | files: src/plugins/workspaces/, test/agents/, README.md | after: none
+- S1: the button in the title, and the footer without "All spaces" | files: src/plugins/workspaces/, test/agents/, README.md | after: none | proof: `src/plugins/workspaces/tests/ui/spaces/program.test.ts`, `src/plugins/workspaces/tests/ui/chrome/focus.test.ts`, and in Herdr 0.1.21 `sh test/agents/run.sh sidebar`

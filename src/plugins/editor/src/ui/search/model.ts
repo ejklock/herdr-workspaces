@@ -45,6 +45,8 @@ export type SearchModel = {
   readonly matchCase: boolean;
   readonly wholeWord: boolean;
   readonly regex: boolean;
+  /** The field that has the keyboard; none while no field of the panel has it. */
+  readonly focused: FieldName | undefined;
   readonly replaceOpen: boolean;
   readonly preserveCase: boolean;
   /** The focused space's folder and machine, none when it has no folder. */
@@ -123,6 +125,7 @@ export type SearchMsg =
   | { readonly type: "themeRead"; readonly theme: Theme }
   | { readonly type: "fieldChanged"; readonly field: FieldName; readonly text: string }
   | { readonly type: "fieldSubmitted"; readonly field: FieldName }
+  | { readonly type: "fieldFocused"; readonly field: FieldName; readonly on: boolean }
   | { readonly type: "optionToggled"; readonly option: OptionName; readonly on: boolean }
   | { readonly type: "preserveCaseToggled"; readonly on: boolean }
   | { readonly type: "replaceToggled"; readonly open: boolean }
@@ -177,6 +180,7 @@ const start = (): SearchModel => ({
   generation: 0,
   typing: 0,
   waiting: false,
+  focused: undefined,
   rows: new RowsCache(),
 });
 

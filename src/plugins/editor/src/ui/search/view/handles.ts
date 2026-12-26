@@ -40,6 +40,8 @@ export function makeSearchHandles(cx: AsyncContext): SearchHandles {
     const state = states[name];
     state.on("change", () => listeners[name]?.changed(state.value()));
     state.on("submit", () => listeners[name]?.submitted());
+    state.on("focus", () => listeners[name]?.focused(true));
+    state.on("blur", () => listeners[name]?.focused(false));
   }
   const fieldOf = (name: FieldName) => ({
     listen: (events: FieldEvents) => {

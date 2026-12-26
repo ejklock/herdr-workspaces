@@ -54,7 +54,7 @@ TEXT_POINT=(700 300)
 COMMIT_BOX=(94 553)
 COMMIT_BUTTON=(222 553)
 STAGE_ALL_BUTTON=(835 500)
-SEARCH_FIELD=(90 161)
+SEARCH_FIELD=(70 176)
 # The Spaces view button, and the focus button on the first space's card, shown under the pointer.
 SPACES_BUTTON=(156 77)
 FOCUS_BUTTON=(243 165)
@@ -68,7 +68,11 @@ LOCAL_BUTTON_AREA=56x20+1253+91
 REMOTE_BUTTON_AREA=56x20+1367+91
 CHANGES_ROW=164x22+36+216
 CHANGES_NEXT_ROW=164x22+36+244
-RESULTS_AREA=268x250+0+270
+RESULTS_AREA=268x250+0+290
+# The top edges of the search field and of the field under it, away from their round corners. A grey border has no colour.
+QUERY_EDGE=200x3+34+162
+INCLUDE_EDGE=200x3+34+196
+EDGE_PIXELS=150
 # A label's box holds at least this many dark pixels when the label is drawn (Save has about 52, Edit about 43) and none when
 # not. A row of a list holds at least this many. The results hold at least this many highlighted pixels for a short match
 # (about 980 for six letters).
@@ -391,6 +395,12 @@ return 0
 }
 unit "the file tree shows a new file created on disk" --needs "a space opens on the scratch repository" check_file_tree
 
+# field_has_accent <box>: true when a new shot holds at least EDGE_PIXELS coloured pixels in the box, the top edge of a field.
+field_has_accent() {
+  shot_now
+  [ "$(saturated_in "$SCRATCH/now.png" "$1")" -ge "$EDGE_PIXELS" ]
+}
+
 check_search() {
 clear_dialogs
 click_at "${SEARCH_BUTTON[@]}"
@@ -406,6 +416,13 @@ xdotool key ctrl+a
 xdotool type --delay 40 -- "$CMD_S_TEXT"
 wait_for "the search to draw the match" 30 matches_drawn "$MATCH_PIXELS" || fail "the search draws no match for $CMD_S_TEXT, which $REPO_DIR/a.txt holds"
 shot search-match
+# The field typed in has the accent at its border, and only while the window is the active one: with no window manager here,
+# that is the one with the keyboard.
+xdotool windowfocus "$WINDOW"
+click_at "${SEARCH_FIELD[@]}"
+wait_for "the accent at the border of the search field" 10 field_has_accent "$QUERY_EDGE" || fail "the search field shows no accent while it has the keyboard"
+field_has_accent "$INCLUDE_EDGE" && fail "a field without the keyboard shows the accent"
+shot search-focused
 return 0
 }
 unit "the search finds a typed text in a file" --needs "a typed change saved with cmd-s is on disk" check_search

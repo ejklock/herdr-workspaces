@@ -2,7 +2,7 @@
 type: Issue
 title: The branch has a line of its own on an agent's card
 description: The branch was cut to a few letters beside the space and the machine; it now has the whole width of the card, and no line when there is none.
-status: open
+status: closed
 timestamp: 2026-12-26T16:10:30Z
 ---
 
@@ -27,4 +27,4 @@ An agent's card put its space, machine and branch on one line. The machine and t
 
 ### Plan
 
-- S1: the branch on its own line in both card styles | files: src/plugins/workspaces/, test/agents/, README.md | after: none
+- S1: the branch on its own line in both card styles | files: src/plugins/workspaces/, test/agents/, README.md | after: none | proof: `src/plugins/workspaces/tests/ui/agents/program.test.ts`, and in Herdr 0.1.21 `sh test/agents/run.sh sidebar`
