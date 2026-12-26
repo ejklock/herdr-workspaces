@@ -14,6 +14,8 @@
 #   sidebar-task-dark.png       the task style in the dark appearance (`appearance` in the app's settings.json)
 #   sidebar-activity-dark.png  the activity style in the dark appearance (`agent_cards` written into settings.json)
 #   sidebar-done.png           after the turn ended, with the light appearance and the task style back
+#   chat-card-done.png          the agent shown as a chat, after a turn that ended with another tab shown
+#   chat-card-seen.png          the same after the chat was looked at
 # (menu-open.png, the whole screen with the menu open, settings-agent-cards*.png, the dialog before and after the
 # choice, and task-again.png, the noise shot, are kept beside them.)
 #   focus-before.png            two spaces, none in focus
@@ -53,6 +55,7 @@
 #     before the hover (the actions stayed in place of the time),
 #   - the activity card's bar does not move between three shots 0.3 s apart (it sweeps while the agent works),
 #   - a click on the card does not select the tab of the agent's pane,
+#   - the card of an agent shown as a chat does not say Done after a turn nobody looked at, or still says it after,
 #   - the card style row of the Agents section's menu does not open Settings > Look,
 #   - no click along the "Agent cards" option's row in Settings > Look keeps "activity", then "task", for the Workspaces
 #     layout in the app's settings.json,
@@ -133,6 +136,9 @@ FOCUS_NAME=(60 74)
 SECOND_PROJECT=(60 91)
 PERMISSION_PROMPT=$(node -p 'require("/agents/replies.json").requests.find(r => r.agent === "claude" && r.name === "permission").prompt')
 SIDEBAR_AREA=268x780+0+46
+# The name of the first group of the agents list, which the light theme writes in blue for "Done" and in grey for "Idle".
+GROUP_AREA=34x14+14+523
+DONE_PIXELS=20
 # The last line of the agent's task card (space, machine and branch), which nothing above it may draw over; and the end of
 # the line above it, where the time is.
 WHERE_AREA=248x18+14+592
@@ -702,6 +708,63 @@ shot sidebar-done "after the turn ended; hc reports $(status_of "$TERM_ID")"
   return 0
 }
 unit "Escape ends the held turn and the card says Done" --needs "Claude Code runs the held turn and the first tab is shown" check_turn_ends
+
+# turn_seen <terminal>: the last turn its agent finished and the last one a person looked at, like "7 6".
+turn_seen() {
+  hc get "$1" --json 2> /dev/null | node -e 'const { turn, labels } = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(turn, labels?.["herdr.seen"])'
+}
+
+# turn_past <terminal> <turn>: true once its agent finished a turn after that one.
+# shellcheck disable=SC2329 # called through wait_for
+turn_past() {
+  [ "$(turn_seen "$1" | cut -d' ' -f1)" -gt "$2" ] && not_working "$1"
+}
+
+# all_seen <terminal>: true once a person looked at the last turn its agent finished.
+# shellcheck disable=SC2329 # called through wait_for
+all_seen() {
+  [[ $(turn_seen "$1") =~ ^([0-9]+)\ ([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ]
+}
+
+# done_pixels <shot>: how many pixels of the first group's name are blue, as only "Done" is.
+done_pixels() {
+  convert "$SHOTS/$1.png" -crop "$GROUP_AREA" +repage -fx 'b-r>0.25?1:0' -format '%[fx:round(mean*w*h)]' info:
+}
+
+check_chat_card() {
+
+# --- An agent shown as a chat: its turn ends with another tab shown, then the chat is looked at.
+# A turn counts as looked at only in the active window, which here, with no window manager, is the one with the keyboard.
+local before blue
+xdotool windowfocus "$WINDOW"
+show_tab "$TAB"
+app_do chat.toggle > /dev/null 2>&1
+wait_for "a chat pane in the place of $TERM_ID" 20 chat_in_place_of "$TERM_ID" "$TAB" || harness_fails "the chat did not open"
+wait_for "the chat to mark the turns so far as looked at" 15 all_seen "$TERM_ID" || fails "the chat on screen left a turn as news: $(turn_seen "$TERM_ID")"
+show_tab "$HOME_TAB"
+before=$(turn_seen "$TERM_ID" | cut -d' ' -f1)
+hc send "$TERM_ID" -- "$PROMPT" > /dev/null 2>&1
+wait_for "the turn to end" 60 turn_past "$TERM_ID" "$before" || harness_fails "the turn did not end: hc reports $(status_of "$TERM_ID"), turns $(turn_seen "$TERM_ID")"
+sleep 2
+shot chat-card-done "a turn of the chat ended with another tab shown"
+blue=$(done_pixels chat-card-done)
+echo "chat card: $blue blue pixels in the group's name after the turn, turns $(turn_seen "$TERM_ID")"
+[ "$blue" -ge "$DONE_PIXELS" ] || fails "the card of the chat does not say Done after a turn nobody looked at ($blue blue pixels)"
+show_tab "$TAB"
+wait_for "the chat to mark the turn as looked at" 15 all_seen "$TERM_ID" || fails "the turn is still news after the chat was shown: $(turn_seen "$TERM_ID")"
+show_tab "$HOME_TAB"
+sleep 2
+shot chat-card-seen "the same chat after it was looked at"
+blue=$(done_pixels chat-card-seen)
+echo "chat card: $blue blue pixels in the group's name once looked at, turns $(turn_seen "$TERM_ID")"
+[ "$blue" -lt "$DONE_PIXELS" ] || fails "the card of the chat still says Done after it was looked at ($blue blue pixels)"
+show_tab "$TAB"
+app_do chat.toggle > /dev/null 2>&1
+wait_for "the terminal back in tab $TAB" 20 terminal_back_in "$TERM_ID" "$TAB" || fails "the chat did not turn back into the terminal"
+show_tab "$HOME_TAB"
+  return 0
+}
+unit "the card of an agent shown as a chat says Done until the chat is looked at" --needs "Escape ends the held turn and the card says Done" check_chat_card
 
 # focus_flag_is <true|off>: true when the window's shared state holds the focus switch that way.
 # shellcheck disable=SC2329 # called through wait_for

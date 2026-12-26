@@ -53,12 +53,14 @@ function toTerminal(terminal: ReturnType<typeof terminals>[number]): TerminalFac
     address: String(terminal["address"]),
     state: String(terminal["state"]),
     status: terminal["status"],
+    turn: terminal["turn"],
     parent: terminal["parent"],
     name: terminal["name"],
     template: terminal["template"],
     title: terminal["title"],
     program: terminal["program"],
     report: terminal["report"],
+    labels: terminal["labels"],
   };
 }
 

@@ -122,6 +122,16 @@ test("chat agents: an agent parked behind its chat pane is listed with its statu
   });
 });
 
+test("chat agents: a turn is done only until a person looks at it, and a failed agent needs the person", () => {
+  const statusOf = (extra) =>
+    withChatAgents([], [{ ...parkedTerminal, ...extra }], [chatPane], chatSpaces, [["p9", "t5"]]).map((a) => a.status);
+  const seen = (turn) => ({ labels: { "herdr.seen": turn } });
+  assert.deepEqual(statusOf({ status: "done", turn: 4, ...seen("3") }), ["done"]);
+  assert.deepEqual(statusOf({ status: "done", turn: 4, ...seen("4") }), ["idle"]);
+  assert.deepEqual(statusOf({ status: "idle", turn: 4, ...seen("3") }), ["done"]);
+  assert.deepEqual(statusOf({ status: "error", turn: 4, ...seen("4") }), ["blocked"]);
+});
+
 test("chat agents: an agent Herdr already lists is not listed twice", () => {
   const listed = [listedAgent("t5", "s1", "tab2", 2)];
   assert.deepEqual(addressesOf(withChatAgents(listed, [parkedTerminal], [chatPane], chatSpaces, [["p9", "t5"]])), [
