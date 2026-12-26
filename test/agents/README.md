@@ -183,7 +183,11 @@ its tab.
   before each click. Shots: `shots/pane-header-claude-<theme>.png` (the tab bar and Claude Code's
   header with its button), `pane-header-hover-<theme>.png` (the button hovered, tooltip showing),
   `pane-header-chat-<theme>.png` (the chat pane with its own header button), `pane-header-back-<theme>.png` (the
-  terminal back) and `pane-header-shell-<theme>.png` (the plain shell, no button), for `light` and `dark`.
+  terminal back) and `pane-header-shell-<theme>.png` (the plain shell, no button), for `light` and `dark`. While the
+  chat is shown, Claude Code's icon stays in its tab and in the pane's header, told by the pixels of its color; later, while
+  a held turn runs behind the chat, the tab's spinner turns from one shot to the next, and nothing in the tabs moves once
+  the turn is stopped, which the core then has as looked at (`herdr.seen`), since the chat was on screen in the focused
+  window.
   It then clicks "Show chat" again, which turns Claude Code's terminal pane into its chat pane, and waits until the chat's
   reader helper follows the transcript of the session Claude Code is writing (`reader-helper follow` in the process
   list). With the terminal parked it logs the `agents()` rows for it and saves `shots/sidebar-parked.png`; when a row

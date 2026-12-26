@@ -211,14 +211,15 @@ export function conversationProgram<Handles>(
     ...(model.session.kind === "conversation" ? [framedReading(model)] : []),
     ...(model.images.source === undefined ? [] : [host.images(model.images.source, model.images.generation)]),
   ];
-  const appMsg = (seen: AppSeen): Msg => ({ type: "app", seen });
   return {
     init: (props) => {
       const terminal = terminalNamedBy(props);
       // Read now and not at the first draw alone: the terminal may be parked by then, with no pane left to name its branch.
       // The machines another pane listed already let this one draw its terminal before its own listing answers.
       const born = { ...initialModel, terminal, macOS: host.macOS, local: host.local() };
-      const [opened] = update(born, appMsg(host.app(terminal)));
+      // Nothing is drawn yet, so no turn was looked at: the first draw's reading of the app says which is.
+      const [read] = update(born, { type: "app", seen: host.app(terminal) });
+      const opened = { ...read, lookedTurn: undefined };
       const [pinned, commands] = update(opened, { type: "subAgent", msg: { type: "pin", callId: pinnedBy(props) } });
       return [pinned, [...commands, { type: "app.programs" }, { type: "app.machines" }]];
     },
@@ -238,7 +239,12 @@ export function conversationProgram<Handles>(
         () => host.seen(model),
         (seen): Msg => ({ type: "seen", seen }),
       ),
-      reading("app", () => host.app(model.terminal), appMsg),
+      // Read with the turn looked at, so that a chat back on screen, which forgot it, looks at the same facts again.
+      reading(
+        "app",
+        () => ({ seen: host.app(model.terminal), looked: model.lookedTurn }),
+        ({ seen }): Msg => ({ type: "app", seen }),
+      ),
       // Taken before the view, so the row of a message just sent is in the same draw.
       reading(
         "pending",

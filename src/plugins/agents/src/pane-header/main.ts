@@ -8,12 +8,17 @@
 // It adds one button: the chat toggle's mod shares, under "chat.pane-buttons", a button for each pane that has one (a
 // terminal pane whose program the chat has an adapter for, and a chat pane the toggle opened), and the header draws it
 // and runs its command. Which pane gets a button, and what the command does, is the toggle's: the header only draws.
-import { View, div, svg, image } from "gpui-kit";
+// And a chat pane's header says the icon, the name and the status of the agent it stands in for, not the mod's name.
+import { View, div, svg } from "gpui-kit";
 import type { Color, Context, Element } from "gpui-kit";
 import { Button, h_flex } from "gpui-base";
-import { panes, props, run, theme, home, layout, shared } from "herdr";
-import type { PaneInfo, Program } from "herdr";
+import { panes, props, run, terminals, theme, home, layout, shared, window } from "herdr";
+import type { PaneInfo } from "herdr";
+import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
+import { chatTerminals, statusInFront } from "#chat/chat-terminals.ts";
 import { PANE_BUTTONS_SHARED, type PaneButton } from "#chat/pane-buttons.ts";
+import { drawProgramIcon } from "#ui/program-icon.ts";
+import { chatShown, paneShown } from "./shown.ts";
 
 /** The theme colors the header draws with. */
 type HeaderColors = Record<
@@ -56,21 +61,6 @@ function paneFrame(node: LayoutNode | null | undefined): PaneFrame | null {
 }
 
 /**
- * Draws a program's icon.
- *
- * @param {Program | null | undefined} program - The pane's program, which names the icon and whether it takes the text color.
- * @param {number} size - The icon's width and height.
- * @param {Color} color - The color a tinted icon takes.
- * @returns {Element | null} The icon, or null when the program has none.
- */
-function icon(program: Program | null | undefined, size: number, color: Color): Element | null {
-  if (!program?.icon) return null;
-  return program.tint
-    ? svg(program.icon).size(size).flex_none().text_color(color)
-    : image(program.icon).w(size).h(size).flex_none();
-}
-
-/**
  * Shortens a folder under the home folder to `~`.
  *
  * @param {string | null} cwd - The pane's folder.
@@ -80,17 +70,6 @@ function folder(cwd: string | null): string {
   if (!cwd) return "";
   const h = home();
   return cwd === h ? "~" : cwd.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
-}
-
-/**
- * Names a pane for its header: the name someone gave it, else the agent's or the shell's program name, else the
- * terminal's title, else the program's name, else "shell".
- *
- * @param {PaneInfo} p - The pane.
- * @returns {string} The name the header shows.
- */
-function paneName(p: PaneInfo): string {
-  return p.name || ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
 }
 
 /**
@@ -161,9 +140,10 @@ export default class Pane extends View {
     const t = theme() as HeaderColors;
     const p = this.me();
     if (!p) return div();
-    const name = paneName(p);
-    const pic = icon(p.program, 14, t.dim);
-    const st = p.status;
+    const behind = p.mod === undefined ? undefined : chatTerminals(shared(CHAT_PANES_SHARED), terminals).get(p.pane);
+    const { name, icon, status } = behind === undefined ? paneShown(p) : chatShown(p, behind);
+    // A header is drawn only while its pane is on screen, so the window alone says whether the person looks at the chat.
+    const st = behind === undefined ? status : statusInFront(status ?? undefined, window()?.active === true);
     const pane = p.pane;
     const bottom = headerAtBottom();
     const chat = chatButtonOf(pane);
@@ -184,7 +164,7 @@ export default class Pane extends View {
           cx.notify();
         })
         .on_click(() => run("pane.focus", { pane }))
-        .when(Boolean(pic), (el) => (pic ? el.child(pic) : el))
+        .when(icon !== undefined, (el) => (icon ? el.child(drawProgramIcon(icon, 14, t.dim)) : el))
         .child(div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).child(name))
         .child(div().flex_1().truncate().text_color(t.dim).child(folder(p.cwd)))
         .when(st === "working", (el) =>

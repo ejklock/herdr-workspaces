@@ -35,7 +35,11 @@ const chat = (over: Partial<Model> = {}): Model => ({
   app: {
     ...initialModel.app,
     status: "working",
-    row: { address: "t1", status: "working", program: { name: "Claude Code", key: "claude", agent: true } },
+    row: {
+      address: "t1",
+      status: "working",
+      program: { name: "Claude Code", key: "claude", agent: true, icon: undefined },
+    },
   },
   ...over,
 });

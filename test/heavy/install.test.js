@@ -37,13 +37,14 @@ function withoutSearch(text) {
 }
 const shippedLayout = withoutSearch(repoLayout);
 
-const agentMods = ["chat", "chat-view", "usage", "pane-header"];
+const agentMods = ["chat", "chat-view", "usage", "pane-header", "tab-bar"];
 // The agents plugin's mods that the layout names in a block of its own; the chat-view block is the hidden host copy, and the panes are split off at run time.
 const agentBlocks = ["chat", "chat-view", "usage"];
 
-// The layout text as an install with the agents plugin writes it: the panes' header on the plugin's clone of Herdr's
-// pane header, which adds the chat button.
-const withAgentsHeader = (text) => text.replace('"mod": "pane"', '"mod": "pane-header"');
+// The layout text as an install with the agents plugin writes it: the tab bar and the panes' header on the plugin's clones
+// of Herdr's, which show an agent shown as a chat as itself and add the chat button.
+const withAgentsMods = (text) =>
+  text.replace('"mod": "tabs"', '"mod": "tab-bar"').replace('"mod": "pane"', '"mod": "pane-header"');
 
 // The pane header mod the layout's main area names.
 const headerMod = (text) => nodeById(text, "main").content.pane.header.content.mod;
@@ -148,8 +149,8 @@ import { execFileSync } from "node:child_process";
 if (process.env.STUB_BUILD_FAILS) process.exit(1);
 writeFileSync("build-ran", "yes");
 const out = "../../../build/agents/mods/";
-execFileSync("sh", ["../../../bin/plugin/assemble", ".", "chat", "chat-view", "usage", "pane-header"]);
-for (const f of ["chat/main.js", "chat-view/main.js", "usage/main.js", "pane-header/main.js"]) {
+execFileSync("sh", ["../../../bin/plugin/assemble", ".", "chat", "chat-view", "usage", "pane-header", "tab-bar"]);
+for (const f of ["chat/main.js", "chat-view/main.js", "usage/main.js", "pane-header/main.js", "tab-bar/main.js"]) {
   mkdirSync(out + f.split("/").slice(0, -1).join("/"), { recursive: true });
   writeFileSync(out + f, "built " + f);
 }
@@ -227,6 +228,7 @@ function stubRepo({ layoutText = repoLayout, build = "node build.mjs", sources =
     ["mods/usage/mod.json", "{}"],
     ["mods/pane-header/mod.json", "{}"],
     ["mods/pane-header/split-right.svg", "<svg/>"],
+    ["mods/tab-bar/mod.json", "{}"],
   ]) {
     mkdirSync(join(agents, path, ".."), { recursive: true });
     writeFileSync(join(agents, path), text);
@@ -303,7 +305,7 @@ afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-test("with no flag the workspaces, chat, chat-view, usage, pane-header, browser, editor, editor-files, editor-changes, editor-diff and editor-search mods are copied as real folders each carrying its marker", () => {
+test("with no flag the workspaces, chat, chat-view, usage, pane-header, tab-bar, browser, editor, editor-files, editor-changes, editor-diff and editor-search mods are copied as real folders each carrying its marker", () => {
   const home = freshHome();
   const stub = stubRepo();
   const run = install(home, { installScript: stub.script });
@@ -314,6 +316,7 @@ test("with no flag the workspaces, chat, chat-view, usage, pane-header, browser,
     "chat-view",
     "usage",
     "pane-header",
+    "tab-bar",
     "browser",
     "editor",
     "editor-files",
@@ -347,6 +350,7 @@ test("with no flag the workspaces, chat, chat-view, usage, pane-header, browser,
   assert.ok(existsSync(join(home, "mods", "usage", "mod.json")));
   for (const file of ["main.js", "mod.json", "split-right.svg"])
     assert.ok(existsSync(join(home, "mods", "pane-header", file)), file);
+  for (const file of ["main.js", "mod.json"]) assert.ok(existsSync(join(home, "mods", "tab-bar", file)), file);
 });
 
 test("every installed mod folder holds one main.js and no sub-folder named for a mod's bundle", () => {
@@ -424,7 +428,7 @@ test("the installed layout puts the chat toggle, the usage and the chat host blo
   assert.deepEqual(
     bar.children.map((child) => [child.id, child.content.mod, child.size]),
     [
-      ["tabs", "tabs", { weight: 1 }],
+      ["tabs", "tab-bar", { weight: 1 }],
       ["chat-toggle", "chat", { px: 0 }],
       ["usage", "usage", { px: 0 }],
       ["chat-host", "chat-view", { px: 0 }],
@@ -521,7 +525,7 @@ test("a source layout without the pane header mod is refused before anything is 
   assertNothingWritten(home);
 });
 
-test("the installed layout swaps only the Files, Changes and Search mods to editor-files, editor-changes and editor-search, and the pane header to the agents plugin's pane-header", () => {
+test("the installed layout swaps only the Files, Changes and Search mods to editor-files, editor-changes and editor-search, and the tab bar and the pane header to the agents plugin's tab-bar and pane-header", () => {
   const home = freshHome();
   const run = install(home, { installScript: stubRepo().script });
   assert.equal(run.status, 0, run.stderr);
@@ -532,6 +536,7 @@ test("the installed layout swaps only the Files, Changes and Search mods to edit
       ['"mod": "files"', '"mod": "editor-files"'],
       ['"mod": "changes"', '"mod": "editor-changes"'],
       ['"mod": "search"', '"mod": "editor-search"'],
+      ['"mod": "tabs"', '"mod": "tab-bar"'],
       ['"mod": "pane"', '"mod": "pane-header"'],
     ],
   );
@@ -562,8 +567,8 @@ function snapshot(dir) {
 }
 
 const tabsDiff = (home) =>
-  lineDiff(withAgentsHeader(shippedLayout), installedLayout(home)).map(([from, to]) => [from.trim(), to.trim()]);
-const tabsSwap = ['"mod": "tabs"', '"mod": "auto-tabs"'];
+  lineDiff(withAgentsMods(shippedLayout), installedLayout(home)).map(([from, to]) => [from.trim(), to.trim()]);
+const tabsSwap = ['"mod": "tab-bar"', '"mod": "auto-tabs"'];
 
 test("the tab bar uses auto-tabs when the app home has a mods/auto-tabs folder and nothing else in the layout changes", () => {
   const home = freshHome();
@@ -593,15 +598,28 @@ test("the tab bar uses auto-tabs with --without editor and the sidebar's Files a
   assert.deepEqual(snapshot(folder), before);
 });
 
-test("the tab bar keeps the shipped tabs mod when the app home has no mods/auto-tabs, with and without the editor", () => {
+test("the tab bar is the agents plugin's tab-bar when the app home has no mods/auto-tabs, with and without the editor", () => {
   for (const args of [[], ["--without", "editor"]]) {
     const home = freshHome();
     const run = install(home, { args, installScript: stubRepo().script });
     assert.equal(run.status, 0, run.stderr);
-    assert.ok(!installedLayout(home).includes("auto-tabs"));
-    assert.match(installedLayout(home), /"mod": "tabs"/);
-    assert.match(run.stdout, /Tabs mod: tabs/);
+    assert.match(installedLayout(home), /"mod": "tab-bar"/);
+    assert.match(run.stdout, /Tabs mod: tab-bar/);
   }
+});
+
+test("without the agents plugin the tab bar is Herdr's own tabs, or auto-tabs when the app home has it", () => {
+  const args = ["--without", "agents"];
+  const home = freshHome();
+  const stub = stubRepo();
+  const run = install(home, { args, installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(installedLayout(home), /"mod": "tabs"/);
+  assert.match(run.stdout, /Tabs mod: tabs/);
+  assert.ok(!existsSync(join(home, "mods", "tab-bar")));
+  makeAutoTabs(home);
+  assert.equal(install(home, { args, installScript: stub.script }).status, 0);
+  assert.match(installedLayout(home), /"mod": "auto-tabs"/);
 });
 
 test("the tab bar uses auto-tabs when mods/auto-tabs is a link to a folder outside the app home", () => {
@@ -616,7 +634,7 @@ test("the tab bar uses auto-tabs when mods/auto-tabs is a link to a folder outsi
   assert.deepEqual(snapshot(outside), before);
 });
 
-test("the tab bar keeps the shipped tabs mod when mods/auto-tabs is a regular file", () => {
+test("the tab bar stays the agents plugin's when mods/auto-tabs is a regular file", () => {
   const home = freshHome();
   mkdirSync(join(home, "mods"));
   writeFileSync(join(home, "mods", "auto-tabs"), "not a folder");
@@ -626,7 +644,7 @@ test("the tab bar keeps the shipped tabs mod when mods/auto-tabs is a regular fi
   assert.equal(readFileSync(join(home, "mods", "auto-tabs"), "utf8"), "not a folder");
 });
 
-test("the tab bar goes back to the shipped tabs mod on a rerun after the auto-tabs folder is removed", () => {
+test("the tab bar goes back to the agents plugin's on a rerun after the auto-tabs folder is removed", () => {
   const home = freshHome();
   const stub = stubRepo();
   const folder = makeAutoTabs(home);
@@ -636,7 +654,7 @@ test("the tab bar goes back to the shipped tabs mod on a rerun after the auto-ta
   const run = install(home, { args: ["--without", "editor"], installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(tabsDiff(home), []);
-  assert.match(run.stdout, /Tabs mod: tabs/);
+  assert.match(run.stdout, /Tabs mod: tab-bar/);
 });
 
 test("a source layout naming the Tabs mod twice is refused before anything is written", () => {
@@ -751,11 +769,12 @@ test("without editor installs only the workspaces, chat, usage and browser mods 
     "chat",
     "chat-view",
     "pane-header",
+    "tab-bar",
     "usage",
     "workspaces",
   ]);
   assert.equal(readFileSync(join(home, "mods", "workspaces", ".installed-from"), "utf8"), "herdr-workspaces");
-  assert.equal(installedLayout(home), withAgentsHeader(shippedLayout));
+  assert.equal(installedLayout(home), withAgentsMods(shippedLayout));
   assert.deepEqual(sidebarViews(installedLayout(home)), [
     ["sidebar-spaces", undefined],
     ["files", "files"],
@@ -806,6 +825,7 @@ test("without editor leaves the editor, editor-files, editor-changes, editor-dif
     "editor-files",
     "editor-search",
     "pane-header",
+    "tab-bar",
     "usage",
     "workspaces",
   ]);
@@ -813,7 +833,7 @@ test("without editor leaves the editor, editor-files, editor-changes, editor-dif
   assert.equal(readFileSync(join(home, "mods", "editor", "mod.json"), "utf8"), "{}");
   for (const mod of ["editor-files", "editor-changes", "editor-diff", "editor-search"])
     assert.ok(existsSync(join(home, "mods", mod, "main.js")), mod);
-  assert.equal(installedLayout(home), withAgentsHeader(shippedLayout));
+  assert.equal(installedLayout(home), withAgentsMods(shippedLayout));
   assert.ok(!existsSync(join(stub.plugin, "build-ran")));
 });
 
@@ -859,7 +879,7 @@ test("a second install writes Workspaces.json in place: same inode, new content"
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(readdirSync(join(home, "layouts")), ["Workspaces.json"]);
   assert.equal(statSync(file).ino, inode);
-  assert.equal(installedLayout(home), withAgentsHeader(withEditorMods(repoLayout + "\n")));
+  assert.equal(installedLayout(home), withAgentsMods(withEditorMods(repoLayout + "\n")));
 });
 
 test("a Workspaces.json symlink into this repository is replaced by a plain file", () => {
@@ -956,7 +976,7 @@ test("without editor the installed layout is valid JSON that differs from the so
   const home = freshHome();
   const run = install(home, { args: ["--without", "editor"], installScript: stubRepo().script });
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(JSON.parse(installedLayout(home)), JSON.parse(withAgentsHeader(shippedLayout)));
+  assert.deepEqual(JSON.parse(installedLayout(home)), JSON.parse(withAgentsMods(shippedLayout)));
   assert.deepEqual(
     sidebarViews(repoLayout)
       .map(([id]) => id)
@@ -1258,10 +1278,11 @@ test("without browser builds nothing of the browser plugin and copies no browser
     "editor-files",
     "editor-search",
     "pane-header",
+    "tab-bar",
     "usage",
     "workspaces",
   ]);
-  assert.equal(installedLayout(home), withAgentsHeader(withEditorMods(repoLayout)));
+  assert.equal(installedLayout(home), withAgentsMods(withEditorMods(repoLayout)));
 });
 
 test("without browser leaves the browser copy of an earlier full install on disk", () => {
@@ -1479,7 +1500,7 @@ for (const [label, marker] of replaceableMarkers) {
     assert.equal(readFileSync(join(home, "mods", "workspaces", ".installed-from"), "utf8"), "herdr-workspaces");
     assert.ok(!existsSync(join(home, "mods", "workspaces", "stale.js")));
     assert.deepEqual(readdirSync(join(home, "layouts")), ["Workspaces.json"]);
-    assert.equal(installedLayout(home), withAgentsHeader(shippedLayout));
+    assert.equal(installedLayout(home), withAgentsMods(shippedLayout));
   });
 }
 
@@ -1509,6 +1530,7 @@ test("a home installed by the package's earlier name is updated with no refusal"
     "chat-view",
     "usage",
     "pane-header",
+    "tab-bar",
     "browser",
     "editor",
     "editor-files",
@@ -1610,7 +1632,13 @@ test("a copy without the editor sources or its built output is refused before an
 });
 
 // The build output the agents plugin's mods load: each mod's bundle, which holds every module the mod imports.
-const agentsBuildOutput = ["chat/main.js", "chat-view/main.js", "usage/main.js", "pane-header/main.js"];
+const agentsBuildOutput = [
+  "chat/main.js",
+  "chat-view/main.js",
+  "usage/main.js",
+  "pane-header/main.js",
+  "tab-bar/main.js",
+];
 
 for (const missing of agentsBuildOutput) {
   test(`a copy without the agents sources whose built ${missing} is missing is refused before any copy, naming it`, () => {
@@ -2438,6 +2466,7 @@ test(
       "editor-files",
       "editor-search",
       "pane-header",
+      "tab-bar",
       "usage",
       "workspaces",
     ]);
@@ -2464,6 +2493,8 @@ test(
       "usage/main.js",
       "pane-header/main.js",
       "pane-header/mod.json",
+      "tab-bar/main.js",
+      "tab-bar/mod.json",
       "workspaces/main.js",
       "workspaces/mod.json",
       "workspaces/circle.svg",

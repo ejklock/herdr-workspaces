@@ -103,6 +103,28 @@ describe("the way back to the terminal", () => {
   });
 });
 
+describe("a turn the person looked at", () => {
+  it("is written as the label Herdr shares, on the terminal it names", async () => {
+    const calls: string[][] = [];
+    const { deps } = computer({
+      hc: async (args) => {
+        calls.push(args);
+        return ran("");
+      },
+    });
+    assert.equal(await run(deps, { type: "app.markSeen", terminal: "box/t5", turn: 7 }), undefined);
+    assert.deepEqual(calls, [["label", "box/t5", "herdr.seen=7"]]);
+  });
+
+  it("leaves a refusal to the loop, which writes it to the log", async () => {
+    const { deps } = computer({ hc: async () => ({ code: 1, stdout: "", stderr: "no such terminal\n" }) });
+    await assert.rejects(
+      run(deps, { type: "app.markSeen", terminal: "t1", turn: 7 }),
+      /ended with 1: no such terminal/,
+    );
+  });
+});
+
 describe("the machines that run on this computer", () => {
   it("are kept, from the listing of the machines, and then one draw is asked for them to be read", async () => {
     const { deps, kept, draws } = computer();

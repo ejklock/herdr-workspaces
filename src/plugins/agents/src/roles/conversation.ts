@@ -133,7 +133,7 @@ const listedHere = (): readonly string[] | undefined => localHere && [...localHe
 const claimReads: ClaimReads = new Map();
 
 /** The readings of the app's terminals, which every pane and the shared composer take. */
-const reads = terminalReads({ agents, panes, terminals, settings, layoutOptions, theme, local: listedHere });
+const reads = terminalReads({ agents, panes, terminals, settings, layoutOptions, theme, window, local: listedHere });
 
 /**
  * The one composer of every chat pane, made when the first pane opens and kept until the mod is reloaded: a terminal's

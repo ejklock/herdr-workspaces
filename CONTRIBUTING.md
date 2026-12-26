@@ -68,6 +68,7 @@ A mod's command is written `<mod>.<command>` in `keys.json` (`"cmd-n": "workspac
 | `ui/name-dialog/` (the name entry, store change and frame both dialogs share) | `prompt` (text field) |
 | `ui/switcher/` | `menu` (popup) |
 | `layouts/Workspaces.json` | `main` |
-| `src/plugins/agents/src/pane-header/main.ts` and `src/plugins/agents/mods/pane-header/` (the SVGs) | `pane`, of Herdr 0.1.21 (`cloned_from` in its `mod.json`): the chat button added |
+| `src/plugins/agents/src/pane-header/main.ts` and `src/plugins/agents/mods/pane-header/` (the SVGs) | `pane`, of Herdr 0.1.21 (`cloned_from` in its `mod.json`): the chat button added, and a chat pane named after its agent |
+| `src/plugins/agents/src/tab-bar/` and `src/plugins/agents/mods/tab-bar/` | `tabs`, of Herdr 0.1.21 (`cloned_from` in its `mod.json`): a tab whose agent is shown as a chat keeps the agent's icon, title and status; the side panel's buttons left out |
 
 `RECIPE.md` is the brief another agent can build the layout from.

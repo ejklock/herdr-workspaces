@@ -1,6 +1,7 @@
 // What the chat view reads of the app's terminals: the lists a status is read from, what the drawing shows of the one
 // terminal a pane is for, and which harness's reading of a prompt or a request answers for a terminal. Every reading
 // takes the lists afresh. It imports nothing from Herdr or the kit, so a node test runs it over lists that are fakes.
+import { agentTurnsOf } from "@herdr-ade/kernel";
 import type { Observed } from "#chat-view/looks.ts";
 import {
   programOf,
@@ -22,13 +23,14 @@ export type TerminalHost = {
   readonly settings: () => Record<string, unknown>;
   readonly layoutOptions: () => Record<string, boolean | string>;
   readonly theme: () => Record<string, string>;
+  readonly window: () => { readonly active: boolean } | null;
   /** The machines last listed as running on this computer; undefined until a listing answered. */
   readonly local: () => readonly string[] | undefined;
 };
 
 /** The readings of the app's terminals, each of the lists as they are when it is called. */
 export type TerminalReads = {
-  /** Each terminal's address, finished turns, status word and program, parked ones included. */
+  /** Each terminal's address, finished turns, status word, program and labels, parked ones included. */
   readonly rows: () => TerminalRow[];
   /** The lists a terminal's status is read from, each read from the app when it is first asked for: at most once a call. */
   readonly statusLists: () => StatusLists;
@@ -75,6 +77,7 @@ export function terminalReads(host: TerminalHost): TerminalReads {
       turn: row["turn"],
       status: row["status"],
       program: row["program"],
+      labels: row["labels"],
     }));
   // An agent's own report answers for its terminal, which leaves the panes and the terminals, the longer lists, unread.
   const statusLists = (): StatusLists => {
@@ -114,6 +117,7 @@ export function terminalReads(host: TerminalHost): TerminalReads {
         row: row && seenRow(row),
         agent: agent && seenAgent(agent),
         status: terminal === undefined ? undefined : statusOfTerminal(terminal, lists),
+        turns: { active: host.window()?.active === true, ...agentTurnsOf(row ?? {}) },
         local: host.local(),
       };
     },
