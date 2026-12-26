@@ -8,6 +8,7 @@ import { withChatAgents } from "#kernel/rows.ts";
 import { PROJECT_FOCUS_KEY, focusedSpace, needsElsewhere, type NeedsElsewhere } from "#kernel/focus.ts";
 import { WINDOW_SPACE_KEY } from "#kernel/window.ts";
 import { spaceColors } from "#adapters/space-colors.ts";
+import { listedSpaces } from "#adapters/space-list.ts";
 import {
   PANELS_KEY,
   chromeProgram,
@@ -36,7 +37,7 @@ const block = (id: string): Block | undefined =>
 
 /** The project in focus and the height of the blocks that follow it. */
 function readFocus(): FocusFacts {
-  const space = focusedSpace(shared(PROJECT_FOCUS_KEY), spaces());
+  const space = focusedSpace(shared(PROJECT_FOCUS_KEY), listedSpaces());
   return {
     project: space && { id: space.id, name: space.name, color: spaceColors()[space.id] },
     headerPx: block("sidebar-header")?.size?.px,
@@ -55,7 +56,7 @@ function readPlaces(): readonly Place[] {
 
 /** The agents of other projects that need the person while one is in focus. */
 function readNeeds(): NeedsElsewhere | undefined {
-  const all = spaces();
+  const all = listedSpaces();
   const project = focusedSpace(shared(PROJECT_FOCUS_KEY), all);
   if (project === undefined) return undefined;
   // `terminals()` lists plain records, each with the address and the state the rule reads.
