@@ -40,6 +40,9 @@ export class BlockSlots<H extends BlockHandle, E, P = undefined> {
   private look = "";
   /** Whether the newest draw left out a block that has no view yet. */
   private lacking = false;
+  /** Whether the blocks asked for now are those of a later draw. */
+  private isAhead = false;
+  private areSettled = true;
   /** Whether a view could not be made: the blocks without one are then drawn in place. */
   private refused = false;
 
@@ -50,7 +53,9 @@ export class BlockSlots<H extends BlockHandle, E, P = undefined> {
    */
   begin(look: string): void {
     this.look = look;
-    for (const place of this.asked.keys()) if (!this.made.has(place)) this.draws.delete(place);
+    const without = [...this.asked.keys()].filter((place) => !this.made.has(place));
+    for (const place of without) this.draws.delete(place);
+    this.areSettled = without.length === 0;
     this.asked = new Map();
     this.lacking = false;
   }
@@ -71,12 +76,35 @@ export class BlockSlots<H extends BlockHandle, E, P = undefined> {
     this.asked.set(place, `${this.look}|${stamp}`);
     this.draws.set(place, draw);
     if (held === undefined) {
-      this.lacking = true;
+      if (!this.isAhead) this.lacking = true;
       return undefined;
     }
     this.made.delete(place);
     this.made.set(place, held);
     return held.view;
+  }
+
+  /**
+   * Asks for the blocks of something the next draw is to hold and this one does not: `settle` makes their views after this
+   * draw, which lacks nothing for them.
+   *
+   * @param {() => void} draw - Draws it, for the places it asks for alone.
+   */
+  ahead(draw: () => void): void {
+    this.isAhead = true;
+    try {
+      draw();
+    } finally {
+      this.isAhead = false;
+    }
+  }
+
+  /**
+   * Whether every block the draw before this one asked for has its view. A draw may come before the task that makes them:
+   * what was asked ahead is then still to be waited for.
+   */
+  get settled(): boolean {
+    return this.areSettled;
   }
 
   /** Whether the newest draw holds every block it asked for. */

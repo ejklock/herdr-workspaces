@@ -51,10 +51,10 @@ function followsThrough(kind: "main" | "subAgent", [seen, ...stood]: readonly Ar
   const draw = (): void =>
     kind === "main" ? areas.placeMain(initialScroll, 5, false) : areas.placeSubAgent(SUB_AGENT, 5, false);
   draw();
-  if (seen !== undefined) stand(areas[kind], seen);
+  if (seen !== undefined) stand(areas[kind].handle, seen);
   look();
   for (const [at, place] of stood.entries()) {
-    stand(areas[kind], place);
+    stand(areas[kind].handle, place);
     if (at < stood.length - 1) draw();
   }
   return followArea(true, look(), false).pinned;
@@ -84,18 +84,18 @@ describe("the scroll areas", () => {
     const areas = new ScrollAreas();
     areas.placeMain(NEWEST, 4, false);
     areas.placeSubAgent(SUB_AGENT, 7, false);
-    assert.deepEqual([asked(areas.main), asked(areas.subAgent)], [[], []]);
+    assert.deepEqual([asked(areas.main.handle), asked(areas.subAgent.handle)], [[], []]);
     for (let draws = 0; draws < 2; draws += 1) {
       areas.placeMain(NEWEST, 5, true);
       areas.placeSubAgent(SUB_AGENT, 8, true);
     }
-    assert.deepEqual([asked(areas.main), asked(areas.subAgent)], [[5], [8]]);
+    assert.deepEqual([asked(areas.main.handle), asked(areas.subAgent.handle)], [[5], [8]]);
   });
 
   it("leave a sub-agent's view where the person scrolled up to, whatever was asked before", () => {
     const areas = new ScrollAreas();
     areas.placeSubAgent({ ...SUB_AGENT, following: false }, 8, true);
-    assert.deepEqual(asked(areas.subAgent), []);
+    assert.deepEqual(asked(areas.subAgent.handle), []);
   });
 
   it("say where the one drawn stands, and nothing before the chat is laid out", () => {
@@ -106,8 +106,8 @@ describe("the scroll areas", () => {
         viewport_size: () => ({ width: 0, height: 10 }),
         content_size: () => ({ width: 0, height: 90 }),
       });
-    place(areas.main, -5);
-    place(areas.subAgent, -7);
+    place(areas.main.handle, -5);
+    place(areas.subAgent.handle, -7);
     assert.deepEqual(areas.stands({ laidOut: true, area: "main" }), [-5, 10, 90]);
     assert.deepEqual(areas.stands({ laidOut: true, area: "subAgent" }), [-7, 10, 90]);
     assert.deepEqual(areas.stands({ laidOut: false, area: "main" }), []);

@@ -182,6 +182,14 @@ export function drawnWhole(chat: Chat): ElementNode {
   return filled(drawn(chat.view, chat.cx));
 }
 
+/** Tells every box of the conversation drawn now its size, as its first layout does; until then the conversation opens. */
+export function tellSizes(chat: Chat): void {
+  const boxes = every(drawn(chat.view, chat.cx), (node) =>
+    /^(turn|near)-|^sub-agent-prompt$/.test(String(idOf(node) ?? "")),
+  );
+  for (const box of boxes) handlerOf(box, "on_size_change")({ width: 700, height: 40 }, chat.cx);
+}
+
 export const sends = (): string[][] => hcCalls.filter((call) => call[0] === "send");
 export const interrupts = (): string[][] => hcCalls.filter((call) => call[0] === "interrupt");
 

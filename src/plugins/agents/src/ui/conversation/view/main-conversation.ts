@@ -42,9 +42,11 @@ function settlePending({ handles: { between, composer } }: ChatDraw, view: Conve
 /** The turns and, after them, the messages sent that the conversation does not hold yet, in the main scroll area. */
 function turnsArea(draw: ChatDraw, view: Conversation): Element {
   const { model, handles, palette } = draw;
-  const env = turnsEnv(draw, { entering: model.scroll.entering, near: handles.areas.mainNear });
+  const near = handles.areas.main.near;
   const rows = handles.rows.mainRows(view.turns, model.app.options);
-  const turns = drawNearTurns(env, rows, handles.areas.mainParts(model.scroll, turnItems(draw, rows)));
+  const parts = handles.areas.mainParts(model.scroll, turnItems(draw, rows));
+  const env = turnsEnv(draw, { entering: model.scroll.entering, near });
+  const turns = drawNearTurns(env, rows, parts);
   model.scroll.pending.forEach((message) => turns.push(drawPending(env, message)));
   handles.frame.area = "main";
   settlePending(draw, view);
@@ -52,17 +54,19 @@ function turnsArea(draw: ChatDraw, view: Conversation): Element {
   handles.areas.placeMain(model.scroll, content.length, handles.blocks.whole);
   // The margin under the last row is part of the marker, not a padding of the area: showing the marker is then the end.
   const marker = conversationEndSpacer(SPACE.section) + SPACE.medium;
-  return v_flex()
-    .id("chat-scroll")
-    .size_full()
-    .items_center()
-    .px(SIDE_PADDING)
-    .pt(SPACE.large)
-    .gap(SPACE.section)
-    .overflow_y_scrollbar()
-    .track_scroll(handles.areas.main)
-    .children(content)
-    .child(div().id("chat-bottom").w_full().h(marker).flex_shrink_0());
+  return handles.areas.main.drawn({
+    id: "chat-scroll",
+    whole: handles.blocks.whole,
+    rows: content,
+    column: (shown) =>
+      v_flex()
+        .items_center()
+        .px(SIDE_PADDING)
+        .pt(SPACE.large)
+        .gap(SPACE.section)
+        .children([...shown])
+        .child(div().id("chat-bottom").w_full().h(marker).flex_shrink_0()),
+  });
 }
 
 /**

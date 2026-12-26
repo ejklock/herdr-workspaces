@@ -32,6 +32,7 @@ import {
   idOf,
   openChat,
   quiet,
+  tellSizes,
   says,
   sends,
   type,
@@ -133,6 +134,8 @@ function latestButton(chat: Chat): ElementNode | undefined {
 /** A chat at the bottom of a conversation longer than its area, once it has looked at where it is. */
 async function atTheBottom() {
   const chat = await openChat();
+  await quiet(chat);
+  tellSizes(chat);
   const area = scrollArea(chat);
   Object.assign(area.at, { content: 2000, offset: 1400 });
   await area.looked();

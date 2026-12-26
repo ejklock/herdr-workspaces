@@ -28,8 +28,8 @@ import type { SubAgentEnv, SubAgentListView } from "#ui/sub-agent/view/draw-suba
 type DrawnTurns = {
   /** The turns that enter with this draw. */
   readonly entering: ReadonlySet<string>;
-  /** The window of their area, which takes the height of each. */
-  readonly near: Pick<NearWindow, "measured">;
+  /** The window of their area, once this draw asked it what to build: it takes the height of each. */
+  readonly near: Pick<NearWindow, "measured" | "opens">;
 };
 
 /** One draw of the chat. */
@@ -145,7 +145,7 @@ const loadsIn =
  * @param {DrawnTurns} turns - The turns that enter and what takes the height of each.
  * @returns {DrawEnv} The colors, what is open and measured, and what a press or a measure does.
  */
-export function turnsEnv(draw: ChatDraw, { entering, near }: DrawnTurns): DrawEnv {
+export function turnsEnv(draw: ChatDraw, { entering, near }: DrawnTurns): DrawEnv & { near: NearEnv } {
   const { model, handles } = draw;
   const { frame, rows, sizes } = handles;
   const { zoom } = model.app;
@@ -160,6 +160,7 @@ export function turnsEnv(draw: ChatDraw, { entering, near }: DrawnTurns): DrawEn
     mounted: rows.mounted,
     heights: sizes.heights,
     entering,
+    opening: near.opens,
     toggle: (row) => frame.send({ type: "rows", msg: { type: "toggled", row } }),
     measured: (id, height, cx) => {
       if (sizes.tookHeight(id, height, zoom)) cx.notify();
@@ -173,6 +174,7 @@ export function turnsEnv(draw: ChatDraw, { entering, near }: DrawnTurns): DrawEn
       measured: (list, id, height) => list.measured(id, height / zoom, Date.now()),
       moves: (row) => rows.moveByThemselves([row], model.disclosure, loads),
       loads,
+      ahead: (draw) => handles.blocks.ahead(draw),
     },
     images: imageEnv(draw),
     subAgents,
@@ -196,6 +198,7 @@ export function turnItems(draw: ChatDraw, turns: readonly TurnRows[]): AreaItems
     gap: SPACE.section,
     stamp: [handles.sizes.column, width, app.zoom, app.mono, conversationLook(app.options)].join("|"),
     now: Date.now(),
+    ready: handles.blocks.settled,
     moves: (index) => {
       const turn = turns[index];
       return turn !== undefined && handles.rows.moveByThemselves(turn.rows, disclosure, loads);
@@ -206,13 +209,17 @@ export function turnItems(draw: ChatDraw, turns: readonly TurnRows[]): AreaItems
 /**
  * Draws the turns near the screen, and a space in place of each run of the others.
  *
- * @param {DrawEnv} env - What the drawing of the turns needs.
+ * @param {DrawEnv & { near: NearEnv }} env - What the drawing of the turns needs.
  * @param {readonly TurnRows[]} turns - Every turn, in order.
  * @param {readonly WindowPart[]} parts - What the area's window has this draw build.
- * @returns {Element[]} One child of the scroll area per part.
+ * @returns {Element[]} One child of the scroll area per turn built and per space.
  */
-export function drawNearTurns(env: DrawEnv, turns: readonly TurnRows[], parts: readonly WindowPart[]): Element[] {
-  return drawParts(parts, (part) => {
+export function drawNearTurns(
+  env: DrawEnv & { near: NearEnv },
+  turns: readonly TurnRows[],
+  parts: readonly WindowPart[],
+): Element[] {
+  return drawParts(parts, env.near.ahead, (part) => {
     const turn = turns[part.index];
     return turn && drawTurn(env, turn, part);
   });

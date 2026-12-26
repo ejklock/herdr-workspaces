@@ -37,7 +37,7 @@ import { fenceBlock, outputFold } from "./draw-shell.ts";
 import { shellFences } from "#chat-view/shell-syntax.ts";
 import type { ColumnWidth, ConversationLook } from "#kernel/options.ts";
 import { scrollBox } from "#ui/conversation/view/scroll-box.ts";
-import type { NearList } from "#ui/conversation/near-window.ts";
+import { OPENED_AT_ONCE, type NearList } from "#ui/conversation/near-window.ts";
 import { resultStamp, rowStamp } from "#ui/conversation/row-stamp.ts";
 import { nearItems, type NearEnv } from "#ui/conversation/view/near-items.ts";
 import type { BlockScrolls } from "#ui/blocks/view/block-view.ts";
@@ -77,6 +77,8 @@ export type DrawEnv = {
   heights: ReadonlyMap<string, number>;
   /** The turns that arrived and are drawn at their start until their entrance begins. */
   entering: ReadonlySet<string>;
+  /** Whether the conversation opens with this draw: a row that stands open then takes its full height at once. */
+  opening?: boolean;
   toggle(row: { id: string; defaultOpen: boolean }): void;
   measured(id: string, height: number, cx: Context): void;
   /** The column's largest width, from the chat width the person chose in Settings > Look: pixels, or the pane's whole width. */
@@ -295,7 +297,10 @@ function notice(env: DrawEnv, row: NoticeRow): Element {
 
 /**
  * A row whose content opens and closes by height. The content is drawn once the row was opened, measured at its natural
- * height, and the row's box eases between nothing and that height.
+ * height, and the row's box eases between nothing and that height. One that stands open as the conversation opens has no
+ * height of its own until all of it is open: it is as tall as what it holds, which changes with each part that comes, and
+ * Herdr eases no length from none (0.1.21), so the first height it is given is taken at once. From nothing, a group of 120
+ * commands was laid out again at each frame of the ease.
  */
 function fold(
   env: DrawEnv,
@@ -315,15 +320,14 @@ function fold(
           .children(body()),
       ]
     : [];
+  const height = env.heights.get(row.id);
+  const box = v_flex().id(`${row.id}-fold`).w_full().overflow_hidden();
+  const natural = open && env.opening === true;
   return v_flex()
     .w_full()
     .child(header)
     .child(
-      v_flex()
-        .id(`${row.id}-fold`)
-        .w_full()
-        .overflow_hidden()
-        .h(open ? (env.heights.get(row.id) ?? 0) : 0)
+      (natural ? box : box.h(open ? (height ?? 0) : 0))
         .opacity(open ? 1 : 0)
         .transition("height", FOLD)
         .transition("opacity", FOLD)
@@ -399,9 +403,28 @@ const callsOf = (env: DrawEnv, row: ToolGroupRow, within: NearList | undefined):
     inset: cards ? CARD_ROW_HEIGHT + CARD_GAP : TOOL_ROW_HEIGHT,
     of: ({ result }) => resultStamp(result),
     moves: ({ result }, { loads }) => result?.images.some(loads) === true,
+    atOnce: () => true,
     draw: (item) => call(env, item),
   });
 };
+
+/** How long a text the kit reads as it draws it may be, in characters of up to three bytes: 4 KiB (gpui-kit in Herdr 0.1.21). */
+const READ_AT_ONCE = Math.floor(4096 / 3);
+
+/** Whether a row takes its last height at its first layout: a long text is read after it, and a long list built after it. */
+function heightAtOnce(row: ChatRow | FoldedRow): boolean {
+  switch (row.kind) {
+    case "agent-text":
+      return row.markdown.length <= READ_AT_ONCE;
+    case "tool-group":
+      return row.calls.length <= OPENED_AT_ONCE;
+    case "person":
+    case "edit":
+      return true;
+    default:
+      return false;
+  }
+}
 
 /** The rows of a list that are near the screen: a turn's own, or those a "Worked" row folds. */
 const rowsOf = (
@@ -416,6 +439,7 @@ const rowsOf = (
     inset,
     of: rowStamp,
     moves: (row, { moves }) => moves(row),
+    atOnce: heightAtOnce,
     draw: (row, own) => draw(env, row, own),
   });
 

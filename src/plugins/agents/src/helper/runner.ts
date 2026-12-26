@@ -495,23 +495,28 @@ async function probeMachine(exec: Exec, on: string | null): Promise<Machine> {
 class MachineProbe {
   private readonly exec: Exec;
   private readonly on: string | null;
+  private readonly found: FoundHere;
   private answer: Promise<Machine> | undefined;
 
-  constructor(exec: Exec, on: string | null) {
+  constructor(exec: Exec, on: string | null, found: FoundHere = {}) {
     this.exec = exec;
     this.on = on;
+    this.found = found;
   }
 
   /**
    * @returns {Promise<Machine>} The machine.
    * @throws {Error} When the machine could not be asked.
    */
-  ask(): Promise<Machine> {
+  async ask(): Promise<Machine> {
+    if (this.found.machine !== undefined) return this.found.machine;
     this.answer ??= probeMachine(this.exec, this.on).catch((error: unknown) => {
       this.answer = undefined;
       throw error;
     });
-    return this.answer;
+    const machine = await this.answer;
+    if (machine.system !== undefined) this.found.machine = machine;
+    return machine;
   }
 
   /** The machine's system; undefined when it could not be asked or is of neither kind. */
@@ -524,15 +529,23 @@ class MachineProbe {
   }
 }
 
+/**
+ * What runs found out about this computer, kept by a caller that makes runners more than once: its system and CPU, and
+ * where its binary is, which is looked for again after one that could not be started. It holds what was found and never a
+ * question under way, which may go unanswered with the view that asked it.
+ */
+export type FoundHere = { path?: string; machine?: Machine };
+
 /** Runs the helper from the app home, where the installer put it, on this computer. */
 class LocalHelperRunner implements HelperRunner {
   private readonly host: HelperHost;
   private readonly probe: MachineProbe;
-  private path: string | undefined;
+  private readonly found: FoundHere;
 
-  constructor(host: HelperHost) {
+  constructor(host: HelperHost, found: FoundHere) {
     this.host = host;
-    this.probe = new MachineProbe(host.exec, null);
+    this.probe = new MachineProbe(host.exec, null, found);
+    this.found = found;
   }
 
   system(): Promise<MachineSystem | undefined> {
@@ -541,10 +554,11 @@ class LocalHelperRunner implements HelperRunner {
 
   async run(args: string[], options: { timeout: number }): Promise<HelperRun> {
     try {
-      const path = this.path ?? (await this.locate());
+      const path = this.found.path ?? (await this.locate());
       if (typeof path !== "string") return path;
       return ran(await this.host.exec(path, args, { timeout: options.timeout }));
     } catch (error) {
+      delete this.found.path;
       return failed(reasonOf(error));
     }
   }
@@ -555,8 +569,8 @@ class LocalHelperRunner implements HelperRunner {
     if (hashes === undefined) return failed(NOT_INSTALLED_MESSAGE);
     const { target } = await this.probe.ask();
     if (target === undefined || hashes[target] === undefined) return unsupported;
-    this.path = binaryPath(this.host, target);
-    return this.path;
+    this.found.path = binaryPath(this.host, target);
+    return this.found.path;
   }
 }
 
@@ -883,11 +897,13 @@ export function landedPath(stdout: string, system?: MachineSystem): string | und
  * install that failed for a reason that stays is answered again without sending until the runners are made anew.
  *
  * @param {HelperHost} host - Herdr's `exec`, `hc`, `appHome` and `readTextFile`.
+ * @param {FoundHere} [found] - Where earlier runners found this computer's binary, which these start from and keep up to
+ *   date; without it they look for it.
  * @returns {HelperRunners} The runner of each terminal; this computer, however it is named, has one shared state.
  */
-export function createHelperRunners(host: HelperHost): HelperRunners {
+export function createHelperRunners(host: HelperHost, found: FoundHere = {}): HelperRunners {
   const machines = new Map<string, MachineState>();
-  const local = new LocalHelperRunner(host);
+  const local = new LocalHelperRunner(host, found);
   return {
     runnerFor(target) {
       if (target.local) return local;

@@ -49,6 +49,28 @@ describe("the small views of a conversation's blocks", () => {
     assert.equal(made[0]?.read(), "a runs dark");
   });
 
+  it("are made ahead for a later draw, while the one that asks lacks nothing", () => {
+    const { blocks, made, host } = slots();
+    blocks.begin("dark");
+    blocks.ahead(() => void blocks.slot("a", "ran", () => "a"));
+    assert.deepEqual([blocks.whole, blocks.due()], [true, true]);
+    assert.equal(blocks.settle(host), true);
+    assert.deepEqual(draw(blocks, { a: "ran", b: "ran" }), [made[0], undefined]);
+    assert.equal(blocks.whole, false);
+  });
+
+  it("tell a draw that comes before their views were made", () => {
+    const { blocks, host } = slots();
+    const settled: boolean[] = [];
+    for (const settles of [false, true, true]) {
+      blocks.begin("dark");
+      settled.push(blocks.settled);
+      blocks.ahead(() => void blocks.slot("a", "ran", () => "a"));
+      if (settles) blocks.settle(host);
+    }
+    assert.deepEqual(settled, [true, false, true]);
+  });
+
   it("are not drawn again while nothing they are drawn from changes", () => {
     const { blocks, made, host } = slots();
     draw(blocks, { a: "ran", b: "runs" });

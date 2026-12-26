@@ -4,7 +4,7 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import { drawn, drawnUntil, resetBench, waitUntil } from "./bench-mounted.ts";
-import { handlerOf, idOf, openChat, quiet, type Chat } from "./card-driver.ts";
+import { handlerOf, idOf, openChat, quiet, tellSizes, type Chat } from "./card-driver.ts";
 
 afterEach(() => resetBench());
 
@@ -23,6 +23,8 @@ const press = (chat: Chat): ElementNode | undefined => {
 /** A chat whose person scrolled up, with the scroll handle of the kit's stand-in recording what it is asked to show. */
 async function scrolledUp() {
   const chat = await openChat();
+  await quiet(chat);
+  tellSizes(chat);
   const area = byId(drawn(chat.view, chat.cx), "chat-scroll");
   const handle = area.calls.find((call) => call.name === "track_scroll")?.args[0] as {
     scrolls: number[];

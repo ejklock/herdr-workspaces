@@ -18,7 +18,18 @@ import {
   transcript,
   waitUntil,
 } from "./bench-mounted.ts";
-import { asksOver, begin, click, freshTerminal, idOf, listKey, opened, quiet, type Chat } from "./card-driver.ts";
+import {
+  asksOver,
+  begin,
+  click,
+  freshTerminal,
+  idOf,
+  listKey,
+  opened,
+  quiet,
+  tellSizes,
+  type Chat,
+} from "./card-driver.ts";
 import { longTranscript } from "./long-transcript.ts";
 import { shownType } from "./sub-agent-driver.ts";
 import { transcriptWithSubAgent } from "./sub-agent-transcript.ts";
@@ -32,7 +43,7 @@ const REVIEWER_ENTRY = "Show reviewer: review the parser";
 const FIRST_LINES = longTranscript(2).slice(0, 6);
 const MORE_LINES = longTranscript(2).slice(6);
 
-/** One draw of a sub-agent's view: the rows it built before the row that ends them, and where it took the area. */
+/** One draw of a sub-agent's view: the last child of the area, which ends its rows, and where it took the area. */
 type Draw = { readonly end: number; readonly asked: readonly number[] };
 
 /**
@@ -62,10 +73,7 @@ function watched(chat: Chat): { draws: Draw[]; outside: () => number } {
     const area = typeof tree === "string" ? undefined : areaIn(tree);
     if (area === undefined) return built;
     scrolls = scrollsOf(area);
-    const end = area.children.findIndex(
-      (child) => typeof child !== "string" && idOf(child) === "chat-sub-agent-bottom",
-    );
-    draws.push({ end, asked: scrolls.slice(before) });
+    draws.push({ end: area.children.length - 1, asked: scrolls.slice(before) });
     return built;
   };
   const inDraws = (): number => draws.reduce((total, draw) => total + draw.asked.length, 0);
@@ -85,6 +93,17 @@ const scrolled = (draws: readonly Draw[]): Draw[] => draws.filter((draw) => draw
 
 /** Each draw that scrolled, taken once to the end of its own rows. */
 const toOwnEnd = (draws: readonly Draw[]): Draw[] => scrolled(draws).map(({ end }) => ({ end, asked: [end] }));
+
+/**
+ * Each draw that scrolled as the view opened, taken to the end of the first draw after it with that child: Herdr runs the
+ * scroll in the first frame that has it.
+ */
+const toComingEnd = (draws: readonly Draw[]): Draw[] =>
+  draws.flatMap(({ end, asked }, at) => {
+    if (asked.length === 0) return [];
+    const coming = draws.slice(at + 1).find((draw) => draw.end >= Number(asked[0]));
+    return [{ end, asked: [coming?.end ?? -1] }];
+  });
 
 /** The line by which the main conversation says the sub-agent of that call is done. */
 function finished(callId: string, after: readonly FollowLine[]): FollowLine {
@@ -137,8 +156,9 @@ describe("following the newest row of a sub-agent's view", () => {
     const seen = watched(chat);
     await openFromList(chat);
     assert.ok(scrolled(seen.draws).length > 0, "no draw of the view took it to its newest row");
-    assert.deepEqual(scrolled(seen.draws), toOwnEnd(seen.draws));
+    assert.deepEqual(scrolled(seen.draws), toComingEnd(seen.draws));
 
+    tellSizes(chat);
     const before = seen.draws.length;
     await asksOver(chat, 1500, () => (subAgentTranscript.arriving = [...MORE_LINES]));
     const grown = seen.draws.slice(before);
@@ -239,17 +259,15 @@ describe("following the newest row of a sub-agent's view", () => {
     layOut(chat.view, chat.cx);
     await drawnUntil(chat.view, chat.cx, () => shownType(chat) === "reviewer");
     await quiet(chat);
-    // The draws before it lack the blocks, whose views are made right after a draw.
-    const first = seen.draws.find((draw) => draw.asked.length > 0);
-    assert.ok(first !== undefined, "no draw took the sub-agent's view to its end");
-    assert.deepEqual(first.asked, [first.end]);
-    assert.equal(scrolled(seen.draws).length, 1);
+    assert.ok(scrolled(seen.draws).length > 0, "no draw took the sub-agent's view to its end");
+    assert.deepEqual(scrolled(seen.draws), toComingEnd(seen.draws));
 
+    tellSizes(chat);
     const before = seen.draws.length;
     await asksOver(chat, 1500, () => (subAgentTranscript.arriving = [...MORE_LINES]));
     const grown = seen.draws.slice(before);
     assert.equal(scrolled(grown).length, 1);
-    assert.deepEqual(scrolled(seen.draws), toOwnEnd(seen.draws));
+    assert.deepEqual(scrolled(grown), toOwnEnd(grown));
     assert.equal(seen.outside(), 0);
   });
 });

@@ -49,7 +49,6 @@ type ViewParts = ReturnType<typeof subAgentViewParts>;
 function nearRows(draw: ChatDraw, prompt: string | undefined, turns: ChatRows): Element[] {
   const { model, handles } = draw;
   const { areas } = handles;
-  const env = turnsEnv(draw, { entering: NOTHING_ENTERS, near: areas.subAgentNear });
   const given = turnItems(draw, turns);
   const over = prompt === undefined ? [] : [{ id: PROMPT, of: prompt }];
   const parts = areas.subAgentParts(model.subAgent, {
@@ -57,13 +56,14 @@ function nearRows(draw: ChatDraw, prompt: string | undefined, turns: ChatRows): 
     items: [...over, ...given.items],
     moves: (index) => given.moves(index - over.length),
   });
-  return drawParts(parts, (part) => {
+  const env = turnsEnv(draw, { entering: NOTHING_ENTERS, near: areas.subAgent.near });
+  return drawParts(parts, env.near.ahead, (part) => {
     const turn = turns[part.index - over.length];
     if (turn !== undefined) return drawTurn(env, turn, part);
     if (prompt === undefined) return undefined;
     const card = drawPromptCard(subAgentEnv(draw), prompt);
     return (part.least === undefined ? card : card.min_h(part.least)).on_size_change(({ height }) =>
-      areas.subAgentNear.measured(PROMPT, height / model.app.zoom, Date.now()),
+      areas.subAgent.near.measured(PROMPT, height / model.app.zoom, Date.now()),
     );
   });
 }
@@ -85,17 +85,19 @@ function rowsArea(draw: ChatDraw, agent: SubAgent): Element {
   handles.areas.placeSubAgent(model.subAgent, content.length, handles.blocks.whole);
   // Part of the marker, not a padding of the area, as in the main conversation: showing the marker is then the end.
   const marker = conversationEndSpacer(SPACE.section) + SPACE.medium;
-  return v_flex()
-    .id("chat-sub-agent-scroll")
-    .size_full()
-    .items_center()
-    .px(SIDE_PADDING)
-    .pt(SPACE.large)
-    .gap(SPACE.section)
-    .overflow_y_scrollbar()
-    .track_scroll(handles.areas.subAgent)
-    .children(content)
-    .child(div().id("chat-sub-agent-bottom").w_full().h(marker).flex_shrink_0());
+  return handles.areas.subAgent.drawn({
+    id: "chat-sub-agent-scroll",
+    whole: handles.blocks.whole,
+    rows: content,
+    column: (shown) =>
+      v_flex()
+        .items_center()
+        .px(SIDE_PADDING)
+        .pt(SPACE.large)
+        .gap(SPACE.section)
+        .children([...shown])
+        .child(div().id("chat-sub-agent-bottom").w_full().h(marker).flex_shrink_0()),
+  });
 }
 
 /** The sub-agent's header, with the way back to the main agent and the button that opens it in a pane, where they apply. */
