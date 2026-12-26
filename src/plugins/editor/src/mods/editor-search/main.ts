@@ -1,11 +1,13 @@
 // The search of the Workspaces sidebar: a query box with match case, whole word and regular expression toggles, include and exclude
-// globs, and expandable replace controls. It searches the focused space's folder 300 ms after the last change, previews matches or
+// globs, and expandable replace controls. It searches the folder the file tree shows 300 ms after the last change, previews matches or
 // replace diffs in editor-diff, and replaces per match, per file, or across all results while skipping unsaved open editor files.
-// The entry is where the search's program meets Herdr: its readings read the focused space and the theme, and its commands run
+// The entry is where the search's program meets Herdr: its readings read where the focus is and the theme, and its commands run
 // through the host interpreter.
 import { LogWriter } from "@herdr-ade/kernel";
 import { mountEachCopy } from "@herdr-ade/view-program";
 import { hostExec, hostReadTextFile, hostWriteTextFile, runHost } from "#adapters/host.ts";
+import { readFocusedPlace } from "#adapters/focused-place.ts";
+import { followPlace } from "#search/place.ts";
 import { commandFailed, searchPane } from "#ui/search/index.ts";
 import { makeSearchHandles } from "#ui/search/view/handles.ts";
 import { HostView } from "#ui/search/view/host-view.ts";
@@ -22,12 +24,7 @@ const log = new LogWriter(
 
 export default mountEachCopy(HostView, () => {
   const { program, adapters } = searchPane({
-    readPlace: () => {
-      const all = runHost({ verb: "spaces" });
-      const id = runHost({ verb: "focused" })?.space;
-      const space = all.find((s) => s.id === id) ?? all.find((s) => s.active);
-      return space && space.folder ? { root: space.folder, on: space.machine } : undefined;
-    },
+    readPlace: followPlace(readFocusedPlace),
     readTheme: () => runHost({ verb: "theme" }),
     exec: hostExec,
     readTextFile: hostReadTextFile,

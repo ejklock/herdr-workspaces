@@ -20,7 +20,7 @@ import type { SearchHandles } from "./view/handles.ts";
 
 /** What the panel is given: what it reads from Herdr, the calls its commands make, and how its handles are made. */
 export type SearchWorld = SearchEffects & {
-  /** The focused space's folder and machine, none when the space has no folder. */
+  /** The folder to search and its machine, none when the focus and its space have none. */
   readonly readPlace: () => Place | undefined;
   readonly readTheme: () => Theme;
   /** Makes the fields and the frame, once, when the view starts. */
