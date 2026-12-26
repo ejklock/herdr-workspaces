@@ -11,6 +11,7 @@ import { programDelegate, startProgram } from "@herdr-ade/view-program";
 import { agentsAdapters } from "#adapters/agents.ts";
 import { roleWarning, runHost, startWarningLog } from "#adapters/host.ts";
 import { spaceColors } from "#adapters/space-colors.ts";
+import { listedSpaces } from "#adapters/space-list.ts";
 import { followWorkspaceStore } from "#adapters/store-source.ts";
 import { PROJECT_FOCUS_KEY, focusedSpace } from "#kernel/focus.ts";
 import { SPACE_REPOS_KEY, projectSpaces } from "#kernel/project-spaces.ts";
@@ -70,7 +71,7 @@ function readFleet(): Fleet {
     agents: agents(),
     terminals: terminals().map(toTerminal),
     panes: panes(),
-    spaces: spaces(),
+    spaces: listedSpaces(),
     // An agent whose pane turned into its chat is parked behind the chat pane, which agents() leaves out.
     chatPanes: shared(CHAT_PANES_SHARED),
     active: typeof active === "string" ? active : undefined,

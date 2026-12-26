@@ -1,12 +1,13 @@
 // The spaces list's side of the host: the reads that give it Herdr's values as plain data, and the adapters that run each of its
 // commands through the host interpreter. The program itself imports no Herdr; this is where its reads and commands meet it.
 
-import { appHome, layout, machines, panes, shared, spaces, terminals, theme, window } from "herdr";
+import { appHome, layout, machines, shared, terminals, theme, window } from "herdr";
 import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import type { Adapters } from "@herdr-ade/view-program";
 import { runHost } from "#adapters/host.ts";
 import { focusSpaceAdapter } from "#adapters/project-focus.ts";
 import { settleStore } from "#adapters/settle-store.ts";
+import { listedPanes, listedSpaces } from "#adapters/space-list.ts";
 import { changeStoreFile } from "#adapters/store-file.ts";
 import { followWorkspaceStore } from "#adapters/store-source.ts";
 import { FOLDER_PICKER_BUTTON } from "#kernel/folders.ts";
@@ -54,7 +55,7 @@ function savedFolds(key: string): string[] {
   }
 }
 
-const factsOfSpace = (s: ReturnType<typeof spaces>[number]): SpaceFacts => ({
+const factsOfSpace = (s: ReturnType<typeof listedSpaces>[number]): SpaceFacts => ({
   id: s.id,
   name: s.name,
   machine: s.machine,
@@ -64,7 +65,7 @@ const factsOfSpace = (s: ReturnType<typeof spaces>[number]): SpaceFacts => ({
   tabs: s.tabs.map((tab) => ({ id: tab.id })),
 });
 
-const factsOfPane = (p: ReturnType<typeof panes>[number]): PaneFacts => ({
+const factsOfPane = (p: ReturnType<typeof listedPanes>[number]): PaneFacts => ({
   pane: p.pane,
   terminal: p.terminal,
   ...(typeof p.mod === "string" ? { mod: p.mod } : {}),
@@ -98,8 +99,8 @@ export const spacesReads: Reads = {
   now: () => Date.now(),
   theme: () => theme(),
   narrow: () => narrow(),
-  spaces: () => spaces().map(factsOfSpace),
-  panes: () => panes().map(factsOfPane),
+  spaces: () => listedSpaces().map(factsOfSpace),
+  panes: () => listedPanes().map(factsOfPane),
   terminals: () => terminals().map(factsOfTerminal),
   // A terminal whose pane turned into its chat is parked behind the chat pane, and sits in no space.
   chatPanes: () => shared(CHAT_PANES_SHARED),

@@ -41,6 +41,10 @@
 #   remove-menu.png             its pane's menu
 #   remove-after.png            after "Remove from space": its tab gone, the terminal under Unplaced
 #   chat-files.png              the Files view of an agent shown as a chat, its shell opened in another folder
+#   chat-name-terminal.png      a space nobody named in focus, its agent in its terminal
+#   chat-name-chat.png          the same space with its agent shown as a chat
+#   chat-name-lists.png         the same with every space listed again
+#   chat-name-lists-terminal.png  those lists with the agent back in its terminal
 # Each of these is a check of the run's report (/out/report.md) that fails with its message and the shot it left; a check that
 # waits on another is skipped when it fails. The run fails when
 #   - the window reports errors at the end,
@@ -75,6 +79,7 @@
 #   - a time over an hour in an agent's card draws over the line below it,
 #   - "Remove from space" leaves the terminal in a pane, ends it, or keeps its space label,
 #   - the Files view of an agent shown as a chat lists the folder its shell was opened in, not the one the agent works in,
+#   - the name of a space nobody named, or the folder and branch on its card, changes when its agent turns into its chat,
 # The dark shots are set up by writing settings.json, never by Settings > Look: a Settings dialog opened after an outside
 # write of settings.json took no click and did not close (seen twice on Herdr 0.1.21; the cause is not proven).
 #   - the harness's own setup breaks (no X display, the layout or the agents plugin does not install or load, the app does
@@ -138,6 +143,11 @@ FIRST_AGENT=(80 680)
 # project of the list it opens is from the pointer.
 FOCUS_BUTTON=(243 165)
 FOCUS_NAME=(60 74)
+# The badge and the name in that header, and how many pixels of them may differ between two shots of the same name.
+NAME_AREA=170x24+12+62
+NAME_PIXELS=8
+# The spaces' cards, each with its name, folder and branch.
+CARDS_AREA=248x340+14+115
 SECOND_PROJECT=(60 91)
 PERMISSION_PROMPT=$(node -p 'require("/agents/replies.json").requests.find(r => r.agent === "claude" && r.name === "permission").prompt')
 SIDEBAR_AREA=268x780+0+46
@@ -1240,6 +1250,62 @@ shared_holds "Object.values(s['editor.last-files'] ?? {}).some(({ path }) => pat
   return 0
 }
 unit "the Files view of an agent shown as a chat lists the folder the agent works in" --needs "in focus the agents of the project's worktrees are listed too, and a click shows their space" check_chat_files
+
+# herdr_names <space> <name>: true when Herdr itself lists the space under that name.
+# shellcheck disable=SC2329 # called through wait_for
+herdr_names() {
+  $H ls | node -e '
+    const space = JSON.parse(require("fs").readFileSync(0, "utf8")).spaces.find((s) => s.id === process.argv[1]);
+    process.exit(space?.name === process.argv[2] ? 0 : 1);
+  ' "$1" "$2"
+}
+
+check_chat_space_name() {
+
+# --- A space nobody named keeps its name when its agent turns into its chat. Herdr names it after the repository the agent's
+# terminal is in, and once that terminal is parked after the folder the space was opened from. The space in focus has its name
+# at one place, the header, so the name drawn with the chat is compared there with the one drawn with the terminal.
+local term answer space
+mkdir -p /tmp/opened-here /named/project/src
+# Herdr names a space after a repository only once it has a commit.
+git init -q -b main /named/project
+git -C /named/project -c user.name=proof -c user.email=proof@example.invalid commit -q --allow-empty -m first
+answer=$(app_do space.new '{"folder":"/tmp/opened-here"}' 2>&1)
+term=$(echo "$answer" | field terminal)
+space=$(echo "$answer" | field space)
+[ -n "$term" ] && [ -n "$space" ] || harness_fails "space.new answered no terminal and space: $answer"
+sleep 2
+hc send "$term" -- "cd /named/project/src && exec claude" > /dev/null 2>&1 || harness_fails "the agent's command was not typed"
+wait_for "the agent to run" 60 bash -c "hc get $term --json | grep -q '\"name\": *\"claude\"'" || harness_fails "no agent runs in $term"
+wait_for "Herdr to name the space after the agent's repository" 20 herdr_names "$space" project || harness_fails "Herdr did not name the space project: $($H ls | tr -d '\n ' | cut -c1-600)"
+app_do workspaces.focus-space > /dev/null
+wait_for "the focus switch" 5 focus_flag_is true || harness_fails "the space is not in focus"
+point "${AWAY_POINT[@]}"
+sleep 2
+shot chat-name-terminal "a space nobody named in focus, its agent in its terminal"
+app_do chat.toggle > /dev/null 2>&1
+wait_for "a chat pane in the place of $term" 20 shared_holds "s['chat.panes']?.some(([, t]) => t === '$term')" || harness_fails "the chat did not open"
+wait_for "Herdr to name the space after the folder it was opened from" 20 herdr_names "$space" opened-here || harness_fails "Herdr did not name the space opened-here: $($H ls | tr -d '\n ' | cut -c1-600)"
+sleep 2
+shot chat-name-chat "the same space, its agent shown as a chat"
+NAME_MOVED=$(differs "$SHOTS/chat-name-terminal.png" "$SHOTS/chat-name-chat.png" "$NAME_AREA")
+echo "space name: $NAME_MOVED pixels of the header differ between the agent in its terminal and shown as a chat"
+[ "$NAME_MOVED" -lt "$NAME_PIXELS" ] || fails "the name of the space changed in $NAME_MOVED pixels (under $NAME_PIXELS) when its agent turned into its chat"
+app_do workspaces.focus-space > /dev/null
+wait_for "the focus to end" 5 focus_flag_is off || fails "the key command did not end the focus"
+sleep 2
+shot chat-name-lists "the space's card and its agent's card, the agent shown as a chat"
+app_do chat.toggle > /dev/null 2>&1
+wait_for "the terminal back in its space" 20 herdr_names "$space" project || harness_fails "the chat did not turn back into the terminal"
+point "${AWAY_POINT[@]}"
+sleep 3
+shot chat-name-lists-terminal "the same cards, the agent in its terminal"
+NAME_MOVED=$(differs "$SHOTS/chat-name-lists.png" "$SHOTS/chat-name-lists-terminal.png" "$CARDS_AREA")
+echo "space cards: $NAME_MOVED pixels differ between the agent shown as a chat and in its terminal"
+[ "$NAME_MOVED" -lt "$NAME_PIXELS" ] || fails "the spaces' cards changed in $NAME_MOVED pixels (under $NAME_PIXELS) with the agent shown as a chat"
+  return 0
+}
+unit "a space nobody named keeps its name, folder and branch when its agent turns into its chat" --needs "Claude Code runs the held turn and the first tab is shown" check_chat_space_name
 
 check_no_errors() {
 

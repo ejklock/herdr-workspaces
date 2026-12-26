@@ -25,7 +25,7 @@ export type Place = (Spot | { readonly folder?: never; readonly terminal?: never
 type PlacedSpace = SpaceRef & { readonly folder: string; readonly tabs: readonly { readonly id: string }[] };
 
 /** A pane, as far as the place is read from it. */
-type PlacedPane = {
+export type PlacedPane = {
   readonly pane: string;
   readonly tab: string;
   readonly cwd?: string | null;
@@ -47,8 +47,15 @@ function spotOf({ pane, cwd }: PlacedPane, behind: ReadonlyMap<string, string>):
   return terminal === undefined ? undefined : { terminal };
 }
 
-/** Where the first pane of each space that says it works, by space id. */
-function spotsOf(
+/**
+ * Where the first pane of each space that says it works, by space id. O(panes).
+ *
+ * @param {readonly PlacedPane[]} panes - The panes Herdr lists.
+ * @param {ReadonlyMap<string, string>} spaceOfTab - The space of each tab.
+ * @param {ReadonlyMap<string, string>} behind - The terminal behind each chat pane.
+ * @returns {Map<string, Spot>} The spot of each space that has one.
+ */
+export function spotsOf(
   panes: readonly PlacedPane[],
   spaceOfTab: ReadonlyMap<string, string>,
   behind: ReadonlyMap<string, string>,
