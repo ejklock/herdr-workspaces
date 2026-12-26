@@ -5,10 +5,25 @@
 // copy button and no row that folds. An area cannot be put back where it was when something over the screen changes height,
 // so a space stands only for a height that is known and at rest. An item may hold a list of its own, as a turn holds its
 // rows and a group its calls, and is then cut the same way: one turn of 120 commands costs a frame as much as 61 turns.
+//
+// A conversation opens at its end, a part of each list at a time. No item has a height then, and with all of them built the
+// draw of one turn of 200 commands took 30 to 42 ms of the about 50 after which Herdr stops a draw, and its layout held the
+// main thread for 200 ms. So while the area goes to its end, the first draw builds the last items of each list, and each
+// later one the items before them, whose blocks the draw before asked for: over the screen a space is then a guess, so the
+// area is held by its end, which no guess moves, until every item was laid out once.
 // Pure: it imports no Herdr and no kit.
 
 /** How long an item keeps one height before it is taken as at rest: longer than a fold opens and a long text is read. */
 export const REST_MS = 500;
+
+/** How long an item an opening area built keeps its height before it is at rest, once another draw had it too: nothing folds then. */
+const OPENED_REST_MS = 100;
+
+/** How many items of a list an opening area builds at a time: at least two screens of the shortest rows. */
+export const OPENED_AT_ONCE = 40;
+
+/** How tall an item is taken to be while the layout gave no item of its list a height; then it is as tall as those are on average. */
+const GUESS = 48;
 
 /** What is built on each side of the screen, in screens. */
 const BUILT = 1.5;
@@ -19,8 +34,11 @@ const LEFT = 1;
 /** One child of a list: its id, unique there, and what it is drawn from, told apart by `===`. */
 export type WindowItem = { readonly id: string; readonly of: unknown };
 
-/** What a draw is built around: the area's end, an item it takes the area to, or where the area stands. */
-export type Around = "end" | { readonly item: number } | { readonly offset: number };
+/**
+ * What a draw is built around: the area's end, an item it takes the area to, or where the area stands, from its top or by
+ * how much of it is under the screen.
+ */
+export type Around = "end" | { readonly item: number } | { readonly offset: number } | { readonly fromEnd: number };
 
 /** How the items of a list lie, and which of them may not rest. */
 export type ListDraw = {
@@ -28,6 +46,11 @@ export type ListDraw = {
   readonly gap: number;
   /** Whether the item at an index may change height with no change of what it is drawn from. */
   readonly moves: (index: number) => boolean;
+  /**
+   * Whether the item at an index has its last height at its first layout, so that an opening area leaves it out by the very
+   * next draw; without it no item has.
+   */
+  readonly atOnce?: (index: number) => boolean;
 };
 
 /** What one draw of the area says beside its items. */
@@ -39,11 +62,17 @@ export type WindowDraw = ListDraw & {
   readonly stamp: string;
   /** The time, in milliseconds since the epoch. */
   readonly now: number;
+  /**
+   * Whether the blocks the draw before asked for are made. An item drawn before its own takes less height than it will
+   * have, which an opening area would keep.
+   */
+  readonly ready: boolean;
 };
 
 /**
  * One child of a list as a draw builds it: an item, which takes at least `least` while what it holds is still to be laid
- * out and has the list `within` for items of its own, or the space that stands for a run of items.
+ * out and has the list `within` for items of its own, or the space that stands for a run of items. An item `ahead` is no
+ * child: the next draw builds it, and this one only asks for the blocks it holds.
  */
 export type WindowPart =
   | {
@@ -52,6 +81,7 @@ export type WindowPart =
       readonly least: number | undefined;
       readonly within: NearList;
     }
+  | { readonly kind: "ahead"; readonly index: number; readonly within: NearList }
   | { readonly kind: "space"; readonly id: string; readonly height: number };
 
 /** The part of an area on screen: how far it scrolled and how tall that part is. */
@@ -66,8 +96,16 @@ type Build = {
   stretch: Stretch;
   stamp: string;
   now: number;
+  /** Whether the blocks the draw before asked for are made. */
+  ready: boolean;
   /** Whether the draw left an item out. */
   leftOut: boolean;
+  /** Whether the area opens: each list builds the items the layout never saw a part at a time, the last ones first. */
+  opens: boolean;
+  /** Whether this is the first draw of it, which the last items of each list are in at once. */
+  first: boolean;
+  /** Whether the draw left out an item the layout never saw. */
+  unseen: boolean;
   /** When an item the draw built will be at rest, for the next draw to leave it out or to free its height. */
   restsAt: number | undefined;
 };
@@ -89,14 +127,25 @@ type Held = {
   least: number | undefined;
   built: boolean;
   near: boolean;
+  /** Whether an opening area asked for the blocks it holds, so that the next draw builds it. */
+  asked: boolean;
+  /** How it came with an opening area: measured once, then in another draw at that height; undefined for any other item. */
+  opened: "measured" | "again" | undefined;
   readonly within: NearList;
 };
+
+/** Whether the layout never gave an item a height. */
+const neverSeen = ({ known, height }: Held): boolean => !known && height === 0;
+
+const NOTHING_WAITS: ReadonlyMap<Held, "ahead" | "later"> = new Map();
 
 /** A list whose items are cut to those near the screen: the area's own, or one an item of another list holds. */
 export class NearList {
   private readonly build: Build;
   private held = new Map<string, Held>();
   private stamp: string | undefined;
+  /** How tall an item is taken to be that the layout never saw. */
+  private guess = GUESS;
   /** Where the item that holds the list starts, from the top of the area's first item. */
   private top = 0;
 
@@ -118,7 +167,8 @@ export class NearList {
    */
   parts(items: readonly WindowItem[], draw: ListDraw, inset = 0): readonly WindowPart[] {
     const held = this.taken(items);
-    const { stretch } = this.build;
+    const { stretch, opens } = this.build;
+    const waits = opens ? this.opening(held) : NOTHING_WAITS;
     const parts: WindowPart[] = [];
     let run: { id: string; height: number } | undefined;
     const closeRun = (): void => {
@@ -127,11 +177,13 @@ export class NearList {
     };
     let top = this.top + inset;
     held.forEach((item, index) => {
-      const { height } = item;
+      const height = this.heightOf(item);
+      const waiting = waits.get(item);
       item.within.top = top;
       item.near = top + height >= stretch.from && top <= stretch.to;
       top += height + draw.gap;
-      if (!item.near && this.leaves(item, draw, index)) {
+      if (waiting === "ahead") parts.push({ kind: "ahead", index, within: item.within });
+      if (waiting !== undefined || (!item.near && this.leaves(item, draw, index))) {
         run = {
           id: run?.id ?? `far-${items[index]?.id}`,
           height: run === undefined ? height : run.height + draw.gap + height,
@@ -157,7 +209,9 @@ export class NearList {
     const item = this.held.get(id);
     if (item === undefined) return;
     // Which items are far from the screen is only known once each has a height.
-    if (!item.near || !item.known) this.build.restsAt ??= now + REST_MS;
+    const opened = this.build.opens && neverSeen(item);
+    if (!item.near || !item.known) restsBy(this.build, now + (opened ? OPENED_REST_MS : REST_MS));
+    item.opened = opened ? "measured" : undefined;
     item.height = height;
     item.known = true;
     item.since = now;
@@ -171,7 +225,25 @@ export class NearList {
    * @returns {number} Where the item after them starts.
    */
   tall(items: readonly WindowItem[], gap: number): number {
-    return items.reduce((sum, { id }) => sum + (this.held.get(id)?.height ?? 0) + gap, 0);
+    this.guessAgain();
+    return items.reduce((sum, { id }) => {
+      const item = this.held.get(id);
+      return sum + (item === undefined ? 0 : this.heightOf(item)) + gap;
+    }, 0);
+  }
+
+  /**
+   * Whether the layout gave any of these items a height. O(1) once it did, as the last one has it first.
+   *
+   * @param {readonly WindowItem[]} items - Items of the list.
+   * @returns {boolean} False while no draw showed one of them.
+   */
+  knows(items: readonly WindowItem[]): boolean {
+    for (let at = items.length - 1; at >= 0; at -= 1) {
+      const item = this.held.get(items[at]?.id ?? "");
+      if (item !== undefined && !neverSeen(item)) return true;
+    }
+    return false;
   }
 
   /** The item that holds the list was left out: each of its own items comes back as one that was too. */
@@ -197,6 +269,8 @@ export class NearList {
         least: undefined,
         built: true,
         near: true,
+        asked: false,
+        opened: undefined,
         within: new NearList(this.build),
       };
       if (restamped || item.of !== of) changed(item, of, now);
@@ -204,23 +278,69 @@ export class NearList {
       return item;
     });
     this.held = held;
+    this.guessAgain();
     return taken;
   }
 
+  /** Takes the mean of the heights the layout gave as that of an item it never saw. */
+  private guessAgain(): void {
+    let seen = 0;
+    let sum = 0;
+    for (const item of this.held.values()) {
+      if (neverSeen(item)) continue;
+      seen += 1;
+      sum += item.height;
+    }
+    if (seen > 0) this.guess = sum / seen;
+  }
+
+  /** The height an item is taken to have. */
+  private heightOf(item: Held): number {
+    return neverSeen(item) ? this.guess : item.height;
+  }
+
+  /**
+   * Which items an opening area leaves for a later draw, of those the layout never saw. From the last one up it builds as
+   * many as it does at once, those whose blocks the draw before asked for, and asks for the blocks of as many before them.
+   */
+  private opening(held: readonly Held[]): ReadonlyMap<Held, "ahead" | "later"> {
+    const { build } = this;
+    const waits = new Map<Held, "ahead" | "later">();
+    let builds = OPENED_AT_ONCE;
+    let asks = build.first ? 0 : OPENED_AT_ONCE;
+    for (let index = held.length - 1; index >= 0; index -= 1) {
+      const item = held[index];
+      if (item === undefined || !neverSeen(item)) continue;
+      if (((item.asked && build.ready) || build.first) && builds > 0) {
+        builds -= 1;
+        item.asked = true;
+        continue;
+      }
+      waits.set(item, asks > 0 ? "ahead" : "later");
+      if (asks > 0) item.asked = true;
+      asks -= 1;
+      build.unseen = true;
+    }
+    return waits;
+  }
+
   /** Whether an item far from the screen gives its place to a space, which leaves out all it holds. */
-  private leaves(item: Held, { moves }: ListDraw, index: number): boolean {
+  private leaves(item: Held, { moves, atOnce }: ListDraw, index: number): boolean {
     if (!item.known) return false;
-    if (item.built && (moves(index) || !this.rested(item))) return false;
+    const still = (): boolean => (item.opened !== undefined && atOnce?.(index) === true) || this.rested(item);
+    if (item.built && (moves(index) || !still())) return false;
     this.build.leftOut = true;
     if (item.built) item.within.leftOut();
     item.built = false;
     return true;
   }
 
-  private rested({ since }: Held): boolean {
+  private rested({ since, opened }: Held): boolean {
     const { build } = this;
     if (build.now - since >= REST_MS) return true;
-    restsBy(build, since + REST_MS);
+    const restsAt = since + (opened === undefined ? REST_MS : OPENED_REST_MS);
+    if (build.now >= restsAt && opened === "again") return true;
+    restsBy(build, restsAt);
     return false;
   }
 
@@ -232,15 +352,27 @@ export class NearList {
       item.since = this.build.now;
     }
     if (item.least !== undefined && this.rested(item)) item.least = undefined;
+    if (item.opened === "measured") item.opened = "again";
   }
 }
 
 /** The window of one scroll area. A draw takes O(items) sums and builds the items near the screen alone. */
 export class NearWindow {
-  private readonly build: Build = { stretch: EVERYTHING, stamp: "", now: 0, leftOut: false, restsAt: undefined };
+  private readonly build: Build = {
+    stretch: EVERYTHING,
+    stamp: "",
+    now: 0,
+    ready: true,
+    leftOut: false,
+    opens: false,
+    first: false,
+    unseen: false,
+    restsAt: undefined,
+  };
   private readonly list = new NearList(this.build);
   private parts: readonly WindowPart[] = [];
   private total = 0;
+  private items: readonly WindowItem[] = [];
 
   /**
    * The children a draw of the area builds. The lists its items hold are drawn after it, with `within`.
@@ -252,9 +384,38 @@ export class NearWindow {
   draw(items: readonly WindowItem[], draw: WindowDraw): readonly WindowPart[] {
     this.total = Math.max(0, this.list.tall(items, draw.gap) - draw.gap);
     const stretch = this.stretchAround(items, draw);
-    Object.assign(this.build, { stretch, stamp: draw.stamp, now: draw.now, leftOut: false, restsAt: undefined });
+    const first = !this.list.knows(items);
+    const opens = this.build.unseen || (first && draw.around === "end");
+    const { stamp, now, ready } = draw;
+    Object.assign(this.build, {
+      stretch,
+      stamp,
+      now,
+      ready,
+      first,
+      opens,
+      leftOut: false,
+      unseen: false,
+      restsAt: undefined,
+    });
+    this.items = items;
     this.parts = this.list.parts(items, draw);
     return this.parts;
+  }
+
+  /** Whether the layout gave any item of the last draw a height: false for a conversation that no draw has shown yet. */
+  get laidOut(): boolean {
+    return this.list.knows(this.items);
+  }
+
+  /** Whether the last draw is one of those a conversation opens with, which hold the area by its end. */
+  get opens(): boolean {
+    return this.build.opens;
+  }
+
+  /** Whether the last draw left items out that the layout never saw, for the next one to build. */
+  get unseen(): boolean {
+    return this.build.unseen;
   }
 
   /**
@@ -264,7 +425,8 @@ export class NearWindow {
    * @returns {number | undefined} Its place among the parts that draw built; undefined when it was left out.
    */
   childOf(index: number): number | undefined {
-    const at = this.parts.findIndex((part) => part.kind === "item" && part.index === index);
+    const children = this.parts.filter(({ kind }) => kind !== "ahead");
+    const at = children.findIndex((part) => part.kind === "item" && part.index === index);
     return at === -1 ? undefined : at;
   }
 
@@ -288,8 +450,8 @@ export class NearWindow {
    */
   due({ offset, viewport }: Standing, now: number): boolean {
     if (viewport <= 0) return false;
-    const { stretch, leftOut, restsAt } = this.build;
-    if (restsAt !== undefined && now >= restsAt) return true;
+    const { stretch, leftOut, restsAt, unseen } = this.build;
+    if ((unseen && this.laidOut) || (restsAt !== undefined && now >= restsAt)) return true;
     if (!leftOut) return false;
     const over = stretch.from > 0 && offset - LEFT * viewport < stretch.from;
     return over || (stretch.to < this.total && offset + (1 + LEFT) * viewport > stretch.to);
@@ -299,8 +461,17 @@ export class NearWindow {
     if (viewport <= 0) return EVERYTHING;
     const side = BUILT * viewport;
     if (around === "end") return { from: this.total - viewport - side, to: Infinity };
-    const at = "item" in around ? this.list.tall(items.slice(0, around.item), gap) : around.offset;
+    const at = this.topOf(items, around, { viewport, gap });
     return { from: at - side, to: at + viewport + side };
+  }
+
+  private topOf(
+    items: readonly WindowItem[],
+    around: Exclude<Around, "end">,
+    { viewport, gap }: Pick<WindowDraw, "viewport" | "gap">,
+  ): number {
+    if ("item" in around) return this.list.tall(items.slice(0, around.item), gap);
+    return "fromEnd" in around ? this.total - viewport - around.fromEnd : around.offset;
   }
 }
 
@@ -312,6 +483,7 @@ function changed(item: Held, of: unknown, now: number): void {
   item.of = of;
   item.since = now;
   item.least = undefined;
+  item.opened = undefined;
   if (item.built) return;
   item.known = false;
   item.built = true;

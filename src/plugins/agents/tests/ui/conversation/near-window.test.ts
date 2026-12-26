@@ -2,7 +2,14 @@
 // layout gave them: an item far from the screen leaves only once its height is at rest, and comes back at that height.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { NearWindow, REST_MS, type Around, type WindowItem, type WindowPart } from "#ui/conversation/near-window.ts";
+import {
+  NearWindow,
+  OPENED_AT_ONCE,
+  REST_MS,
+  type Around,
+  type WindowItem,
+  type WindowPart,
+} from "#ui/conversation/near-window.ts";
 
 const HEIGHT = 100;
 const GAP = 10;
@@ -14,7 +21,14 @@ const itemsOf = (count: number): WindowItem[] =>
 /** An area over a window, laid out by hand, with a clock of its own. */
 function area(count: number) {
   const window = new NearWindow();
-  const state = { items: itemsOf(count), stamp: "wide", now: 1000, moving: new Set<string>() };
+  const state = {
+    items: itemsOf(count),
+    stamp: "wide",
+    now: 1000,
+    moving: new Set<string>(),
+    atOnce: false,
+    ready: true,
+  };
   const draw = (around: Around): readonly WindowPart[] =>
     window.draw(state.items, {
       around,
@@ -23,6 +37,8 @@ function area(count: number) {
       stamp: state.stamp,
       now: state.now,
       moves: (index) => state.moving.has(state.items[index]?.id ?? ""),
+      atOnce: () => state.atOnce,
+      ready: state.ready,
     });
   const measure = (parts: readonly WindowPart[], height = HEIGHT): void => {
     for (const part of parts) if (part.kind === "item") window.measured(`t${part.index}`, height, state.now);
@@ -43,7 +59,7 @@ const built = (parts: readonly WindowPart[]): number[] =>
 
 /** How tall the parts are together, with the gaps between them. */
 const tall = (parts: readonly WindowPart[]): number =>
-  parts.reduce((sum, part) => sum + (part.kind === "item" ? HEIGHT : part.height), 0) + (parts.length - 1) * GAP;
+  parts.reduce((sum, part) => sum + (part.kind === "space" ? part.height : HEIGHT), 0) + (parts.length - 1) * GAP;
 
 /** The height an item takes at least; nothing when it is not built. */
 const leastOf = (parts: readonly WindowPart[], index: number): unknown =>
@@ -104,8 +120,112 @@ describe("the items near the screen", () => {
       stamp: "wide",
       now: state.now,
       moves: () => false,
+      ready: true,
     } as const;
     assert.deepEqual(built(window.draw(state.items, context)), all(30));
+  });
+});
+
+/** The items a draw asks for the blocks of, by index. */
+const ahead = (parts: readonly WindowPart[]): number[] =>
+  parts.flatMap((part) => (part.kind === "ahead" ? [part.index] : []));
+
+describe("an area that opens at its end", () => {
+  const MANY = 3 * OPENED_AT_ONCE;
+  const from = (start: number, end = MANY): number[] => all(end).slice(start);
+
+  it("builds its last items, then those before them, each asked for by the draw before", () => {
+    const { draw, measure, state } = area(MANY);
+    const first = draw("end");
+    assert.deepEqual([built(first), ahead(first)], [from(MANY - OPENED_AT_ONCE), []]);
+    measure(first);
+    const second = draw("end");
+    assert.deepEqual(built(second), from(MANY - OPENED_AT_ONCE));
+    assert.deepEqual(ahead(second), from(MANY - 2 * OPENED_AT_ONCE, MANY - OPENED_AT_ONCE));
+    measure(second);
+    const third = draw("end");
+    assert.deepEqual([built(third)[0], ahead(third)], [MANY - 2 * OPENED_AT_ONCE, from(0, OPENED_AT_ONCE)]);
+    measure(third);
+    state.now += REST_MS;
+    measure(draw("end"));
+    const open = draw("end");
+    assert.deepEqual([ahead(open), tall(open)], [[], MANY * HEIGHT + (MANY - 1) * GAP]);
+  });
+
+  it("asks again for the blocks of those before them while they are not made, and builds no more", () => {
+    const { draw, measure, state } = area(MANY);
+    measure(draw("end"));
+    const asked = ahead(draw("end"));
+    state.ready = false;
+    const early = draw("end");
+    assert.deepEqual([built(early).at(0), ahead(early)], [MANY - OPENED_AT_ONCE, asked]);
+    state.ready = true;
+    assert.equal(built(draw("end")).at(0), MANY - 2 * OPENED_AT_ONCE);
+  });
+
+  it("asks for those draws one after the other once the first is laid out, and for none after the last", () => {
+    const { window, draw, measure, rest, state } = area(MANY);
+    const due = (): boolean => window.due({ offset: MANY * (HEIGHT + GAP), viewport: VIEWPORT }, state.now);
+    const first = draw("end");
+    assert.deepEqual([due(), window.opens, window.unseen], [false, true, true]);
+    measure(first);
+    assert.equal(due(), true);
+    for (let at = 0; at < 4; at += 1) {
+      measure(draw("end"));
+      rest();
+    }
+    draw("end");
+    assert.deepEqual([due(), window.opens, window.unseen], [false, false, false]);
+  });
+
+  it("leaves out what is far from the screen as soon as another draw had it at the same height", () => {
+    const { draw, measure, state } = area(MANY);
+    measure(draw("end"));
+    state.now += REST_MS / 5;
+    const farthest = MANY - OPENED_AT_ONCE;
+    assert.equal(built(draw("end")).includes(farthest), true);
+    assert.equal(built(draw("end")).includes(farthest), false);
+  });
+
+  it("leaves out by the next draw what has its last height at once, and not what took another", () => {
+    const { window, state, draw, measure } = area(MANY);
+    state.atOnce = true;
+    const farthest = MANY - OPENED_AT_ONCE;
+    measure(draw("end"));
+    window.measured(`t${farthest + 1}`, 2 * HEIGHT, state.now);
+    const next = built(draw("end"));
+    assert.deepEqual([next.includes(farthest), next.includes(farthest + 1)], [false, true]);
+  });
+
+  it("keeps for the usual rest an item that takes another height", () => {
+    const { window, draw, measure, state } = area(MANY);
+    const kept = MANY - OPENED_AT_ONCE;
+    measure(draw("end"));
+    window.measured(`t${kept}`, 2 * HEIGHT, state.now);
+    state.now += REST_MS / 5;
+    draw("end");
+    assert.ok(built(draw("end")).includes(kept));
+  });
+
+  it("goes on a part at a time when the person scrolls up, with what is then on screen built", () => {
+    const { draw, measure, settle } = area(MANY);
+    measure(draw("end"));
+    measure(draw("end"));
+    const fromEnd = 20 * (HEIGHT + GAP);
+    const parts = draw({ fromEnd });
+    assert.deepEqual(ahead(parts), from(0, OPENED_AT_ONCE));
+    measure(parts);
+    settle({ fromEnd });
+    const open = built(draw({ fromEnd }));
+    assert.ok([98, 99].every((at) => open.includes(at)));
+    assert.ok(!open.includes(0) && !open.includes(MANY - 1));
+  });
+
+  it("builds what comes later at once, however much it is", () => {
+    const { state, draw, measure } = area(2);
+    measure(draw("end"));
+    state.items = [...state.items, ...itemsOf(MANY).slice(2)];
+    assert.ok(built(draw("end")).length > OPENED_AT_ONCE);
   });
 });
 
@@ -234,7 +354,7 @@ function nested(rows: number) {
   const known = new Set<string>();
   /** Draws the area and the list, and tells the size of what was not in the frame before. */
   const draw = (around: Around) => {
-    const parts = window.draw(outer, { ...still, around, viewport: VIEWPORT, stamp: "", now: state.now });
+    const parts = window.draw(outer, { ...still, around, viewport: VIEWPORT, ready: true, stamp: "", now: state.now });
     const holder = parts.find((part) => part.kind === "item" && part.index === 1);
     const list = holder?.kind === "item" ? holder.within : undefined;
     const own = list?.parts(inner, { gap: GAP, moves: (index) => index === state.moving }, INSET) ?? [];

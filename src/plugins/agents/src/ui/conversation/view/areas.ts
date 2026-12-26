@@ -5,13 +5,8 @@ import { AreaWatch } from "#chat-view/scroll.ts";
 import type { ChatSession } from "#chat-view/session.ts";
 import type { BetweenDraws } from "#ui/conversation/between-draws.ts";
 import type { DrawnFrame } from "#ui/conversation/drawn-frame.ts";
-import {
-  NearWindow,
-  type Around,
-  type WindowDraw,
-  type WindowItem,
-  type WindowPart,
-} from "#ui/conversation/near-window.ts";
+import type { WindowDraw, WindowItem, WindowPart } from "#ui/conversation/near-window.ts";
+import { OpeningArea } from "#ui/conversation/view/opening-area.ts";
 import type { ScrollLook, ScrollModel } from "#ui/scroll/model.ts";
 import type { SubAgentModel } from "#ui/sub-agent/model.ts";
 
@@ -23,28 +18,18 @@ export type AreaLookParts = {
 };
 
 /** The children of an area, and what their heights depend on. */
-export type AreaItems = Pick<WindowDraw, "gap" | "stamp" | "now" | "moves"> & { readonly items: readonly WindowItem[] };
-
-/**
- * Where a draw builds an area. One that follows its newest row is at the end only once a draw took it there: after a
- * flick of the wheel up from the end it stands elsewhere, and the model says so at the chat's next look, up to 100 ms
- * later.
- */
-const aroundOf = (area: Pick<ScrollHandle, "offset">, takenToEnd: boolean): Around =>
-  takenToEnd ? "end" : { offset: area.offset().y };
+export type AreaItems = Pick<WindowDraw, "gap" | "stamp" | "now" | "ready" | "moves"> & {
+  readonly items: readonly WindowItem[];
+};
 
 /** The scroll areas of one copy of the chat. */
 export class ScrollAreas {
   /** The main conversation's area. */
-  readonly main = ScrollHandle.new();
+  readonly main = new OpeningArea();
   /** The area of the sub-agent shown. */
-  readonly subAgent = ScrollHandle.new();
+  readonly subAgent = new OpeningArea();
   /** The entries of the list of sub-agents. */
   readonly list = ScrollHandle.new();
-  /** What a draw of the main area builds. */
-  readonly mainNear = new NearWindow();
-  /** What a draw of the sub-agent's view builds. */
-  readonly subAgentNear = new NearWindow();
   /** Where the look before found the main area, and which scroll a draw made last. */
   private readonly watch = new AreaWatch();
   /** Where the look before found the sub-agent's view, and which scroll a draw of it made last. */
@@ -70,8 +55,8 @@ export class ScrollAreas {
     const inPlace = frame.laidOut && frame.area === "subAgent" && state.kind === "conversation";
     const dueKey = frame.laidOut ? session.recheckDue() : undefined;
     return {
-      area: this.watch.look(kindAndEpoch, drawn ? this.main : undefined),
-      subAgentArea: this.subAgentWatch.look(`${kindAndEpoch} ${shown}`, inPlace ? this.subAgent : undefined),
+      area: this.watch.look(kindAndEpoch, drawn ? this.main.handle : undefined),
+      subAgentArea: this.subAgentWatch.look(`${kindAndEpoch} ${shown}`, inPlace ? this.subAgent.handle : undefined),
       nearDue: this.nearDue(frame),
       pending: between.pending(),
       recheckDue: dueKey !== undefined,
@@ -88,7 +73,7 @@ export class ScrollAreas {
    */
   stands({ laidOut, area }: Pick<DrawnFrame, "laidOut" | "area">): readonly number[] {
     if (!laidOut || area === undefined) return [];
-    const handle = this[area];
+    const { handle } = this[area];
     return [handle.offset().y, handle.viewport_size().height, handle.content_size().height];
   }
 
@@ -100,12 +85,13 @@ export class ScrollAreas {
    */
   nearDue({ laidOut, area, model }: AreaLookParts["frame"]): boolean {
     if (!laidOut || area === undefined || !model.onScreen) return false;
-    const near = area === "main" ? this.mainNear : this.subAgentNear;
-    return near.due({ offset: this[area].offset().y, viewport: this[area].viewport_size().height }, Date.now());
+    const { near, handle } = this[area];
+    return near.due({ offset: handle.offset().y, viewport: handle.viewport_size().height }, Date.now());
   }
 
   /**
-   * What a draw of the main area builds: the turns around where it takes the area, or around where the area stands.
+   * What a draw of the main area builds: the turns around where it takes the area, or around where the area stands. A
+   * turn asked for while the conversation opens is shown once it is open.
    *
    * @param {ScrollModel} model - The scroll's part of the model being drawn.
    * @param {AreaItems} given - The turns.
@@ -113,8 +99,10 @@ export class ScrollAreas {
    */
   mainParts({ scrollTo, pinned }: ScrollModel, given: AreaItems): readonly WindowPart[] {
     const target = this.watch.asked(scrollTo);
-    const around = typeof target === "number" ? { item: target } : aroundOf(this.main, target === "newest" && pinned);
-    return this.mainNear.draw(given.items, { ...given, around, viewport: this.main.viewport_size().height });
+    const { near, handle } = this.main;
+    const around =
+      typeof target === "number" && !near.unseen ? { item: target } : this.main.around(pinned && target === "newest");
+    return near.draw(given.items, { ...given, around, viewport: handle.viewport_size().height });
   }
 
   /**
@@ -129,18 +117,18 @@ export class ScrollAreas {
     { scrollTo, following }: Pick<SubAgentModel, "scrollTo" | "following">,
     given: AreaItems,
   ): readonly WindowPart[] {
-    const { subAgent } = this;
-    const around = aroundOf(subAgent, following && this.subAgentWatch.asked(scrollTo) !== undefined);
-    return this.subAgentNear.draw(given.items, { ...given, around, viewport: subAgent.viewport_size().height });
+    const { near, handle } = this.subAgent;
+    const around = this.subAgent.around(following && this.subAgentWatch.asked(scrollTo) !== undefined);
+    return near.draw(given.items, { ...given, around, viewport: handle.viewport_size().height });
   }
 
   /**
-   * Takes the main area where the scroll's part last asked, once. It is the only scroll of the main area, and it runs as
-   * the area is built, so the layout of the same draw moves it and the index is one of the rows that draw built. A scroll
-   * to the newest row asked before the person scrolled up is not made. A conversation that comes back from a sub-agent's
-   * lacking blocks is laid out shorter for that draw, which takes the area up: where it stood before is forgotten, so the
-   * next look does not take that for the person scrolling up. The same goes for the sub-agent's view, which this draw
-   * leaves out.
+   * Takes the main area where the scroll's part last asked, once. It runs as the area is built, so the index is one of
+   * the rows that draw built. A conversation that opens stands at its newest row of itself, and is taken to a turn once
+   * it is open. A scroll to the newest row asked before the person scrolled up is not made. A conversation that comes
+   * back from a sub-agent's lacking blocks is laid out shorter for that draw, which takes the area up: where it stood
+   * before is forgotten, so the next look does not take that for the person scrolling up. The same goes for the
+   * sub-agent's view, which this draw leaves out.
    *
    * @param {ScrollModel} model - The scroll's part of the model being drawn.
    * @param {number} end - The index of the marker under the rows this draw built, which is how many they are.
@@ -149,19 +137,21 @@ export class ScrollAreas {
    */
   placeMain({ scrollTo, pinned }: ScrollModel, end: number, whole: boolean): void {
     this.subAgentWatch.forget();
-    this.watch.drawn(this.main);
+    const { near, handle, opens, scrolledUp } = this.main;
+    this.watch.drawn(handle, scrolledUp);
     if (!whole && this.returning) this.watch.forget();
     if (!whole) return;
     this.returning = false;
+    if (opens && typeof this.watch.asked(scrollTo) === "number") return;
     const target = this.watch.due(scrollTo);
-    if (target === undefined || (target === "newest" && !pinned)) return;
-    const child = target === "newest" ? end : this.mainNear.childOf(target);
-    if (child !== undefined) this.main.scroll_to_item(child);
+    if (opens || target === undefined || (target === "newest" && !pinned)) return;
+    const child = target === "newest" ? end : near.childOf(target);
+    if (child !== undefined) handle.scroll_to_item(child);
   }
 
   /**
-   * Takes a sub-agent's view to its newest row where its part of the program last asked, once. It is the only scroll of
-   * that view, and it runs as the view is built, so the index is one of the rows that draw built. One asked before the
+   * Takes a sub-agent's view to its newest row where its part of the program last asked, once. It runs as the view is
+   * built, so the index is one of the rows that draw built. One that opens stands there of itself. One asked before the
    * person scrolled up is not made.
    *
    * @param {SubAgentModel} model - The sub-agent's part of the model being drawn.
@@ -170,8 +160,9 @@ export class ScrollAreas {
    */
   placeSubAgent({ scrollTo, following }: SubAgentModel, end: number, whole: boolean): void {
     this.returning = true;
-    this.subAgentWatch.drawn(this.subAgent);
-    if (whole && this.subAgentWatch.due(scrollTo) !== undefined && following) this.subAgent.scroll_to_item(end);
+    const { handle, opens, scrolledUp } = this.subAgent;
+    this.subAgentWatch.drawn(handle, scrolledUp);
+    if (whole && this.subAgentWatch.due(scrollTo) !== undefined && following && !opens) handle.scroll_to_item(end);
   }
 
   /**
@@ -191,8 +182,8 @@ export class ScrollAreas {
 
   /** Releases the kit's handles. */
   release(): void {
-    this.main.release();
-    this.subAgent.release();
+    this.main.handle.release();
+    this.subAgent.handle.release();
     this.list.release();
   }
 }

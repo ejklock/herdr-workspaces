@@ -90,7 +90,11 @@ const END_TOLERANCE = 1;
 export const atEnd = ({ offset, viewport, content }: AreaStanding): boolean =>
   offset + viewport >= content - END_TOLERANCE;
 
-const standingOf = (area: WatchedArea): AreaStanding => ({
+/**
+ * @param {WatchedArea} area - An area's handle.
+ * @returns {AreaStanding} Where the area stands now.
+ */
+export const standingOf = (area: WatchedArea): AreaStanding => ({
   offset: area.offset().y,
   viewport: area.viewport_size().height,
   content: area.content_size().height,
@@ -100,6 +104,8 @@ const standingOf = (area: WatchedArea): AreaStanding => ({
 export class AreaWatch {
   private session: string | undefined;
   private before: AreaStanding | undefined;
+  /** Whether that sample is of a conversation that opened since the last look, which is then no other session's. */
+  private opened = false;
   private made: number | undefined;
   private dueKey: number | undefined;
 
@@ -143,13 +149,19 @@ export class AreaWatch {
    * A draw finds the area. One at the end of its content is remembered as if a look had found it there: content that
    * shrinks takes the area up with its end, and where it grows again before the next look, that look would take the way
    * up for the person's. A message just sent does both as it lands, its "Sending…" row leaving 84 pixels less and its
-   * group of calls unfolding 20 ms later (Herdr 0.1.21).
+   * group of calls unfolding 20 ms later (Herdr 0.1.21). One that opens goes down with all that comes over the screen,
+   * so there each draw says how far the person took it from where it was.
    *
    * @param {WatchedArea} area - The area's handle.
+   * @param {number} [scrolledUp] - How far an area that opens is up from its end; undefined for any other.
    */
-  drawn(area: WatchedArea): void {
-    if (this.before === undefined) return;
+  drawn(area: WatchedArea, scrolledUp?: number): void {
     const stands = standingOf(area);
+    if (scrolledUp !== undefined) {
+      this.before = { ...stands, offset: stands.offset + scrolledUp };
+      this.opened = true;
+    }
+    if (this.before === undefined) return;
     if (stands.viewport > 0 && atEnd(stands)) this.before = stands;
   }
 
@@ -160,10 +172,9 @@ export class AreaWatch {
    *   leaves the sample remembered as it was.
    */
   look(session: string, area: WatchedArea | undefined): AreaLook {
-    if (session !== this.session) {
-      this.session = session;
-      this.before = undefined;
-    }
+    if (session !== this.session && !this.opened) this.before = undefined;
+    this.session = session;
+    this.opened = false;
     const { before } = this;
     if (area === undefined) return { offset: 0, viewport: 0, content: 0, before, tracked: false };
     const stands = standingOf(area);

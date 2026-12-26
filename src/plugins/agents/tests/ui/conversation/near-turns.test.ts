@@ -1,10 +1,10 @@
-// The turns the mounted chat builds of a long conversation, over an area laid out as Herdr does it: every turn until each
-// has a height, then those near the screen, with the area as tall and as far scrolled as with all of them.
+// The turns the mounted chat builds of a long conversation, over an area laid out as Herdr does it: a part of them at a time as
+// it opens, then those near the screen, with the area as tall and as far scrolled as with all of them.
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { drawn, listTerminals, resetBench, transcript, waitUntil } from "./bench-mounted.ts";
-import { AREA_GAP as GAP, laidOut, VIEWPORT, wheelOver } from "./area-layout.ts";
-import { begin, every, freshTerminal, idOf, opened } from "./card-driver.ts";
+import { listTerminals, resetBench, transcript, waitUntil } from "./bench-mounted.ts";
+import { AREA_GAP as GAP, laidOut, VIEWPORT, wheelOver, wholeOnce } from "./area-layout.ts";
+import { begin, freshTerminal, opened } from "./card-driver.ts";
 import { longTranscript } from "./long-transcript.ts";
 
 afterEach(resetBench);
@@ -24,11 +24,10 @@ async function longChat() {
   listTerminals([terminal], "idle");
   transcript.lines = longTranscript(TURNS);
   const chat = await opened(begin(terminal));
-  await waitUntil(() => every(drawn(chat.view, chat.cx), (node) => isTurn(String(idOf(node)))).length === TURNS, SOON);
   const area = laidOut(chat, { id: "chat-scroll", heightOf: () => TURN });
   const turns = (): string[] => area.built.filter(isTurn);
-  const all = turns();
-  await waitUntil(() => turns().length < TURNS, SOON);
+  await waitUntil(() => area.content === WHOLE && turns().length <= 10, SOON);
+  const all = (await wholeOnce(chat, area, SOON)).built.filter(isTurn);
   return { chat, area, turns, all };
 }
 

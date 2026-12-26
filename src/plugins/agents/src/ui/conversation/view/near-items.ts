@@ -15,6 +15,8 @@ export type NearEnv = {
   readonly moves: (row: ChatRow | FoldedRow) => boolean;
   /** Whether a picture is still to come, whose size is then unknown. */
   readonly loads: (picture: ImageReference) => boolean;
+  /** Asks for the blocks of an item the next draw builds: what it draws is not shown. */
+  readonly ahead: (draw: () => void) => void;
 };
 
 /** The items of a list inside a turn. */
@@ -25,6 +27,8 @@ export type InnerItems<Item> = Pick<ListDraw, "gap"> & {
   /** What an item is drawn from, told apart by `===`. */
   readonly of: (item: Item) => unknown;
   readonly moves: (item: Item, near: NearEnv) => boolean;
+  /** Whether an item has its last height at its first layout. */
+  readonly atOnce: (item: Item) => boolean;
   /** Draws an item, with the list for items of its own. */
   readonly draw: (item: Item, within: NearList | undefined) => Element;
 };
@@ -36,14 +40,22 @@ export type BuiltPart = Extract<WindowPart, { kind: "item" }>;
  * Draws what a window has a draw build.
  *
  * @param {readonly WindowPart[]} parts - The items to build and the spaces between them.
+ * @param {NearEnv["ahead"]} ahead - Asks for the blocks of an item the next draw builds.
  * @param {(part: BuiltPart) => Element | undefined} draw - Draws one item, which tells the window its height; undefined
  *   for an index past the items.
- * @returns {Element[]} One element per part.
+ * @returns {Element[]} One element per item built and per space.
  */
-export const drawParts = (parts: readonly WindowPart[], draw: (part: BuiltPart) => Element | undefined): Element[] =>
-  parts.flatMap((part) =>
-    part.kind === "item" ? (draw(part) ?? []) : div().id(part.id).w_full().h(part.height).flex_shrink_0(),
-  );
+export const drawParts = (
+  parts: readonly WindowPart[],
+  ahead: NearEnv["ahead"],
+  draw: (part: BuiltPart) => Element | undefined,
+): Element[] =>
+  parts.flatMap((part) => {
+    if (part.kind === "space") return div().id(part.id).w_full().h(part.height).flex_shrink_0();
+    if (part.kind === "item") return draw(part) ?? [];
+    ahead(() => void draw({ ...part, kind: "item", least: undefined }));
+    return [];
+  });
 
 /**
  * Draws the items of a list inside a turn that are near the screen, each in a box that tells its height.
@@ -56,7 +68,7 @@ export const drawParts = (parts: readonly WindowPart[], draw: (part: BuiltPart) 
 export function nearItems<Item extends { readonly id: string }>(
   near: NearEnv | undefined,
   list: NearList | undefined,
-  { items, gap, inset, of, moves, draw }: InnerItems<Item>,
+  { items, gap, inset, of, moves, atOnce, draw }: InnerItems<Item>,
 ): Element[] {
   if (near === undefined || list === undefined) return items.map((item) => draw(item, undefined));
   const parts = list.parts(
@@ -67,10 +79,14 @@ export function nearItems<Item extends { readonly id: string }>(
         const item = items[index];
         return item !== undefined && moves(item, near);
       },
+      atOnce: (index) => {
+        const item = items[index];
+        return item !== undefined && atOnce(item);
+      },
     },
     inset,
   );
-  return drawParts(parts, ({ index, least, within }) => {
+  return drawParts(parts, near.ahead, ({ index, least, within }) => {
     const item = items[index];
     if (item === undefined) return undefined;
     const box = v_flex().id(`near-${item.id}`).w_full().flex_shrink_0();
