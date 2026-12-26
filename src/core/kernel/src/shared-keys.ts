@@ -63,6 +63,30 @@ export function withLastFile(value: unknown, space: string, file: LastFile): Rec
 }
 
 /**
+ * What two windows hold of the files the spaces last opened, as one value. The second window's file takes the first one's
+ * place, unless its pane is gone and the first one's is still open.
+ *
+ * @param {unknown} first - What the shared key holds in the first window.
+ * @param {unknown} second - What the shared key holds in the second window.
+ * @param {(pane: string) => boolean} isOpen - Whether a pane is open.
+ * @returns {Record<string, LastFile>} The value to share, with the first window's spaces left out first past the limit.
+ */
+export function joinedLastFiles(
+  first: unknown,
+  second: unknown,
+  isOpen: (pane: string) => boolean,
+): Record<string, LastFile> {
+  const files = new Map(lastFiles(first));
+  for (const [space, file] of lastFiles(second)) {
+    const held = files.get(space);
+    const kept = held !== undefined && isOpen(held.pane) && !isOpen(file.pane) ? held : file;
+    files.delete(space);
+    files.set(space, kept);
+  }
+  return Object.fromEntries([...files].slice(-MOST_LAST_FILES));
+}
+
+/**
  * The shared value once a file could not be opened, so that no space brings it back.
  *
  * @param {unknown} value - What `shared(LAST_FILES_SHARED)` returned.

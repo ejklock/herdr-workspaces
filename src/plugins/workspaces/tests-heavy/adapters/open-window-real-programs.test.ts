@@ -39,12 +39,19 @@ function realHost() {
     return { code: ran.status, stdout: ran.stdout, stderr: ran.stderr };
   };
   const verbs: Record<string, (command: Record<string, unknown>) => unknown> = {
-    exec: ({ command, args }) => exec(command as string, args as string[]),
-    readTextFile: ({ path }) => (existsSync(path as string) ? readFileSync(path as string, "utf8") : null),
-    writeTextFile: ({ path, text }) => writeFileSync(path as string, text as string),
+    exec: async ({ command, args }) => exec(command as string, args as string[]),
+    readTextFile: async ({ path }) => (existsSync(path as string) ? readFileSync(path as string, "utf8") : null),
+    writeTextFile: async ({ path, text }) => writeFileSync(path as string, text as string),
+    // Herdr answers these at once, with no promise.
     notify: ({ notice }) => notices.push(notice as { title: string }),
+    shared: () => undefined,
+    panes: () => [],
   };
-  const run = async (command: { verb: string } & Record<string, unknown>) => verbs[command.verb]?.(command);
+  const run = (command: { verb: string } & Record<string, unknown>) => {
+    const answer = verbs[command.verb];
+    if (answer === undefined) throw new Error(`unexpected verb ${command.verb}`);
+    return answer(command);
+  };
   return { run: run as never, notices, wasLaunched: () => launched };
 }
 

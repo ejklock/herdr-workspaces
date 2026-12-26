@@ -42,6 +42,43 @@ test("window home: a trailing slash on the user's home builds no double slash", 
   assert.equal(windowHome("/Users/x/", "acme"), "/Users/x/.config/herdr-app-windows/acme");
 });
 
+test("window home: a space's folder has a name neither a workspace nor Default can take, without its machine", () => {
+  assert.equal(windowHome("/Users/x", "acme", "sp4d"), "/Users/x/.config/herdr-app-windows/_sp4d");
+  assert.equal(windowHome("/Users/x", undefined, "box/sp4d"), "/Users/x/.config/herdr-app-windows/_sp4d");
+  for (const space of ["default", "../sp4d/..", "sp4d.x", "box/", ""]) {
+    assert.equal(windowHome("/Users/x", "acme", space), undefined, space);
+  }
+});
+
+test("window shared: a window for a space asks for that space and not for the workspace's first", () => {
+  const shared = windowShared(null, "acme", "/h", null, { space: "box/sp4d" });
+  assert.equal(shared["workspaces.active"], "acme");
+  assert.equal(shared["workspaces.window-space"], "box/sp4d");
+  assert.equal(shared["workspaces.focus-first"], null);
+  const later = windowShared(JSON.stringify(shared), "acme", "/h", null);
+  assert.equal(later["workspaces.window-space"], null);
+  assert.equal(later["workspaces.focus-first"], true);
+});
+
+test("window shared: the chats and the last files the opening window knows join the ones the window knew", () => {
+  const file = (path) => ({ path, on: null, pane: "p1" });
+  const own = JSON.stringify({
+    "chat.panes": [
+      ["p1", "7"],
+      ["p2", "8"],
+    ],
+    "editor.last-files": { a: file("/old"), b: file("/b") },
+  });
+  const known = { chats: [["p2", "9"], ["p3", "10"], "broken"], files: { a: file("/new") }, panes: ["p1"] };
+  const shared = windowShared(own, "acme", "/h", null, { known });
+  assert.deepEqual(shared["chat.panes"], [
+    ["p1", "7"],
+    ["p2", "9"],
+    ["p3", "10"],
+  ]);
+  assert.deepEqual(shared["editor.last-files"], { a: file("/new"), b: file("/b") });
+});
+
 test("window shared: Herdr's own keys stay and the four window keys are set", () => {
   const text = JSON.stringify({ "sidebar.width": 268, "space.colors": { a: "ansi1" }, layout: "main" });
   assert.deepEqual(windowShared(text, "acme", "/Users/x/.config/herdr-app"), {

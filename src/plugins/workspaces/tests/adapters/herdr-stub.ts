@@ -6,6 +6,14 @@ const record = (verb: string, args: unknown[]): void => {
 };
 
 export const appHome = (): string => "/app";
+export const shared = (key: string): unknown => {
+  record("shared", [key]);
+  return `value of ${key}`;
+};
+export const panes = (): object[] => {
+  record("panes", []);
+  return [{ pane: "p1" }];
+};
 export const setShared = (key: string, value: unknown): null => {
   record("setShared", [key, value]);
   return null;

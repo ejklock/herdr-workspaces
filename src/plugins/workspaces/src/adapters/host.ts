@@ -10,16 +10,19 @@ import {
   nextCommand,
   notify,
   openOverlay,
+  panes,
   pickFolder,
   readTextFile,
   run,
   setAgentOrder,
   setShared,
+  shared,
   watchFolder,
   writeTextFile,
   type ExecResult,
   type FolderWatch,
   type OverlaySpec,
+  type PaneInfo,
 } from "herdr";
 import { LogWriter } from "@herdr-ade/kernel";
 
@@ -28,6 +31,8 @@ export type Notice = Parameters<typeof notify>[0];
 
 /** A command the sidebar asks of Herdr or of the user's machine. */
 export type HostCommand =
+  | { verb: "shared"; key: string }
+  | { verb: "panes" }
   | { verb: "setShared"; key: string; value: unknown }
   | { verb: "run"; name: string; args?: Record<string, unknown> }
   | { verb: "exec"; command: string; args?: string[]; options?: { cwd?: string; on?: string | null; timeout?: number } }
@@ -44,6 +49,8 @@ export type HostCommand =
 
 /** What each verb gives back: Herdr's own result, a promise of it where Herdr's function is asynchronous. */
 export type HostResults = {
+  shared: unknown;
+  panes: PaneInfo[];
   setShared: null;
   run: null;
   exec: Promise<ExecResult>;
@@ -61,6 +68,8 @@ export type HostResults = {
 
 /** One function per verb: it calls the Herdr function of that name with the command's fields. */
 const verbs: { [V in HostCommand["verb"]]: (command: Extract<HostCommand, { verb: V }>) => HostResults[V] } = {
+  shared: (c) => shared(c.key),
+  panes: () => panes(),
   setShared: (c) => setShared(c.key, c.value),
   run: (c) => run(c.name, c.args),
   exec: (c) => exec(c.command, c.args, c.options),

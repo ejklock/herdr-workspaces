@@ -23,7 +23,7 @@ import {
   type Place,
   type WriteStoreCommand,
 } from "#ui/menu/index.ts";
-import { ACTIVE_KEY, STORE_CACHE_KEY } from "#ui/switcher/keys.ts";
+import { ACTIVE_KEY, OPEN_REQUEST_KEY, STORE_CACHE_KEY } from "#ui/switcher/keys.ts";
 import type { Theme } from "#ui/switcher/workspace-look.ts";
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -57,6 +57,7 @@ const reads: MenuReads = {
     keys()
       .filter((b) => b.section === "global")
       .map((b) => ({ action: b.action, keys: shortcutLabel(b.keys, window()?.platform === "macos") })),
+  openRequest: () => shared(OPEN_REQUEST_KEY),
   folderRequest: () => shared(FOLDER_SPACE_REQUEST_KEY),
   placeOf,
   storeCache: () => shared(STORE_CACHE_KEY),

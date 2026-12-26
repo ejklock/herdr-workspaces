@@ -51,6 +51,10 @@ export type ChromeMsg =
   | { readonly type: "updateReadyRead"; readonly ready: boolean }
   | { readonly type: "activeRead"; readonly id: unknown }
   | { readonly type: "openRequestRead"; readonly request: unknown }
+  /** The space this window was opened for, once Herdr lists it. */
+  | { readonly type: "windowSpaceRead"; readonly space: string | undefined }
+  /** The button that opens the project in focus in a window of its own. */
+  | { readonly type: "windowAsked"; readonly space: string }
   | { readonly type: "panelsRead"; readonly value: unknown }
   | { readonly type: "sidebarToggled" }
   | { readonly type: "searchOpened" }

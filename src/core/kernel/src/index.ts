@@ -4,6 +4,7 @@ export { localMachines, machineToReach } from "./machines.ts";
 export {
   CHAT_PANES_SHARED,
   LAST_FILES_SHARED,
+  joinedLastFiles,
   lastFileOf,
   parseChatPanePairs,
   withLastFile,

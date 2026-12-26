@@ -1,6 +1,12 @@
 // What a message does to the window chrome's model, and the commands it asks for. Pure: no Herdr, no kit.
 import { FOCUS_COMMAND, PROJECTS_MENU, PROJECT_FOCUS_KEY, type NeedsElsewhere } from "#kernel/focus.ts";
-import { SPACES_VIEW, isNewWindowRequest, nextSidebarView, tabPanelsNeedReset } from "#kernel/window.ts";
+import {
+  SPACES_VIEW,
+  WINDOW_SPACE_KEY,
+  isNewWindowRequest,
+  nextSidebarView,
+  tabPanelsNeedReset,
+} from "#kernel/window.ts";
 import { NEW_SPACE_COMMAND } from "#kernel/new-space.ts";
 import { storeHome, storePaths } from "#kernel/store.ts";
 import { newSpaceCommand } from "#ui/switcher/new-space.ts";
@@ -23,14 +29,27 @@ function seqOf(request: unknown): number {
 function openRequested(model: ChromeModel, request: unknown): readonly [ChromeModel, readonly ChromeCommand[]] {
   if (model.handledSeq === null) return [{ ...model, handledSeq: seqOf(request) }, []];
   if (!isNewWindowRequest(request, model.handledSeq) || model.homes === null) return [model, []];
-  const { userHome, appHome, sharedHome } = model.homes;
   // `isNewWindowRequest` holds only for an object with a finite seq; its id is a workspace id, or null for Default.
-  const id = ((request as { id?: unknown }).id ?? undefined) as string | undefined;
-  return [
-    { ...model, handledSeq: seqOf(request) },
-    [{ type: "openWindow", id, userHome, appHome, mainHome: storeHome(sharedHome, appHome) }],
-  ];
+  const { id, space } = request as { id?: string | null; space?: string };
+  return [{ ...model, handledSeq: seqOf(request) }, openWindow(model, id ?? undefined, space)];
 }
+
+/** Opens the workspace, or one space of it, in a window of its own; nothing before the header knows the homes. */
+function openWindow({ homes }: ChromeModel, id: string | undefined, space?: string): readonly ChromeCommand[] {
+  if (homes === null) return [];
+  const { userHome, appHome, sharedHome } = homes;
+  const mainHome = storeHome(sharedHome, appHome);
+  return [{ type: "openWindow", id, ...(space === undefined ? {} : { space }), userHome, appHome, mainHome }];
+}
+
+/** Puts the space this window was opened for in focus, once: the ask goes first, so a restart of the window keeps what it showed. */
+const comeIntoFocus = (space: string | undefined): readonly ChromeCommand[] =>
+  space === undefined
+    ? []
+    : [
+        { type: "setShared", key: WINDOW_SPACE_KEY, value: null },
+        { type: "focusSpace", space },
+      ];
 
 /** The messages that carry a value Herdr holds into the model, and nothing else. */
 type ValueMsg = Extract<
@@ -73,6 +92,8 @@ type ClickMsg = Extract<
       | "viewSelected"
       | "nextViewSelected"
       | "needsOpened"
+      | "windowAsked"
+      | "focusLeft"
       | "projectsOpened";
   }
 >;
@@ -86,6 +107,8 @@ const CLICK_TYPES: ReadonlySet<string> = new Set([
   "viewSelected",
   "nextViewSelected",
   "needsOpened",
+  "windowAsked",
+  "focusLeft",
   "projectsOpened",
 ]);
 
@@ -98,18 +121,22 @@ const goTo = ({ space, pane }: NeedsElsewhere): ChromeCommand =>
     ? { type: "run", name: "space.select", args: { id: space } }
     : { type: "run", name: "pane.focus", args: { pane } };
 
+/** Turns the focus off; the header then shows every space again. */
+const LEAVE_FOCUS: ChromeCommand = { type: "setShared", key: PROJECT_FOCUS_KEY, value: null };
+
+/** What the clicks that say nothing more ask for, whatever the model holds. */
+const PLAIN_CLICKS = {
+  // The sidebar's own toggle reads the layout and the shared width when it runs, so the command carries nothing.
+  sidebarToggled: { type: "toggleSidebar" },
+  searchOpened: { type: "run", name: "mod.open", args: { name: "picker" } },
+  settingsOpened: { type: "run", name: "app.settings" },
+  machineAddOpened: { type: "run", name: "mod.open", args: { name: "machine-add" } },
+  focusLeft: LEAVE_FOCUS,
+} satisfies Record<string, ChromeCommand>;
+
 /** What a click asks of Herdr. */
 function clickCommands(model: ChromeModel, msg: ClickMsg): readonly ChromeCommand[] {
   switch (msg.type) {
-    case "sidebarToggled":
-      // The sidebar's own toggle reads the layout and the shared width when it runs, so the command carries nothing.
-      return [{ type: "toggleSidebar" }];
-    case "searchOpened":
-      return [{ type: "run", name: "mod.open", args: { name: "picker" } }];
-    case "settingsOpened":
-      return [{ type: "run", name: "app.settings" }];
-    case "machineAddOpened":
-      return [{ type: "run", name: "mod.open", args: { name: "machine-add" } }];
     case "switcherOpened":
       return [
         {
@@ -138,16 +165,17 @@ function clickCommands(model: ChromeModel, msg: ClickMsg): readonly ChromeComman
       ];
     case "needsOpened":
       return [goTo(msg.needs)];
+    case "windowAsked":
+      return openWindow(model, model.activeId ?? undefined, msg.space);
     case "viewSelected":
       return [selectView(msg.child)];
     case "nextViewSelected":
       // The wide sidebar draws every view icon; the narrow rail draws only the shown view's, which moves on to the next view.
       return [selectView(nextSidebarView(model.rail.shown, viewsOf(model.rail, model.focus?.project !== undefined)))];
+    default:
+      return [PLAIN_CLICKS[msg.type]];
   }
 }
-
-/** Turns the focus off; the header then shows every space again. */
-const LEAVE_FOCUS: ChromeCommand = { type: "setShared", key: PROJECT_FOCUS_KEY, value: null };
 
 /** The command that settles the store a new space is made against; none before the header knows where the store lives. */
 function settleStore({ homes, store }: ChromeModel): readonly ChromeCommand[] {
@@ -195,11 +223,11 @@ export function update(model: ChromeModel, msg: ChromeMsg): readonly [ChromeMode
   switch (msg.type) {
     case "openRequestRead":
       return openRequested(model, msg.request);
+    case "windowSpaceRead":
+      return [model, comeIntoFocus(msg.space)];
     case "panelsRead":
       // The sidebar's views replace the tab bar's Files and Changes buttons, which read this shared list.
       return [model, tabPanelsNeedReset(msg.value) ? [{ type: "setShared", key: PANELS_KEY, value: [] }] : []];
-    case "focusLeft":
-      return [model, [LEAVE_FOCUS]];
     case "keyCommand":
       return [model, keyCommands(model, msg.name)];
     case "storeSettled":

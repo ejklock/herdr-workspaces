@@ -93,3 +93,4 @@
 * [0086 — The chat goes on following the newest row after a send](0086-the-chat-goes-on-following-the-newest-row-after-a-send.md) - closed
 * [0087 — A long conversation opens at its end a part at a time](0087-a-long-conversation-opens-at-its-end-a-part-at-a-time.md) - closed
 * [0088 — The search looks only in the project in focus](0088-the-search-looks-only-in-the-project-in-focus.md) - closed
+* [0089 — A project in focus opens in a window of its own](0089-a-project-in-focus-opens-in-a-window-of-its-own.md) - closed

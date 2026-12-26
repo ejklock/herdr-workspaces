@@ -29,6 +29,8 @@ export type ChromeReads = FollowReads & {
   readonly activeId: () => unknown;
   /** What the shared state holds for the open-in-new-window request. */
   readonly openRequest: () => unknown;
+  /** The space this window was opened for and has not put in focus yet; none while Herdr does not list it. */
+  readonly windowSpace: () => string | undefined;
   /** What the shared state holds for the tab bar's panel list. */
   readonly panels: () => unknown;
   /** Waits for the next key command Herdr sends to the mod. */
@@ -80,6 +82,7 @@ function subscriptionsOf(reads: ChromeReads, source: StoreSource): (model: Chrom
           focus,
           reading("active", reads.activeId, (id): ChromeMsg => ({ type: "activeRead", id })),
           reading("open-request", reads.openRequest, (request): ChromeMsg => ({ type: "openRequestRead", request })),
+          reading("window-space", reads.windowSpace, (space): ChromeMsg => ({ type: "windowSpaceRead", space })),
           reading("panels", reads.panels, (value): ChromeMsg => ({ type: "panelsRead", value })),
           keyCommands(reads.nextCommand),
           ...followSubscriptions(model, reads, source),

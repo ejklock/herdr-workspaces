@@ -83,7 +83,14 @@ describe("the menu role's items", () => {
     stub.state.shared["workspaces.active"] = "base";
     stub.state.spaces = [hostSpace("abby/1", "abby-stg", "/home/abby")];
     const host = mountMenu({ tab: "space", target: { id: "abby/1" } });
-    assert.deepEqual(labels(host), ["Focus on this space", "Rename", "Move to workspace…", "Move to group…", "Close"]);
+    assert.deepEqual(labels(host), [
+      "Focus on this space",
+      "Open in new window",
+      "Rename",
+      "Move to workspace…",
+      "Move to group…",
+      "Close",
+    ]);
   });
 
   it("shows the key the host binds to a command, as the platform writes it", () => {

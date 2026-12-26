@@ -1,6 +1,7 @@
-// Opens a workspace in its own Herdr window: a separate Herdr process whose app home is a folder of its own, holding a
-// mirror of this home's mods and settings, and sharing this home's workspace store. `planOpen` decides the steps; this
-// runs them through the host interpreter and reports the one that failed.
+// Opens a workspace, or one space of it, in its own Herdr window: a separate Herdr process whose app home is a folder of its
+// own, holding a mirror of this home's mods and settings, and sharing this home's workspace store. `planOpen` decides the
+// steps; this runs them through the host interpreter and reports the one that failed.
+import { CHAT_PANES_SHARED, LAST_FILES_SHARED } from "@herdr-ade/kernel";
 import { runHost } from "#adapters/host.ts";
 import {
   OPTIONAL_WINDOW_SOURCES,
@@ -12,9 +13,9 @@ import {
 } from "#kernel/window.ts";
 import type { OpenWindowCommand } from "#ui/window/command.ts";
 import {
-  ALREADY_RUNNING,
   STEP_LABELS,
   TITLE,
+  alreadyRunning,
   failure,
   notCopied,
   planOpen,
@@ -56,15 +57,21 @@ const isRunning = async (host: Host, socket: string): Promise<boolean> =>
   (await host({ verb: "exec", command: "/bin/sh", args: ["-c", 'exec /usr/bin/nc -w 2 -U "$0" </dev/null', socket] }))
     .code === 0;
 
-/** Writes the window's shared state: its existing file's keys, the window's own, and the welcome state of the main home. */
+/** Writes the window's shared state: its existing file's keys, the window's own, the welcome state of the main home, and what this window knows. */
 async function writeShared(host: Host, step: Extract<OpenStep, { kind: "shared" }>): Promise<void> {
   const text = await host({ verb: "readTextFile", path: step.path });
   // The main home's file only lends the welcome state; one that cannot be read must not fail the open.
   const mainText = await host({ verb: "readTextFile", path: `${step.mainHome}/shared.json` }).catch(() => undefined);
+  const known = {
+    chats: host({ verb: "shared", key: CHAT_PANES_SHARED }),
+    files: host({ verb: "shared", key: LAST_FILES_SHARED }),
+    panes: host({ verb: "panes" }).map(({ pane }) => pane),
+  };
+  const state = windowShared(text, step.id, step.mainHome, mainText, { space: step.space, known });
   await host({
     verb: "writeTextFile",
     path: step.path,
-    text: `${JSON.stringify(windowShared(text, step.id, step.mainHome, mainText), null, 2)}\n`,
+    text: `${JSON.stringify(state, null, 2)}\n`,
     expected: text,
   });
 }
@@ -111,6 +118,7 @@ async function startOpen(host: Host, command: OpenWindowCommand): Promise<OpenSt
       userHome: command.userHome,
       mainHome: command.mainHome,
       id: command.id,
+      space: command.space,
       appHome: command.appHome,
       present: await presentSources(host, command.mainHome),
     });
@@ -119,7 +127,7 @@ async function startOpen(host: Host, command: OpenWindowCommand): Promise<OpenSt
       return {};
     }
     if (await isRunning(host, plan.socket)) {
-      host({ verb: "notify", notice: ALREADY_RUNNING });
+      host({ verb: "notify", notice: alreadyRunning(command.space) });
       return {};
     }
     const error = await runSteps(host, plan.steps);
@@ -152,7 +160,7 @@ function waitWith(host: Host, sleep: Sleep | undefined): Sleep {
 }
 
 /**
- * Opens the workspace in a new Herdr window, or says so when that window is already open. A failed step stops the open and
+ * Opens the workspace, or the space the command names, in a new Herdr window, or says so when that window is already open. A failed step stops the open and
  * shows as a notification naming the step and its error. The window's home stays held in `opening` until the new Herdr
  * answers on its socket or the deadline passes, or until a failure frees it.
  *
@@ -169,7 +177,7 @@ export async function openWorkspaceWindow(
   let socket = "";
   const result = await runOpen({
     opening,
-    key: windowHome(command.userHome, command.id),
+    key: windowHome(command.userHome, command.id, command.space),
     start: async () => {
       const started = await startOpen(host, command);
       socket = started.socket ?? socket;

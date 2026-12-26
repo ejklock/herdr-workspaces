@@ -1,32 +1,49 @@
 // Opening a workspace in its own Herdr window, and the shared requests and the rail views the sidebar's windows share.
 // Pure: it imports no Herdr, so it runs under Node.
+import { CHAT_PANES_SHARED, LAST_FILES_SHARED, joinedLastFiles, parseChatPanePairs } from "@herdr-ade/kernel";
 
 /** The shared key a freshly opened workspace window sets so its sidebar focuses the first listed space once. */
 export const FOCUS_KEY = "workspaces.focus-first";
+
+/** The shared key a window opened for one space starts with: the space to put in focus once Herdr lists it, null after that. */
+export const WINDOW_SPACE_KEY = "workspaces.window-space";
 
 const WINDOWS_FOLDER = ".config/herdr-app-windows";
 // An underscore is outside the `[a-z0-9-]` workspace ids, so Default's folder never collides with a workspace's.
 const DEFAULT_WINDOW_FOLDER = "_default";
 const WORKSPACE_ID = /^[a-z0-9-]+$/;
+// The id Herdr gives a space, with no machine before it. Its folder starts with an underscore too, and "sp" keeps it from Default's.
+const SPACE_ID = /^sp[a-z0-9]+$/;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * The app home of the Herdr window that shows one workspace: one folder per workspace under the user's home, reused.
+ * The folder of a space's window. The machine is left out: Herdr makes a space's id of 32 random hexadecimal digits, so no two
+ * cores give the same one, and macOS takes a socket's path of 103 bytes at most.
+ */
+function spaceFolder(space: string): string | undefined {
+  const id = space.slice(space.lastIndexOf("/") + 1);
+  return SPACE_ID.test(id) ? `_${id}` : undefined;
+}
+
+/** The folder of a workspace's window. */
+function workspaceFolder(id: unknown): string | undefined {
+  if (id === undefined || id === null) return DEFAULT_WINDOW_FOLDER;
+  return typeof id === "string" && WORKSPACE_ID.test(id) ? id : undefined;
+}
+
+/**
+ * The app home of the Herdr window that shows one workspace, or one space: one folder for each under the user's home, reused.
  * An absent id (Default) has its own folder.
  *
  * @param {string} userHome - The user's home folder.
  * @param {string | null | undefined} id - The workspace's id; none or null for Default.
- * @returns {string | undefined} The window's app home; undefined for an id that is not a lowercase slug.
+ * @param {string} [space] - The space the window is for; none for a window of the whole workspace.
+ * @returns {string | undefined} The window's app home; undefined for an id that is not a lowercase slug, or is no space's.
  */
-export function windowHome(userHome: string, id: string | null | undefined): string | undefined {
-  const folder =
-    id === undefined || id === null
-      ? DEFAULT_WINDOW_FOLDER
-      : typeof id === "string" && WORKSPACE_ID.test(id)
-        ? id
-        : undefined;
+export function windowHome(userHome: string, id: string | null | undefined, space?: string): string | undefined {
+  const folder = space === undefined ? workspaceFolder(id) : spaceFolder(space);
   if (folder === undefined) return undefined;
   return `${userHome.replace(/\/+$/, "")}/${WINDOWS_FOLDER}/${folder}`;
 }
@@ -43,9 +60,32 @@ function parseRecord(text: string | null | undefined): Record<string, unknown> {
   }
 }
 
+/** What the window that opens another knows and the new one cannot find out by itself: the values of its shared keys. */
+export type KnownHere = {
+  /** Which chat pane stands in for which terminal. Herdr tells a mod only its own pane's terminal. */
+  readonly chats: unknown;
+  /** The file each space last opened. */
+  readonly files: unknown;
+  /** The ids of the panes open now, which every window shares. */
+  readonly panes: readonly string[];
+};
+
+/** The shared values of what both windows know, where the opening one's come before the other's; a key neither has a value for is left out. */
+function joined(kept: Record<string, unknown>, known: KnownHere | undefined): Record<string, unknown> {
+  if (known === undefined) return {};
+  const chats = new Map([...parseChatPanePairs(kept[CHAT_PANES_SHARED]), ...parseChatPanePairs(known.chats)]);
+  const open = new Set(known.panes);
+  const files = joinedLastFiles(kept[LAST_FILES_SHARED], known.files, (pane) => open.has(pane));
+  return {
+    ...(chats.size === 0 ? {} : { [CHAT_PANES_SHARED]: [...chats] }),
+    ...(Object.keys(files).length === 0 ? {} : { [LAST_FILES_SHARED]: files }),
+  };
+}
+
 /**
- * The shared state of a workspace window: the text of its existing shared.json with `layout`, the active workspace
- * (null for Default), the main home that holds the store and the one-shot focus flag set. Every other key is kept; text
+ * The shared state of a window opened for a workspace or a space: the text of its existing shared.json with `layout`, the active
+ * workspace (null for Default), the main home that holds the store and one of two one-shot asks set: the space to put in
+ * focus, or else the flag to show the workspace's first space. Every other key is kept; text
  * that is absent or not a JSON object counts as no keys. The one key taken from the main home's shared.json text
  * (`mainText`) is `frame.welcomed`, when it holds a value, so a window opens without the welcome the owner already
  * finished.
@@ -54,6 +94,7 @@ function parseRecord(text: string | null | undefined): Record<string, unknown> {
  * @param {string | null | undefined} id - The workspace the window shows; none or null for Default.
  * @param {string} mainHome - The app home that holds the store.
  * @param {string | null | undefined} mainText - The main home's shared.json text.
+ * @param {{ space?: string | undefined, known?: KnownHere | undefined }} [opening] - The space the window is for, and what the window that opens it knows.
  * @returns {Record<string, unknown>} The window's shared state.
  */
 export function windowShared(
@@ -61,16 +102,19 @@ export function windowShared(
   id: string | null | undefined,
   mainHome: string,
   mainText: string | null | undefined,
+  { space, known }: { readonly space?: string | undefined; readonly known?: KnownHere | undefined } = {},
 ): Record<string, unknown> {
   const kept = parseRecord(text);
   const welcomed = parseRecord(mainText)[WELCOMED_KEY];
   if (welcomed !== undefined && welcomed !== null) kept[WELCOMED_KEY] = welcomed;
   return {
     ...kept,
+    ...joined(kept, known),
     layout: "Workspaces",
     "workspaces.active": id ?? null,
     "workspaces.home": mainHome,
-    [FOCUS_KEY]: true,
+    ...(space === undefined && !(WINDOW_SPACE_KEY in kept) ? {} : { [WINDOW_SPACE_KEY]: space ?? null }),
+    [FOCUS_KEY]: space === undefined ? true : null,
   };
 }
 
@@ -111,7 +155,7 @@ function sourcesOf(present: readonly string[]): WindowSource[] {
   ];
 }
 
-/** One step of the plan that opens a workspace in a new window. */
+/** One step of the plan that opens a workspace, or a space, in a new window. */
 export type OpenStep =
   | { kind: "running"; socket: string }
   | { kind: "folders"; paths: string[] }
@@ -119,7 +163,7 @@ export type OpenStep =
   | { kind: "remove"; path: string }
   /** `spare` names, for the person, a source the window can open without. */
   | { kind: "mirror"; from: string; to: string; dir: boolean; spare?: string }
-  | { kind: "shared"; path: string; id: string | null | undefined; mainHome: string }
+  | { kind: "shared"; path: string; id: string | null | undefined; space?: string; mainHome: string }
   | { kind: "launch"; command: string; args: string[] };
 
 /**
@@ -129,25 +173,27 @@ export type OpenStep =
  * home that `present` lists (its mod folders and the optional sources that exist), write its shared state, launch it.
  * Writes only under the window's home.
  *
- * @param {{ userHome: string, mainHome: string, id: string | null | undefined, appHome: string, present: string[] }} request -
- *   The user's home, the home where the store lives (`mainHome`), the workspace to open (none for Default), this
- *   window's own app home, and the mod folders and optional sources found in the main home.
+ * @param {{ userHome: string, mainHome: string, id: string | null | undefined, space?: string, appHome: string, present: string[] }} request -
+ *   The user's home, the home where the store lives (`mainHome`), the workspace to open (none for Default), the one space
+ *   of it the window is for (none for all), this window's own app home, and the mod folders and optional sources found in the main home.
  * @returns {OpenStep[] | undefined} The steps; undefined when the id has no window home or the window home is this window's own.
  */
 export function openPlan({
   userHome,
   mainHome,
   id,
+  space,
   appHome,
   present,
 }: {
   userHome: string;
   mainHome: string;
   id: string | null | undefined;
+  space?: string | undefined;
   appHome: string;
   present: readonly string[];
 }): OpenStep[] | undefined {
-  const home = windowHome(userHome, id);
+  const home = windowHome(userHome, id, space);
   if (home === undefined || home === appHome) return undefined;
   const mirrors = sourcesOf(present).map((s): OpenStep => ({
     kind: "mirror",
@@ -165,7 +211,7 @@ export function openPlan({
     { kind: "removeFolders", paths: EARLIER_MODS.map((name) => `${home}/mods/${name}`) },
     { kind: "remove", path: `${home}/layouts/workspaces.json` },
     ...mirrors,
-    { kind: "shared", path: `${home}/shared.json`, id, mainHome },
+    { kind: "shared", path: `${home}/shared.json`, id, ...(space === undefined ? {} : { space }), mainHome },
     {
       kind: "launch",
       command: "/usr/bin/open",

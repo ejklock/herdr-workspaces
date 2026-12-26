@@ -1,6 +1,7 @@
 # The agents image of the chat's Docker harness: Ubuntu 24.04 with Xvfb, Herdr 0.1.21 and herdr-core 0.1.23, Claude
 # Code, Pi and OpenCode, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
-# the accessibility check that finds and presses the chat's toggle by name, and ripgrep for the editor's search. apt reads a dated Ubuntu snapshot;
+# the accessibility check that finds and presses the chat's toggle by name, ripgrep for the
+# editor's search, and rsync and nc for a window opened from another. apt reads a dated Ubuntu snapshot;
 # Node, herdr-core and the app are pinned by version and checked by sha256; the agents and the fake server are pinned
 # by version while their own npm dependencies float. The build stops when an installed version is not the pinned one.
 # Build: docker build -t herdr-chat-s0b test/agents
@@ -69,4 +70,10 @@ RUN mkdir -p /opt/fake-server \
 RUN apt-get update && apt-get install -y --no-install-recommends ripgrep \
  && rm -rf /var/lib/apt/lists/* \
  && rg --version > /dev/null
+
+# The programs macOS has and a window opened from another needs: rsync copies the mods into its home, and nc asks its socket
+# whether it runs.
+RUN apt-get update && apt-get install -y --no-install-recommends rsync netcat-openbsd \
+ && rm -rf /var/lib/apt/lists/* \
+ && test -x /usr/bin/rsync && test -x /usr/bin/nc
 COPY serve.mjs /opt/fake-server/serve.mjs

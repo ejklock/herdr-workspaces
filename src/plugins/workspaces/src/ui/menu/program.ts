@@ -25,6 +25,8 @@ export type MenuReads = FollowReads & {
   readonly shortcuts: () => readonly Shortcut[];
   /** What the shared state holds for the folder-picker request. */
   readonly folderRequest: () => unknown;
+  /** What the shared state holds for the open-in-new-window request. */
+  readonly openRequest: () => unknown;
   /** Where a space is now: the folder of its first terminal, else where it was made; undefined when it has none. */
   readonly placeOf: (spaceId: string) => Place | undefined;
 };
@@ -46,6 +48,14 @@ function subscriptionsOf(reads: MenuReads, source: StoreSource): (model: MenuMod
     ];
     if (model.tab === "pane")
       subs.push(reading("terminals", reads.terminals, (terminals): MenuMsg => ({ type: "terminalsRead", terminals })));
+    if (model.tab === "space")
+      subs.push(
+        reading("open-request", reads.openRequest, (request): MenuMsg => ({
+          type: "requestRead",
+          of: "openRequest",
+          request,
+        })),
+      );
     const pane = model.target.pane;
     if (model.tab === "pane" && pane !== undefined)
       subs.push(
@@ -57,7 +67,11 @@ function subscriptionsOf(reads: MenuReads, source: StoreSource): (model: MenuMod
       );
     if (model.tab === "spaces-new")
       subs.push(
-        reading("folder-request", reads.folderRequest, (request): MenuMsg => ({ type: "folderRequestRead", request })),
+        reading("folder-request", reads.folderRequest, (request): MenuMsg => ({
+          type: "requestRead",
+          of: "folderRequest",
+          request,
+        })),
       );
     const space = model.target.id;
     if (model.awaitingPlace && space !== undefined)

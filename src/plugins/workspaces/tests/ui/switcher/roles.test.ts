@@ -26,6 +26,9 @@ const { default: Chrome } = await import("#roles/chrome.ts");
 const { default: Status } = await import("#roles/status.ts");
 const { default: Switcher } = await import("#roles/switcher.ts");
 
+const { WINDOW_SPACE_KEY } = await import("#kernel/window.ts");
+const { PROJECT_FOCUS_KEY } = await import("#kernel/focus.ts");
+
 const STORE_FILE = "/users/me/.config/herdr-app/workspaces/workspaces.json";
 
 const LAYOUT = {
@@ -87,6 +90,24 @@ describe("the chrome role's header", () => {
     assert.equal(stub.state.watchers.length, 1);
     host.close();
     assert.equal(stub.state.watchers[0]?.cancelled, true);
+  });
+
+  it("puts the space its window was opened for in focus once Herdr lists it, and never again", async () => {
+    stub.state.shared[WINDOW_SPACE_KEY] = "sp4d";
+    const asked = () => called("run").filter(([name]) => name === "space.select");
+    const host = mountRole(Chrome, { header: true });
+    await host.idle();
+    assert.deepEqual(asked(), []);
+    assert.equal(stub.state.shared[WINDOW_SPACE_KEY], "sp4d", "the ask waits for the space");
+    stub.state.spaces = [{ id: "sp4d", name: "four", active: false, machine: null, tabs: [] }];
+    for (let draws = 0; draws < 2; draws++) {
+      host.invalidate();
+      host.settle();
+      await host.idle();
+    }
+    assert.deepEqual(asked(), [["space.select", { id: "sp4d" }]]);
+    assert.equal(stub.state.shared[WINDOW_SPACE_KEY], null);
+    assert.equal(stub.state.shared[PROJECT_FOCUS_KEY], true);
   });
 
   it("asks Herdr to select the view whose icon was clicked", async () => {

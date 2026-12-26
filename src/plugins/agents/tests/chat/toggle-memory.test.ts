@@ -6,9 +6,8 @@ import { ToggleMemory } from "../../src/adapters/toggle-memory.ts";
 import { runToggle, type RunnerHost } from "../../src/adapters/toggle-runner.ts";
 
 /** A memory over a storage that is a map, and the lines it logged. */
-function made() {
+function made(shared = new Map<string, unknown>()) {
   const stored = new Map<string, string>();
-  const shared = new Map<string, unknown>();
   const lines: string[] = [];
   const memory = new ToggleMemory({
     storage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => void stored.set(key, value) },
@@ -16,8 +15,22 @@ function made() {
     setShared: (key, value) => void shared.set(key, value),
     say: (line) => lines.push(line),
   });
-  return { memory, lines };
+  return { memory, lines, shared };
 }
+
+describe("the chats another window opened", () => {
+  it("are known from the shared pairs the window was opened with, and stay when the memory writes its own", () => {
+    const { memory, shared } = made(new Map([["chat.panes", [["p1", "7"], "broken"]]]));
+    assert.deepEqual([...memory.chats()], [["p1", "7"]]);
+    assert.ok(memory.unsaved(), "they are still to be stored");
+    memory.remember(new Map([...memory.chats(), ["p2", "8"]]));
+    assert.deepEqual(shared.get("chat.panes"), [
+      ["p1", "7"],
+      ["p2", "8"],
+    ]);
+    assert.ok(!memory.unsaved());
+  });
+});
 
 const park = (terminal: string) => ({ command: "terminal.park", args: { terminal } }) as const;
 

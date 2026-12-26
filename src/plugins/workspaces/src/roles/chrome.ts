@@ -6,6 +6,7 @@ import { programDelegate, startProgram } from "@herdr-ade/view-program";
 import { find } from "#adapters/sidebar.ts";
 import { withChatAgents } from "#kernel/rows.ts";
 import { PROJECT_FOCUS_KEY, focusedSpace, needsElsewhere, type NeedsElsewhere } from "#kernel/focus.ts";
+import { WINDOW_SPACE_KEY } from "#kernel/window.ts";
 import { spaceColors } from "#adapters/space-colors.ts";
 import {
   PANELS_KEY,
@@ -64,6 +65,10 @@ const reads: ChromeReads = {
   updateReady: () => Boolean(updates().app.ready),
   activeId: () => shared(ACTIVE_KEY),
   openRequest: () => shared(OPEN_REQUEST_KEY),
+  windowSpace: () => {
+    const asked = shared(WINDOW_SPACE_KEY);
+    return typeof asked === "string" ? spaces().find((space) => space.id === asked)?.id : undefined;
+  },
   panels: () => shared(PANELS_KEY),
   nextCommand: () => runHost({ verb: "nextCommand" }),
   storeCache: () => shared(STORE_CACHE_KEY),

@@ -31,6 +31,9 @@
 #   focus-after-restart.png     the second space still in focus after the app quit and started again
 #   time-under-an-hour.png      the agent's card before that restart, its time in minutes
 #   time-over-an-hour.png       the same card after it, its status dated 74 minutes earlier: "1h 14m" on one line
+#   window-first.png            the first space in focus with its agent shown as a chat, before it gets a window of its own
+#   window-own.png              the window the button beside the exit opened: the same project in focus, the same agent
+#   window-again.png            the first window, told the project is already open
 #   remove-before.png           a terminal in a tab of its own, before "Remove from space"
 #   remove-menu.png             its pane's menu
 #   remove-after.png            after "Remove from space": its tab gone, the terminal under Unplaced
@@ -62,6 +65,8 @@
 #     project, or the key command does not end it and start it again,
 #   - the new-space command makes no space, or more than one, with Files, Changes or the spaces list shown,
 #   - after a restart of the app the window shows another space, or the sidebar is no longer the one in focus,
+#   - the button beside the exit starts no second Herdr, or that window shows another space, is not in focus, or draws
+#     another sidebar than the first one (an agent shown as a chat goes missing); or the button starts a third,
 #   - a time over an hour in an agent's card draws over the line below it,
 #   - "Remove from space" leaves the terminal in a pane, ends it, or keeps its space label,
 # The dark shots are set up by writing settings.json, never by Settings > Look: a Settings dialog opened after an outside
@@ -111,6 +116,8 @@ SPACE_ROWS="190 170 215 240 265 290"
 FOCUS_ITEM=(60 20)
 FOCUS_EXIT=(240 74)
 FOCUS_CHANGES=(110 108)
+# The button left of the exit, which gives the project a window of its own.
+FOCUS_WINDOW=(212 74)
 # The footer's two rows in focus: "All spaces", and the agents of other spaces that need the person.
 ALL_SPACES=(100 849)
 FOCUS_NEEDS=(100 877)
@@ -917,6 +924,73 @@ show_tab "$HOME_TAB"
   return 0
 }
 unit "Remove from space takes the terminal out of its tab and keeps it running" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_remove_from_space
+
+# own_window_is <expression>: `status_is` for the window opened for the first space.
+# shellcheck disable=SC2329 # called through wait_for
+own_window_is() {
+  HERDR_APP_HOME=$OWN_HOME status_is "$1"
+}
+
+check_own_window() {
+
+# --- A window of the project's own. macOS starts it with `open`, which this container has not: the stand-in below starts the
+# app the same way, a process of its own with the app home it is given.
+local other started
+cat > /usr/bin/open <<OPEN
+#!/bin/sh
+echo "open \$*" >> /tmp/open.log
+for given; do :; done
+exec env "\$given" setsid nohup $H >> /tmp/own-app.log 2>&1 &
+OPEN
+chmod +x /usr/bin/open
+OWN_HOME=/root/.config/herdr-app-windows/_${FIRST_SPACE##*/}
+show_tab "$TAB"
+app_do chat.toggle > /dev/null 2>&1
+wait_for "a chat pane in the place of $TERM_ID" 20 chat_in_place_of "$TERM_ID" "$TAB" || harness_fails "the chat did not open"
+# A new window shows the space's first tab, and the files listed are the shown tab's: the first window shows it too.
+show_tab "$HOME_TAB"
+focus_on "$FIRST_SPACE" window-first || { fails "no row's menu put space $FIRST_SPACE in focus"; return 0; }
+point "${AWAY_POINT[@]}"
+sleep 2
+shot window-first "the first space in focus, its agent shown as a chat"
+click_at "${FOCUS_WINDOW[@]}"
+if ! wait_for "the project's own window" 40 own_window_is 's.layout === "Workspaces"'; then
+  cat /tmp/open.log /tmp/own-app.log >&2
+  import -window root "$SHOTS/window-none.png"
+  fails "the button beside the exit opened no window at $OWN_HOME"
+  leave_focus
+  return 0
+fi
+other=$(xdotool search --onlyvisible --name Herdr | grep -vx "$WINDOW" | head -1)
+xdotool windowsize "$other" 1440 900
+wait_for "the own window to show $FIRST_SPACE" 15 own_window_is "s.space === \"$FIRST_SPACE\"" || fails "the own window shows space $(HERDR_APP_HOME=$OWN_HOME $H status | field space), not $FIRST_SPACE"
+HERDR_APP_HOME=$OWN_HOME wait_for "the own window's focus" 10 focus_flag_is true || fails "the own window is not in focus on the project"
+sleep 3
+HERDR_APP_HOME=$OWN_HOME $H shot "$SHOTS/window-own.png" > /dev/null
+own_window_is 's.errors.length === 0' || fails "the own window reports errors: $(HERDR_APP_HOME=$OWN_HOME $H status | tr -d '\n ' | cut -c1-400)"
+OWN=$(differs "$SHOTS/window-first.png" "$SHOTS/window-own.png" "$SIDEBAR_AREA")
+echo "own window: $OWN pixels of the sidebar differ between the two windows"
+[ "$OWN" -lt "$STYLE_PIXELS" ] || fails "the own window's sidebar differs in $OWN pixels from the first window's (under $STYLE_PIXELS)"
+status_is "s.space === \"$FIRST_SPACE\"" || fails "the first window left space $FIRST_SPACE"
+
+# Asked again, the first window says the project is open and starts nothing.
+xdotool windowraise "$WINDOW"
+sleep 1
+click_at "${FOCUS_WINDOW[@]}"
+sleep 5
+import -window root "$SHOTS/window-again.png"
+started=$(grep -c '^open' /tmp/open.log)
+[ "$started" -eq 1 ] || fails "asked twice, the button started Herdr $started times"
+HERDR_APP_HOME=$OWN_HOME app_do app.quit > /dev/null 2>&1 || xdotool windowclose "$other"
+xdotool windowraise "$WINDOW"
+leave_focus || fails "the exit in the header did not end the focus"
+show_tab "$TAB"
+app_do chat.toggle > /dev/null 2>&1
+wait_for "the terminal back in tab $TAB" 20 terminal_back_in "$TERM_ID" "$TAB" || fails "the chat did not turn back into the terminal"
+show_tab "$HOME_TAB"
+  return 0
+}
+unit "the project in focus opens in a window of its own, with its agents" --needs "Remove from space takes the terminal out of its tab and keeps it running" check_own_window
 
 # age_stamps: dates every state the agents list keeps 74 minutes earlier, in the file the app keeps a mod's storage in. The
 # app reads it at its start and writes it from memory, so it must not be running.

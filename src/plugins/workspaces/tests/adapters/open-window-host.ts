@@ -34,6 +34,10 @@ export function hostWaitingFor(refusals: number) {
         return Promise.resolve(null);
       case "writeTextFile":
         return Promise.resolve(null);
+      case "shared":
+        return undefined;
+      case "panes":
+        return [];
       case "notify":
         return "n1";
       default:

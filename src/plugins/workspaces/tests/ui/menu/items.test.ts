@@ -24,6 +24,7 @@ test("menu: the space tab lists rename, move, worktree items for a repo and clos
   const items = (git) => menuItems(menuProps("space"), git, core, "base", [], remoteSpaces).map((i) => i.slice(0, 3));
   assert.deepEqual(items(null), [
     ["Focus on this space", "workspaces.focus-space", { space: "s1" }],
+    ["Open in new window", "workspaces.open-window", { space: "s1" }],
     ["Rename", "space.rename", { id: "s1" }],
     ["Move to workspace…", "workspaces.move", { space: "s1" }],
     ["Move to group…", "workspaces.group-move", { space: "s1" }],
@@ -33,6 +34,7 @@ test("menu: the space tab lists rename, move, worktree items for a repo and clos
     items("linked").map((i) => i[0]),
     [
       "Focus on this space",
+      "Open in new window",
       "Rename",
       "Move to workspace…",
       "Move to group…",
@@ -70,6 +72,7 @@ test("menu: a space's menu offers Move to group… after rename", () => {
   const items = menuItems(menuProps("space"), null, core, "base", [], []).map((i) => i.slice(0, 3));
   assert.deepEqual(items, [
     ["Focus on this space", "workspaces.focus-space", { space: "s1" }],
+    ["Open in new window", "workspaces.open-window", { space: "s1" }],
     ["Rename", "space.rename", { id: "s1" }],
     ["Move to group…", "workspaces.group-move", { space: "s1" }],
     ["Close", "space.close", { id: "s1" }],

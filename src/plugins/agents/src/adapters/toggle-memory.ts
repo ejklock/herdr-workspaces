@@ -2,7 +2,7 @@
 // which survives a mods reload, and the chat panes shared with the other mods. Each is written the moment it changes, so a
 // reload at any step finds what it needs to repair. A write that fails never stops the toggle. It imports nothing from
 // Herdr or the kit.
-import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
+import { CHAT_PANES_SHARED, parseChatPanePairs } from "@herdr-ade/kernel";
 import { chatsFromText, chatsToText, type PaneRow, type Step } from "#chat/pane-swap.ts";
 import {
   pendingBefore,
@@ -33,7 +33,7 @@ export type MemoryHost = {
 /** The chat panes and the intents of one instance of the block. */
 export class ToggleMemory {
   private readonly host: MemoryHost;
-  /** Each chat pane the toggle opened, with the terminal it stands in for. */
+  /** Each chat pane a toggle opened, in this window or in the one that opened it, with the terminal it stands in for. */
   private known: ReadonlyMap<string, string>;
   /** The text of the chat panes the storage holds: it stays behind `known` while the storage refuses a write. */
   private stored: string;
@@ -48,7 +48,8 @@ export class ToggleMemory {
   constructor(host: MemoryHost) {
     this.host = host;
     this.stored = host.storage.getItem(CHATS_KEY) ?? "[]";
-    this.known = chatsFromText(this.stored);
+    // A window opened from another starts with the chats that one knew, which its own storage does not hold.
+    this.known = new Map([...parseChatPanePairs(host.shared(CHAT_PANES_SHARED)), ...chatsFromText(this.stored)]);
   }
 
   /** @returns {ReadonlyMap<string, string>} Each chat pane the toggle opened, with the terminal it stands in for. */
