@@ -26,8 +26,14 @@ export type CloseOverlayCommand = { readonly type: "closeOverlay"; readonly id: 
 /** Turns the sidebar into the rail, or back to the width it had. */
 export type ToggleSidebarCommand = { readonly type: "toggleSidebar" };
 
-/** Puts a space in focus, with the file last open in it; no space means the one the window shows. */
-export type FocusSpaceCommand = { readonly type: "focusSpace"; readonly space?: string };
+/** Puts a space in focus, with the file last open in it when the window showed another one. */
+export type FocusSpaceCommand = {
+  readonly type: "focusSpace";
+  /** The space's id; none for the one the window shows. */
+  readonly space?: string;
+  /** Set in a window opened for the space, which shows it already but not yet its file. */
+  readonly newWindow?: boolean;
+};
 
 /**
  * Closes a popup's overlay and then does what was chosen in it: runs a Herdr action, opens another overlay or puts a space in

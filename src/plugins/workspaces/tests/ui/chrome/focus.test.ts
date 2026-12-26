@@ -261,7 +261,7 @@ describe("a project in a window of its own", () => {
     assert.deepEqual(asked(windowSpaceRead(undefined)), []);
     assert.deepEqual(asked(windowSpaceRead("s1")), [
       { type: "setShared", key: WINDOW_SPACE_KEY, value: null },
-      { type: "focusSpace", space: "s1" },
+      { type: "focusSpace", space: "s1", newWindow: true },
     ]);
   });
 });

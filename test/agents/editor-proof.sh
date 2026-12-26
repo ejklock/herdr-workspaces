@@ -18,7 +18,7 @@
 #   - the search draws a match for a text typed in a file, and none for a text that is in no file
 #   - in a space opened from the folder above two projects, the search looks only in the one its terminal works in
 #   - the focus on a space brings back the file last open in it: the pane it is open in, though another tab was shown, and
-#     a tab of its own once that pane was closed
+#     a tab of its own once that pane was closed; the focus on the space already shown leaves its tab and pane as they are
 # The pixel checks read the window at 1440x900: the sidebar's view buttons, the header's buttons and the list rows are at the
 # places named below, measured on Herdr 0.1.21. A button is drawn when dark pixels fill its label's box; a search match is
 # drawn when the match's highlight (the only coloured pixels of the results) fills the results' area.
@@ -429,6 +429,20 @@ focus_on_work() {
   shared_is 's["workspaces.project-focus"] === true' "$1" || fail "the button on the card did not turn the focus on"
 }
 
+# focus_in_place <space> <file's tab>: shows another tab of the shown space, then puts that space in focus with the key command,
+# which must leave the tab and the pane as they are.
+focus_in_place() {
+  local shown
+  app_do tab.select '{"index":1}' > /dev/null
+  wait_for "a tab without the file" 10 status_is "s.tab !== \"$2\"" || fail "no other tab was shown"
+  shown=$(status_field focused_pane)
+  app_do workspaces.focus-space > /dev/null
+  wait_for "the shown space in focus" 10 shared_is 's["workspaces.project-focus"] === true' "$1" || fail "the key command did not turn the focus on"
+  sleep 2
+  status_is "s.focused_pane === \"$shown\"" || fail "the focus on the shown space went from pane $shown to $(status_field focused_pane)"
+  shot focus-keeps-the-shown-tab
+}
+
 # end_focus <space>: ends the focus with its key command.
 end_focus() {
   app_do workspaces.focus-space > /dev/null
@@ -455,6 +469,8 @@ sleep 1
 focus_on_work "$work" "$other"
 wait_for "the keyboard in the file's pane" 10 status_is "s.focused_pane === \"$pane\"" || fail "the focus shows tab $(status_field tab), pane $(status_field focused_pane), not the file's pane $pane"
 shot last-file-in-its-pane
+end_focus "$work"
+focus_in_place "$work" "$tab"
 end_focus "$work"
 app_do pane.close "{\"pane\":\"$pane\"}" > /dev/null
 sleep 1
