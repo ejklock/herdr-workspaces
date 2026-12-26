@@ -73,17 +73,33 @@ describe("planning a window open", () => {
       kind: "refused",
       notice: {
         title: "This workspace is already open here",
-        body: "This window is the one that shows it.",
+        body: "This window is its own.",
         level: "info",
       },
     });
+  });
+
+  it("opens a space in a folder of its own, and says a project is open when that folder is this window's", () => {
+    const plan = planOpen({ ...request("base"), space: "box/sp4d" });
+    assert.equal(plan.kind, "steps");
+    if (plan.kind !== "steps") return;
+    assert.equal(plan.socket, `${WINDOW_HOME}/_sp4d/herdr-app.sock`);
+    assert.deepEqual(plan.steps.at(-2), {
+      kind: "shared",
+      path: `${WINDOW_HOME}/_sp4d/shared.json`,
+      id: "base",
+      space: "box/sp4d",
+      mainHome: APP_HOME,
+    });
+    const own = planOpen({ ...request("base"), space: "sp4d", appHome: `${WINDOW_HOME}/_sp4d` });
+    assert.equal(own.kind === "refused" && own.notice.title, "This project is already open here");
   });
 
   it("refuses an id that cannot name a folder", () => {
     assert.deepEqual(planOpen(request("Not A Slug")), {
       kind: "refused",
       notice: {
-        title: "Could not open the workspace window",
+        title: "Could not open the window",
         body: "The workspace id cannot name a window folder.",
         level: "error",
       },
@@ -98,6 +114,8 @@ type Answer = { code: number; stdout?: string; stderr?: string };
 function scriptedHost(script: {
   exec?: (call: Exec, nth: number) => Answer | Promise<Answer>;
   files?: Record<string, string | null>;
+  shared?: Record<string, unknown>;
+  panes?: string[];
 }) {
   const execs: Exec[] = [];
   const writes: { path: string; text: string; expected: string | null }[] = [];
@@ -122,6 +140,10 @@ function scriptedHost(script: {
           expected: command.expected as string | null,
         });
         return Promise.resolve(null);
+      case "shared":
+        return script.shared?.[command.key as string];
+      case "panes":
+        return (script.panes ?? []).map((pane) => ({ pane }));
       case "notify":
         notices.push(command.notice as object);
         return "n1";
@@ -143,6 +165,43 @@ const open = (id: string | undefined, userHome = USER_HOME, appHome = APP_HOME) 
 });
 
 describe("running a window open", () => {
+  it("gives a space's window the space, and the chats this window knows", async () => {
+    const host = scriptedHost({ shared: { "chat.panes": [["p1", "7"]] } });
+    await openWorkspaceWindow({ ...open("base"), space: "sp4d" }, host.run);
+    // The socket answers at once, so the window is running already.
+    assert.deepEqual(host.notices, [
+      {
+        title: "This project is already open",
+        body: "Its window is running; switch to it from the Dock or Mission Control.",
+        level: "info",
+      },
+    ]);
+    let probes = 0;
+    const fresh = scriptedHost({
+      exec: (call) => (isSocketProbe(call) ? { code: ++probes === 1 ? 1 : 0 } : { code: 0 }),
+      shared: { "chat.panes": [["p1", "7"]] },
+    });
+    await openWorkspaceWindow({ ...open("base"), space: "sp4d" }, fresh.run);
+    assert.equal(fresh.writes[0]?.path, `${WINDOW_HOME}/_sp4d/shared.json`);
+    const written = JSON.parse(fresh.writes[0]?.text ?? "") as Record<string, unknown>;
+    assert.equal(written["workspaces.window-space"], "sp4d");
+    assert.deepEqual(written["chat.panes"], [["p1", "7"]]);
+  });
+
+  it("leaves a reused window the file it has open when this window's own is closed", async () => {
+    const file = (pane: string) => ({ path: "/w/a.ts", on: null, pane });
+    let probes = 0;
+    const host = scriptedHost({
+      exec: (call) => (isSocketProbe(call) ? { code: ++probes === 1 ? 1 : 0 } : { code: 0 }),
+      files: { [`${WINDOW_HOME}/_sp4d/shared.json`]: JSON.stringify({ "editor.last-files": { sp4d: file("p9") } }) },
+      shared: { "editor.last-files": { sp4d: file("p1") } },
+      panes: ["p9"],
+    });
+    await openWorkspaceWindow({ ...open("base"), space: "sp4d" }, host.run);
+    const written = JSON.parse(host.writes[0]?.text ?? "") as Record<string, unknown>;
+    assert.deepEqual(written["editor.last-files"], { sp4d: file("p9") });
+  });
+
   it("runs each step in order, writes the window's shared state, launches Herdr and waits for its socket", async () => {
     let probes = 0;
     const host = scriptedHost({
@@ -221,7 +280,7 @@ describe("running a window open", () => {
     await openWorkspaceWindow(open("base"), host.run);
     assert.deepEqual(host.notices, [
       {
-        title: "Could not open the workspace window",
+        title: "Could not open the window",
         body: "Copying the mods and settings: Permission denied",
         level: "error",
       },
@@ -236,7 +295,7 @@ describe("running a window open", () => {
     await openWorkspaceWindow(open("base"), host.run);
     assert.deepEqual(host.notices, [
       {
-        title: "Could not open the workspace window",
+        title: "Could not open the window",
         body: "Opening the window: Listing the installed mods: Permission denied",
         level: "error",
       },
@@ -281,7 +340,7 @@ describe("running a window open", () => {
     await openWorkspaceWindow(open("Not A Slug"), invalid.run);
     assert.deepEqual(invalid.notices, [
       {
-        title: "Could not open the workspace window",
+        title: "Could not open the window",
         body: "The workspace id cannot name a window folder.",
         level: "error",
       },
@@ -303,7 +362,7 @@ describe("running a window open", () => {
     await openWorkspaceWindow(open("base"), host.run);
     assert.deepEqual(host.notices, [
       {
-        title: "Could not open the workspace window",
+        title: "Could not open the window",
         body: "Making the window's folders: Permission denied",
         level: "error",
       },

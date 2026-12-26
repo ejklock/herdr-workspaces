@@ -58,6 +58,9 @@ export type Shortcut = { readonly action: string; readonly keys: string };
 /** The command of the "Focus on this space" item; the menu handles it itself. */
 export const FOCUS_SPACE = `workspaces.${FOCUS_COMMAND}`;
 
+/** The command of the "Open in new window" item; the menu handles it itself. */
+export const OPEN_WINDOW = "workspaces.open-window";
+
 /** The command of the "New space from folder…" item; the menu handles it itself. */
 export const NEW_SPACE_FROM_FOLDER = "workspaces.new-space-from-folder";
 
@@ -163,6 +166,7 @@ const projectItems = (
 function spaceItems(tg: MenuTarget, git: Checkout, movable: boolean): MenuItem[] {
   return [
     ["Focus on this space", FOCUS_SPACE, { space: tg.id }],
+    ["Open in new window", OPEN_WINDOW, { space: tg.id }],
     ["Rename", "space.rename", { id: tg.id }],
     ...(movable ? [["Move to workspace…", "workspaces.move", { space: tg.id }] as MenuItem] : []),
     ["Move to group…", "workspaces.group-move", { space: tg.groupSpace ?? tg.id }],
@@ -227,6 +231,7 @@ export function menuIcon(command: string, args: ItemArgs = {}): string {
   if (command === "pane.split" && args["direction"] === "down") return "mods/workspace-chrome/panel-bottom.svg";
   if (command === NEW_SPACE_FROM_FOLDER) return "mods/workspaces/folder-plus.svg";
   if (command === FOCUS_SPACE) return "mods/workspaces/focus.svg";
+  if (command === OPEN_WINDOW) return "mods/workspaces/window.svg";
   if (command === "space.select") return "mods/workspaces/folder.svg";
   const suffix = SUFFIX_ICONS.find(([end]) => command.endsWith(end));
   return `mods/workspace-chrome/${COMMAND_ICONS[command] ?? suffix?.[1] ?? "terminal"}.svg`;

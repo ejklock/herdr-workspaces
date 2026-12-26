@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   CHAT_PANES_SHARED,
   LAST_FILES_SHARED,
+  joinedLastFiles,
   lastFileOf,
   parseChatPanePairs,
   withLastFile,
@@ -105,6 +106,25 @@ describe("the shared key that holds the file each space last opened", () => {
     assert.equal(Object.keys(value as object).length, 100);
     assert.equal(lastFileOf(value, "s1"), undefined);
     assert.deepEqual(lastFileOf(value, "s0"), B);
+  });
+
+  it("joins what two windows hold: the second one's file, unless only the first one's pane is still open", () => {
+    const open = (pane: string) => pane === "p1";
+    const joined = (first: unknown, second: unknown) => joinedLastFiles(first, second, open);
+    assert.deepEqual(joined({ s1: A, s2: B }, { s1: B, s3: B }), { s1: A, s2: B, s3: B });
+    assert.deepEqual(joined({ s1: B }, { s1: A }), { s1: A });
+    const gone = { ...A, path: "/w/c.ts", pane: "p3" };
+    assert.deepEqual(joined({ s1: B }, { s1: gone }), { s1: gone }, "neither pane is open");
+    assert.deepEqual(joined({ s1: A }, { s1: null, s2: "b" }), { s1: A }, "a broken entry takes no place");
+    assert.deepEqual(joined(undefined, 3), {});
+  });
+
+  it("keeps a hundred spaces of two windows, the second one's first", () => {
+    const many = (prefix: string) => Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`${prefix}${i}`, A]));
+    const value = joinedLastFiles(many("a"), { ...many("b"), b0: B }, () => true);
+    assert.equal(Object.keys(value).length, 100);
+    assert.deepEqual(lastFileOf(value, "b0"), B);
+    assert.equal(lastFileOf(value, "a99"), undefined);
   });
 
   it("drops a file that did not open from every space that holds it, on its machine alone", () => {

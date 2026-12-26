@@ -9,12 +9,14 @@
 // | changing project        | mounted                | a click on the project's name, wide and rail           | the popup that lists the projects                   |
 // | next view on the rail   | unit (update)          | the last view in focus                                 | wraps to Files, never to Spaces                     |
 // | drawn                   | mounted, scripted host | wide and rail                                          | the project, the exit and the views without Spaces  |
+// | its own window          | mounted, unit (update) | the window button; a window opened for a space         | the request for the project; that space in focus once |
 // | footer                  | mounted                | no agent waiting, one, several, the rail               | All spaces; the notice in place of Settings         |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { THEME } from "../switcher/rig.ts";
 import { byId, callArgs, click, ids, texts } from "../switcher/tree.ts";
-import { RAIL, commandsOf, hostState, mountChrome } from "./rig.ts";
+import { WINDOW_SPACE_KEY } from "#kernel/window.ts";
+import { HOMES, RAIL, commandsOf, hostState, mountChrome } from "./rig.ts";
 
 const PROJECT = { id: "s1", name: "Herdr workspaces", color: "ansi4" };
 const NEXT_PROJECT = { id: "s2", name: "Other", color: undefined };
@@ -117,9 +119,9 @@ describe("the header drawn in focus", () => {
     return state;
   };
 
-  it("shows the project's badge and name, the exit, and the views by name without Spaces", () => {
+  it("shows the project's badge and name, the window button, the exit, and the views by name without Spaces", () => {
     const { host } = mountChrome({ header: true }, inFocus());
-    assert.deepEqual(ids(host.drawn!), ["focus-project", "focus-leave", "view-files", "view-changes"]);
+    assert.deepEqual(ids(host.drawn!), ["focus-project", "focus-window", "focus-leave", "view-files", "view-changes"]);
     assert.deepEqual(texts(host.drawn!), ["HW", "Herdr workspaces", "Files", "Changes"]);
     assert.deepEqual(callArgs(byId(host.drawn!, "view-files"), "bg"), [THEME.selected]);
     assert.equal(callArgs(byId(host.drawn!, "view-changes"), "bg"), undefined);
@@ -231,5 +233,35 @@ describe("the footer while a project is in focus", () => {
     const { host } = footer(ONE, 44);
     assert.deepEqual(texts(host.drawn!), []);
     assert.deepEqual(ids(host.drawn!), ["all-spaces", "focus-needs"]);
+  });
+});
+
+describe("a project in a window of its own", () => {
+  it("opens from the button beside the exit, with the workspace the window shows", () => {
+    const state = hostState();
+    state.focus = { project: PROJECT, headerPx: 88, agentsPx: 240 };
+    state.activeId = "a";
+    const { host, seen } = mountChrome({ header: true }, state);
+    click(byId(host.drawn!, "focus-window"));
+    host.settle();
+    assert.deepEqual(seen.slice(-1), [
+      {
+        type: "openWindow",
+        id: "a",
+        space: "s1",
+        userHome: HOMES.userHome,
+        appHome: HOMES.appHome,
+        mainHome: HOMES.appHome,
+      },
+    ]);
+  });
+
+  it("comes into focus as soon as the new window lists it, and the ask for it goes", () => {
+    const windowSpaceRead = (space: string | undefined) => ({ type: "windowSpaceRead", space });
+    assert.deepEqual(asked(windowSpaceRead(undefined)), []);
+    assert.deepEqual(asked(windowSpaceRead("s1")), [
+      { type: "setShared", key: WINDOW_SPACE_KEY, value: null },
+      { type: "focusSpace", space: "s1" },
+    ]);
   });
 });

@@ -23,6 +23,17 @@ test("host: setShared and run reach Herdr with their arguments", async () => {
   });
 });
 
+test("host: a shared value is read by its name", async () => {
+  assert.deepEqual(await seen({ verb: "shared", key: "layout" }), {
+    result: "value of layout",
+    call: { verb: "shared", args: ["layout"] },
+  });
+});
+
+test("host: the open panes are listed", async () => {
+  assert.deepEqual(await seen({ verb: "panes" }), { result: [{ pane: "p1" }], call: { verb: "panes", args: [] } });
+});
+
 test("host: exec gives the finished command's result, with the folder and machine it was asked for", async () => {
   const { result, call } = await seen({
     verb: "exec",

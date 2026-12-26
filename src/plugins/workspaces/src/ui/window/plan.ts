@@ -6,14 +6,22 @@ import { openPlan, windowHome, type OpenStep } from "#kernel/window.ts";
 export type Notice = { readonly title: string; readonly body: string; readonly level: "info" | "error" };
 
 /** The title of the notification that names the step that failed. */
-export const TITLE = "Could not open the workspace window";
+export const TITLE = "Could not open the window";
 
-/** What the person is told when the workspace's window already answers on its socket. */
-export const ALREADY_RUNNING: Notice = {
-  title: "This workspace is already open",
+/** What a window shows, as the notifications call it. */
+const shownIn = (space: string | undefined): string => (space === undefined ? "workspace" : "project");
+
+/**
+ * What the person is told when the window already answers on its socket.
+ *
+ * @param {string | undefined} space - The space the window is for; none for a workspace's.
+ * @returns {Notice} The notification.
+ */
+export const alreadyRunning = (space: string | undefined): Notice => ({
+  title: `This ${shownIn(space)} is already open`,
   body: "Its window is running; switch to it from the Dock or Mission Control.",
   level: "info",
-};
+});
 
 /** A step of the open that runs: every step but the check that the window is not running. */
 export type PlannedStep = Exclude<OpenStep, { kind: "running" }>;
@@ -94,28 +102,33 @@ export type OpenWindowPlan =
     };
 
 /**
- * Plans the open of a workspace's window.
+ * Plans the open of a workspace's window, or of a space's.
  *
- * @param {{ userHome: string, mainHome: string, id: string | null | undefined, appHome: string, present: readonly string[] }} request -
- *   The user's home, the home that holds the store, the workspace (none for Default), this window's app home and the
- *   mod folders and optional sources found in the main home.
+ * @param {{ userHome: string, mainHome: string, id: string | null | undefined, space?: string, appHome: string, present: readonly string[] }} request -
+ *   The user's home, the home that holds the store, the workspace (none for Default), the space the window is for (none for the whole workspace),
+ *   this window's app home and the mod folders and optional sources found in the main home.
  * @returns {OpenWindowPlan} The steps; or a notice when the id names no window folder or the folder is this window's own.
  */
 export function planOpen(request: {
   readonly userHome: string;
   readonly mainHome: string;
   readonly id: string | null | undefined;
+  readonly space?: string | undefined;
   readonly appHome: string;
   readonly present: readonly string[];
 }): OpenWindowPlan {
   const plan = openPlan(request);
   if (plan === undefined) {
-    const own = windowHome(request.userHome, request.id) === request.appHome;
+    const own = windowHome(request.userHome, request.id, request.space) === request.appHome;
     return {
       kind: "refused",
       notice: own
-        ? { title: "This workspace is already open here", body: "This window is the one that shows it.", level: "info" }
-        : { title: TITLE, body: "The workspace id cannot name a window folder.", level: "error" },
+        ? {
+            title: `This ${shownIn(request.space)} is already open here`,
+            body: "This window is its own.",
+            level: "info",
+          }
+        : { title: TITLE, body: `The ${shownIn(request.space)} id cannot name a window folder.`, level: "error" },
     };
   }
   // The plan opens with the check that the window is not running, which gives the socket the open waits on afterwards.

@@ -7,6 +7,7 @@ const EXPORTS = new Set([
   "CHAT_PANES_SHARED",
   "LAST_FILES_SHARED",
   "LogWriter",
+  "joinedLastFiles",
   "lastFileOf",
   "localMachines",
   "machineToReach",

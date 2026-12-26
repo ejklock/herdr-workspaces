@@ -2,9 +2,17 @@
 import { FOLDER_SPACE_REQUEST_KEY } from "#kernel/new-space.ts";
 import type { Store } from "#kernel/store.ts";
 import { nextWindowRequestSeq } from "#kernel/window.ts";
+import { OPEN_REQUEST_KEY } from "#ui/switcher/keys.ts";
 import { newSpaceCommand } from "#ui/switcher/new-space.ts";
 import { followStore, isStoreFollowMsg } from "#ui/switcher/store-follow.ts";
-import { FOCUS_SPACE, NEW_SPACE_FROM_FOLDER, type Checkout, type ItemArgs, type MenuItem } from "./items.ts";
+import {
+  FOCUS_SPACE,
+  NEW_SPACE_FROM_FOLDER,
+  OPEN_WINDOW,
+  type Checkout,
+  type ItemArgs,
+  type MenuItem,
+} from "./items.ts";
 import {
   itemsOf,
   type CheckoutAnswer,
@@ -79,6 +87,20 @@ const closingThen = (model: MenuModel, action: CloseThenCommand["action"]): Menu
 });
 
 /**
+ * The request an item leaves in shared state for a block that stays, since Herdr cancels a closed popup's tasks: the folder
+ * picker for the Spaces block, and the open of a window for the header.
+ */
+function requestOf(model: MenuModel, command: string, args: ItemArgs): MenuCommand | undefined {
+  if (command === NEW_SPACE_FROM_FOLDER) {
+    const value = { seq: nextWindowRequestSeq(model.folderRequest) };
+    return { type: "setShared", key: FOLDER_SPACE_REQUEST_KEY, value };
+  }
+  if (command !== OPEN_WINDOW) return undefined;
+  const value = { id: model.activeId, space: argText(args, "space"), seq: nextWindowRequestSeq(model.openRequest) };
+  return { type: "setShared", key: OPEN_REQUEST_KEY, value };
+}
+
+/**
  * What choosing an item does. A change of the store, and the removal of a terminal's label, keep the menu open until they
  * settle, because Herdr cancels an overlay's unfinished tasks once it closes; every other item closes the menu and then acts, in one command.
  *
@@ -91,11 +113,8 @@ function choose(model: MenuModel, index: number): Step {
   if (item === undefined) return [model, []];
   const [, command, args] = item;
   if (command === "space.new") return [model, [{ type: "settleStore", store: model.store }]];
-  if (command === NEW_SPACE_FROM_FOLDER) {
-    // The folder picker takes focus and Herdr cancels a closed popup's tasks, so the Spaces block opens it.
-    const request = { seq: nextWindowRequestSeq(model.folderRequest) };
-    return [model, [{ type: "setShared", key: FOLDER_SPACE_REQUEST_KEY, value: request }, closing(model)]];
-  }
+  const request = requestOf(model, command, args);
+  if (request !== undefined) return [model, [request, closing(model)]];
   if (command === FOCUS_SPACE) {
     const space = argText(args, "space");
     return [model, space === undefined ? [] : [closingThen(model, { type: "focusSpace", space })]];
@@ -185,8 +204,8 @@ function withReading(model: MenuModel, msg: MenuMsg): MenuModel | undefined {
       return { ...model, target: { ...model.target, inTab: msg.inTab } };
     case "shortcutsRead":
       return { ...model, shortcuts: msg.shortcuts };
-    case "folderRequestRead":
-      return { ...model, folderRequest: msg.request };
+    case "requestRead":
+      return { ...model, [msg.of]: msg.request };
     default:
       return undefined;
   }

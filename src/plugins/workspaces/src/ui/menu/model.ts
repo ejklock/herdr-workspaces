@@ -40,6 +40,8 @@ export type MenuModel = StoreFollow & {
   readonly shortcuts: readonly Shortcut[];
   /** The folder-picker request the shared state holds now, which the next request counts up from. */
   readonly folderRequest: unknown;
+  /** The open-in-new-window request the shared state holds now, which the next request counts up from. */
+  readonly openRequest: unknown;
   /** Whether the menu still waits for the folder of its space to look at its checkout. */
   readonly awaitingPlace: boolean;
   /** The space's checkout, once looked at. */
@@ -57,7 +59,8 @@ export type MenuMsg =
   | { readonly type: "terminalsRead"; readonly terminals: readonly MenuTerminal[] }
   | { readonly type: "inTabRead"; readonly inTab: boolean }
   | { readonly type: "shortcutsRead"; readonly shortcuts: readonly Shortcut[] }
-  | { readonly type: "folderRequestRead"; readonly request: unknown }
+  /** The request the shared state holds now: for the folder picker, or for a window of a space's own. */
+  | { readonly type: "requestRead"; readonly of: "folderRequest" | "openRequest"; readonly request: unknown }
   | { readonly type: "placeRead"; readonly place: Place | undefined }
   | { readonly type: "checkoutLooked"; readonly answer: CheckoutAnswer }
   | { readonly type: "keyPressed"; readonly key: string }
@@ -146,6 +149,7 @@ export function init(props: unknown): readonly [MenuModel, readonly MenuCommand[
       terminals: [],
       shortcuts: [],
       folderRequest: undefined,
+      openRequest: undefined,
       awaitingPlace: tab === "space" && id !== undefined,
       checkout: null,
       at: 0,

@@ -85,6 +85,15 @@ describe("opening a workspace in a new window", () => {
     assert.deepEqual(commands, [opened("a")]);
   });
 
+  it("opens the space a request names, with the workspace it is listed in", () => {
+    const commands = commandsOf({ header: true }, [
+      { type: "homesRead", homes: HOMES },
+      { type: "openRequestRead", request: undefined },
+      { type: "openRequestRead", request: { id: "a", space: "sp4d", seq: 1 } },
+    ]);
+    assert.deepEqual(commands, [{ ...opened("a"), space: "sp4d" }]);
+  });
+
   it("opens Default for a request with no workspace, and takes the store's home from the shared state", () => {
     const homes = { ...HOMES, sharedHome: "/main/home/" };
     const commands = commandsOf({ header: true }, [

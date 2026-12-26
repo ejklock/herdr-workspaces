@@ -1,4 +1,5 @@
-// The header while one project is in focus: the project, whose name opens the list of the others, and the exit, over the sidebar's views by name.
+// The header while one project is in focus: the project, whose name opens the list of the others, the button that gives it a window
+// of its own, and the exit, over the sidebar's views by name.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { TYPE_SCALE, badgeFill, type Color } from "@herdr-ade/look";
@@ -12,6 +13,7 @@ import { button } from "./button.ts";
 
 type Send = (msg: ChromeMsg) => void;
 
+const WINDOW_TIP = "Open in new window";
 const EXIT_TIP = "Show every space";
 const PROJECTS_TIP = "Change project";
 
@@ -95,6 +97,13 @@ function wideRows(t: Theme, model: ChromeModel, project: FocusedProject, send: S
     .child(badge(t, project))
     .child(div().min_w(0).truncate().text_size(TYPE_SCALE.base).child(project.name))
     .child(icon("chevron-down", 14).text_color(t.muted));
+  const window = button(
+    t,
+    "focus-window",
+    icon("window", 14),
+    () => send({ type: "windowAsked", space: project.id }),
+    WINDOW_TIP,
+  );
   const exit = h_flex()
     .id("focus-leave")
     .h(24)
@@ -116,7 +125,15 @@ function wideRows(t: Theme, model: ChromeModel, project: FocusedProject, send: S
     .justify_center()
     .gap(6)
     .px(8)
-    .child(h_flex().h(30).gap(8).items_center().justify_between().child(name).child(exit))
+    .child(
+      h_flex()
+        .h(30)
+        .gap(8)
+        .items_center()
+        .justify_between()
+        .child(name)
+        .child(h_flex().gap(2).flex_none().items_center().child(window).child(exit)),
+    )
     .child(
       h_flex()
         .gap(2)
