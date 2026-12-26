@@ -7,6 +7,7 @@ export type Herdr = {
   readonly stored: Map<string, string>;
   log: string | null;
   focused(): unknown;
+  hc(args: string[]): Promise<unknown>;
   machines(): unknown;
   nextCommand(): Promise<string>;
   panes(): unknown;
@@ -31,6 +32,7 @@ export function host(): Herdr {
 
 export const appHome = (): string => "/h";
 export const focused = (): unknown => host().focused();
+export const hc = (args: string[]): Promise<unknown> => host().hc(args);
 export const keys = (): readonly unknown[] => [];
 export const machines = (): unknown => host().machines();
 export const nextCommand = (): Promise<string> => host().nextCommand();

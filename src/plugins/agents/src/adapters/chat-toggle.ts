@@ -1,10 +1,12 @@
 // The chat toggle as its program reaches Herdr: the commands sent to the mod, what a look reads, the run of a toggle and
 // the writes a look asks for. It imports nothing from Herdr or the kit.
 import type { Adapters } from "@herdr-ade/view-program";
+import type { HcRun } from "#bind/bind.ts";
+import { layoutArgs, linksOnMachine } from "#chat/layout-links.ts";
 import { PANE_BUTTONS_SHARED, paneButtons, type ButtonPane } from "#chat/pane-buttons.ts";
 import type { FocusRow, PaneRow } from "#chat/pane-swap.ts";
 import type { MachineState } from "#chat/toggle-intent.ts";
-import { commandWaitLine, errorLine } from "#chat/toggle-log.ts";
+import { commandWaitLine, errorLine, linkedLine } from "#chat/toggle-log.ts";
 import { tooltipOf, type Binding } from "#chat/tooltip.ts";
 import type { SeenPanes, ToggleCommand, ToggleMsg } from "#ui/chat-toggle/model.ts";
 import type { ToggleWorld } from "#ui/chat-toggle/program.ts";
@@ -24,6 +26,8 @@ export type ToggleHost = Pick<MemoryHost, "storage" | "shared" | "setShared"> & 
   readonly machines: () => readonly MachineState[];
   /** The key bindings, which a button's tooltip names. */
   readonly keys: () => readonly Binding[];
+  /** Runs `hc`, which reads the layout the core of a machine holds. */
+  readonly hc: HcRun;
   readonly nextCommand: () => Promise<string>;
   readonly run: (command: string, args: Record<string, unknown>) => unknown;
   readonly notify: (note: { title: string; body: string; level: "warning" }) => unknown;
@@ -129,7 +133,21 @@ export function toggleAdapters(host: ToggleHost): ToggleAdapters {
       unsaved: memory.unsaved(),
       placed: memory.leftPlaced(panes),
       machines: host.machines(),
+      now: Date.now(),
     };
+  };
+
+  /** Reads what a machine's layout says of some chat panes; a layout that could not be read is logged and tells of none. */
+  const readLinks = async (machine: string | null, panes: readonly string[]): Promise<ToggleMsg> => {
+    try {
+      const { code, stdout, stderr } = await host.hc(layoutArgs(machine));
+      if (code !== 0) throw new Error(stderr.trim() || `hc ended with ${code}`);
+      return { type: "linksRead", links: linksOnMachine(stdout, machine, panes) };
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      memory.failed(`the layout of ${machine ?? "this computer"} was not read: ${why}`);
+      return { type: "linksRead", links: new Map() };
+    }
   };
 
   return {
@@ -175,6 +193,11 @@ export function toggleAdapters(host: ToggleHost): ToggleAdapters {
     },
     adapters: {
       "chats.forget": ({ panes }) => memory.forget(panes),
+      "links.read": ({ machine, panes }) => readLinks(machine, panes),
+      "chats.link": ({ pairs }) => {
+        memory.link(pairs);
+        for (const [pane, terminal] of pairs) host.log(linkedLine(pane, terminal));
+      },
       "buttons.share": ({ buttons }) => void host.setShared(PANE_BUTTONS_SHARED, buttons),
       "intents.drop": ({ terminals }) => memory.dropIntents(terminals),
       "intents.settle": ({ done }) => memory.settle(done, Date.now()),

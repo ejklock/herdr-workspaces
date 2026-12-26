@@ -104,3 +104,4 @@
 * [0097 — The branch has a line of its own on an agent's card](0097-the-branch-has-a-line-of-its-own-on-an-agent-s-card.md) - closed
 * [0098 — The focus has a button in the title of the spaces](0098-the-focus-has-a-button-in-the-title-of-the-spaces.md) - closed
 * [0099 — The Search view is easier to read](0099-the-search-view-is-easier-to-read.md) - closed
+* [0100 — A chat whose link was lost finds its agent again](0100-a-chat-whose-link-was-lost-finds-its-agent-again.md) - closed

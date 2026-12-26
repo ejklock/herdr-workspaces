@@ -45,6 +45,7 @@
 #   chat-name-chat.png          the same space with its agent shown as a chat
 #   chat-name-lists.png         the same with every space listed again
 #   chat-name-lists-terminal.png  those lists with the agent back in its terminal
+#   chat-link-found.png         an agent shown as a chat after the app's files lost its pair and the app started again
 # Each of these is a check of the run's report (/out/report.md) that fails with its message and the shot it left; a check that
 # waits on another is skipped when it fails. The run fails when
 #   - the window reports errors at the end,
@@ -80,6 +81,7 @@
 #   - "Remove from space" leaves the terminal in a pane, ends it, or keeps its space label,
 #   - the Files view of an agent shown as a chat lists the folder its shell was opened in, not the one the agent works in,
 #   - the name of a space nobody named, or the folder and branch on its card, changes when its agent turns into its chat,
+#   - a chat whose pair the app's files lost is not tied to its agent after a start, or does not turn back into its terminal,
 # The dark shots are set up by writing settings.json, never by Settings > Look: a Settings dialog opened after an outside
 # write of settings.json took no click and did not close (seen twice on Herdr 0.1.21; the cause is not proven).
 #   - the harness's own setup breaks (no X display, the layout or the agents plugin does not install or load, the app does
@@ -1168,6 +1170,21 @@ age_stamps() {
   ' "$HERDR_APP_HOME"
 }
 
+# quit_app: ends the window; the core keeps its terminals and the layout.
+quit_app() {
+  pkill -f "^$H\$" || harness_fails "no app to quit"
+  wait_for "the app to quit" 30 bash -c "! $H status > /dev/null 2>&1" || harness_fails "the app did not quit"
+}
+
+# start_app: opens the window again, at the size it had, and waits for its layout.
+start_app() {
+  setsid nohup "$H" >> /tmp/app.log 2>&1 &
+  wait_for "the app window after the restart" 60 "$H" status || harness_fails "the app did not start again"
+  wait_for "the Workspaces layout after the restart" 30 status_is 's.layout === "Workspaces" && s.overlays.length === 0' || harness_fails "the layout did not load again"
+  WINDOW=$(xdotool search --onlyvisible --name Herdr | head -1)
+  xdotool windowsize "$WINDOW" 1440 900
+}
+
 check_focus_restart() {
 
 # --- The focus outlives the window: the app quits with the second space in focus and starts again. The core keeps the
@@ -1177,14 +1194,9 @@ shot time-under-an-hour "every space, before the restart: the agent's time in mi
 focus_on "$OTHER_SPACE" focus-restart || { fails "no row's menu put space $OTHER_SPACE in focus"; return 0; }
 sleep 2
 shot focus-before-restart "the second space in focus, before the app quits"
-pkill -f "^$H\$" || harness_fails "no app to quit"
-wait_for "the app to quit" 30 bash -c "! $H status > /dev/null 2>&1" || harness_fails "the app did not quit"
+quit_app
 age_stamps || harness_fails "no file under $HERDR_APP_HOME keeps the agents list's stamps: $(grep -rl changed "$HERDR_APP_HOME" /root/.local /root/.cache 2> /dev/null | head -5 | tr '\n' ' ')"
-setsid nohup "$H" >> /tmp/app.log 2>&1 &
-wait_for "the app window after the restart" 60 "$H" status || harness_fails "the app did not start again"
-wait_for "the Workspaces layout after the restart" 30 status_is 's.layout === "Workspaces" && s.overlays.length === 0' || harness_fails "the layout did not load again"
-WINDOW=$(xdotool search --onlyvisible --name Herdr | head -1)
-xdotool windowsize "$WINDOW" 1440 900
+start_app
 wait_for "space $OTHER_SPACE after the restart" 10 status_is "s.space === \"$OTHER_SPACE\"" || fails "after the restart the window shows space $($H status | field space), not $OTHER_SPACE"
 focus_flag_is true || fails "the restart ended the focus"
 point "${AWAY_POINT[@]}"
@@ -1310,6 +1322,58 @@ echo "space cards: $NAME_MOVED pixels differ between the agent shown as a chat a
   return 0
 }
 unit "a space nobody named keeps its name, folder and branch when its agent turns into its chat" --needs "Claude Code runs the held turn and the first tab is shown" check_chat_space_name
+
+# lose_pairs: takes the chat toggle's pairs out of both files the app keeps them in, and fails unless each held one.
+lose_pairs() {
+  node -e '
+    const fs = require("fs"), home = process.argv[1];
+    const files = [[home + "/shared.json", "chat.panes"], [home + "/data/chat/store.json", "chat-panes"]];
+    for (const [file, key] of files) {
+      const kept = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (!(key in kept)) { console.error(file + " holds no " + key + ": " + Object.keys(kept).join()); process.exit(1); }
+      delete kept[key];
+      fs.writeFileSync(file, JSON.stringify(kept));
+    }
+  ' "$HERDR_APP_HOME"
+}
+
+# terminal_in <space> <terminal>: true when Herdr lists the terminal in a tab of that space.
+# shellcheck disable=SC2329 # called through wait_for
+terminal_in() {
+  $H ls | node -e '
+    const space = JSON.parse(require("fs").readFileSync(0, "utf8")).spaces.find((s) => s.id === process.argv[1]);
+    process.exit(space?.tabs.some((tab) => tab.terminals.some((t) => t.terminal === process.argv[2])) ? 0 : 1);
+  ' "$1" "$2"
+}
+
+check_lost_chat_link() {
+
+# --- An agent shown as a chat whose pair the app's files lost while it was closed: the layout the core holds names the
+# terminal of the chat pane, so the pair is there again after the start, and the chat turns back into its terminal.
+local term answer space
+answer=$(app_do space.new '{"name":"lost-link","folder":"/work-fix"}' 2>&1)
+term=$(echo "$answer" | field terminal)
+space=$(echo "$answer" | field space)
+[ -n "$term" ] && [ -n "$space" ] || harness_fails "space.new answered no terminal and space: $answer"
+sleep 2
+hc send "$term" -- "exec claude" > /dev/null 2>&1 || harness_fails "the agent's command was not typed"
+wait_for "the agent to run" 60 bash -c "hc get $term --json | grep -q '\"name\": *\"claude\"'" || harness_fails "no agent runs in $term"
+app_do chat.toggle > /dev/null 2>&1
+wait_for "a chat pane in the place of $term" 20 shared_holds "s['chat.panes']?.some(([, t]) => t === '$term')" || harness_fails "the chat did not open"
+sleep 2
+quit_app
+lose_pairs || harness_fails "the pairs were not taken out of the app's files"
+start_app
+wait_for "the pair of $term" 20 shared_holds "s['chat.panes']?.some(([, t]) => t === '$term')" || fails "after the pairs were lost the chat of $term is tied to no agent: $(tail -5 "$HERDR_APP_HOME/logs/chat-toggle.log" | tr '\n' ' ')"
+point "${AWAY_POINT[@]}"
+sleep 3
+shot chat-link-found "an agent shown as a chat, after the app's files lost its pair and the app started again"
+app_do "chat.back:$term" > /dev/null 2>&1
+wait_for "$term back in its space" 20 terminal_in "$space" "$term" || fails "the chat did not turn back into $term in its space"
+grep "is tied to $term again" "$HERDR_APP_HOME/logs/chat-toggle.log" || fails "the toggle's log does not say that $term was tied again"
+  return 0
+}
+unit "a chat whose pair the app's files lost finds its agent again" --needs "in focus the agents of the project's worktrees are listed too, and a click shows their space" check_lost_chat_link
 
 check_no_errors() {
 

@@ -4,11 +4,12 @@
 // Terminal button sends chat.back:<terminal>, which turns that terminal's chat pane back.
 // The block takes no room and draws nothing: Herdr runs a mod only in a layout block. It shares which pane header shows a
 // chat button, and keeps which chat pane it opened for which terminal, stored so a restart that keeps the pane ids still
-// knows them. Before it parks a terminal or closes a chat pane it stores that it is about to, and the next instance of the
+// knows them; a chat pane neither names is looked up in the layout its machine's core holds. Before it parks a terminal or closes a chat pane it stores that it is about to, and the next instance of the
 // block gives its pane back to a terminal a mods reload left with neither its pane nor a chat pane.
 import {
   appHome,
   focused,
+  hc,
   keys,
   machines,
   nextCommand,
@@ -40,6 +41,7 @@ export default mountEachCopy(HostView, () => {
     terminals: () => terminals().map((row) => String(row.address)),
     machines,
     keys,
+    hc,
     nextCommand,
     run,
     notify,

@@ -162,6 +162,14 @@ export class VirtualHost implements Herdr {
   draws = Number.POSITIVE_INFINITY;
   /** Why an ask for a draw throws now; undefined while it is taken. */
   drawFails: string | undefined;
+  /** What `hc` answers; a core with no layout written when not said. */
+  core: () => Promise<{ code: number; stdout: string; stderr: string }> = async () => ({
+    code: 0,
+    stdout: '{"id":1,"result":{"value":null,"version":0}}',
+    stderr: "",
+  });
+  /** The arguments of each `hc` run, in order. */
+  readonly coreCalls: string[][] = [];
   private readonly reloadKind: ReloadKind;
   /** Each command run, with the intents the storage held as it ran. */
   readonly intentsAt: { command: string; intents: string }[] = [];
@@ -361,6 +369,11 @@ export class VirtualHost implements Herdr {
   terminals(): { address: string }[] {
     const listed = this.late.terminals ? this.known.filter((address) => !address.startsWith("m/")) : this.known;
     return listed.map((address) => ({ address }));
+  }
+
+  hc(args: string[]): Promise<unknown> {
+    this.coreCalls.push(args);
+    return this.core();
   }
 
   machines(): { name: string | null; layout: string }[] {
