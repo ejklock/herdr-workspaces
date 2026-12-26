@@ -41,7 +41,7 @@ describe("the status bar's facts", () => {
     const agents = ["blocked", "blocked", "working", "idle", "done", "unknown"].map((status, i) =>
       agent(`t${i}`, status),
     );
-    const facts = statusFacts(agents, [], [], [space("s1", { active: true })], undefined, null);
+    const facts = statusFacts(agents, [], [], [space("s1", { active: true })], undefined, null, undefined);
     assert.equal(facts.total, 6);
     assert.equal(facts.needs, 2);
   });
@@ -50,14 +50,14 @@ describe("the status bar's facts", () => {
     const spaces = [space("s0"), space("s1", { active: true, machine: "abby", branch: "main" })];
     assert.deepEqual(
       [
-        statusFacts([], [], [], spaces, undefined, null).machine,
-        statusFacts([], [], [], spaces, undefined, null).branch,
+        statusFacts([], [], [], spaces, undefined, null, undefined).machine,
+        statusFacts([], [], [], spaces, undefined, null, undefined).branch,
       ],
       ["abby", "main"],
     );
-    const plain = statusFacts([], [], [], [space("s1", { active: true })], undefined, null);
+    const plain = statusFacts([], [], [], [space("s1", { active: true })], undefined, null, undefined);
     assert.deepEqual([plain.machine, plain.branch], [null, null]);
-    const none = statusFacts([], [], [], [space("s1")], undefined, null);
+    const none = statusFacts([], [], [], [space("s1")], undefined, null, undefined);
     assert.deepEqual([none.machine, none.branch], [null, null]);
   });
 
@@ -65,9 +65,9 @@ describe("the status bar's facts", () => {
     const spaces = [space("s1", { active: true })];
     const panes = [{ pane: "chat1", mod: "chat-view", tab: "tab1" }];
     const terminals = [{ address: "t9", state: "live", status: "blocked" }];
-    const facts = statusFacts([], terminals, panes, spaces, [["chat1", "t9"]], null);
+    const facts = statusFacts([], terminals, panes, spaces, [["chat1", "t9"]], null, undefined);
     assert.deepEqual([facts.total, facts.needs], [1, 1]);
-    const listed = statusFacts([agent("t9", "blocked")], terminals, panes, spaces, [["chat1", "t9"]], null);
+    const listed = statusFacts([agent("t9", "blocked")], terminals, panes, spaces, [["chat1", "t9"]], null, undefined);
     assert.deepEqual([listed.total, listed.needs], [1, 1]);
   });
 });
@@ -77,10 +77,16 @@ describe("the status bar while a project is in focus", () => {
   const agents = [agent("a", "working"), agent("b", "blocked", "s2")];
 
   it("names the project and counts only its agents", () => {
-    const facts = statusFacts(agents, [], [], spaces, undefined, true);
+    const facts = statusFacts(agents, [], [], spaces, undefined, true, undefined);
     assert.deepEqual([facts.project, facts.total, facts.needs], ["Herdr", 1, 0]);
-    const off = statusFacts(agents, [], [], spaces, undefined, null);
+    const off = statusFacts(agents, [], [], spaces, undefined, null, undefined);
     assert.deepEqual([off.project, off.total, off.needs], [null, 2, 1]);
+  });
+
+  it("counts the agents of a space at the same repository", () => {
+    const shared = { s1: "repo", s2: "repo" };
+    const facts = statusFacts(agents, [], [], spaces, undefined, true, shared);
+    assert.deepEqual([facts.project, facts.total, facts.needs], ["Herdr", 2, 1]);
   });
 
   it("draws the project's name and says the agents are its own", () => {

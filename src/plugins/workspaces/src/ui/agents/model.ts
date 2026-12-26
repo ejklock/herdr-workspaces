@@ -107,7 +107,7 @@ export type Derived = {
   groups: readonly Group[];
   /** What each agent's tab says, never an automatic tab number unless two rows would otherwise read the same. */
   detail: ReadonlyMap<string, string | null>;
-  /** The git branch of each pane. */
+  /** The git branch of each pane; Herdr gives none for a chat. */
   branches: ReadonlyMap<string, string | null | undefined>;
   /** Each listed agent's live sub-agents, depth first. */
   subs: ReadonlyMap<string, readonly Sub[]>;
@@ -134,8 +134,8 @@ export type Model = {
   overlay: string | undefined;
   /** Whether this copy lists one project's agents, under its files, or the ones of every listed space. */
   scope: "project" | "all";
-  /** The id of the space in focus; none while the window shows every space. */
-  project: string | undefined;
+  /** The ids of the spaces of the project in focus, the shown one first; none while the window shows every space. */
+  project: readonly string[] | undefined;
   /** Whether the pins and stamps have been read from the person's storage. */
   loaded: boolean;
   /** The time of the last reading or tick, in milliseconds. */
@@ -183,7 +183,7 @@ export type Command =
 /** What reaches `update`: what the host holds, what the person did, and a command that failed. */
 export type Msg =
   | { type: "storedLoaded"; stored: Stored; at: number }
-  | { type: "projectRead"; project: string | undefined }
+  | { type: "projectRead"; project: readonly string[] | undefined }
   | { type: "lookRead"; look: Look }
   | { type: "layoutRead"; layout: Layout }
   | { type: "sortRead"; id: unknown }

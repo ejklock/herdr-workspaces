@@ -12,6 +12,8 @@ export type Scene = {
   readonly layout: Layout;
   /** Whether the list is of the project in focus. */
   readonly inProject: boolean;
+  /** The id of the space in focus; none in the list of every space. */
+  readonly project: string | undefined;
   readonly sort: SortId;
   readonly derived: Derived;
   readonly folded: ReadonlySet<string>;
@@ -39,6 +41,7 @@ export function sceneOf(model: Model, dispatch: Dispatch): Scene | undefined {
     fontFamily: look.fontFamily,
     layout,
     inProject: model.scope === "project",
+    project: model.project?.[0],
     sort: model.sort,
     derived,
     folded: model.folded,

@@ -124,6 +124,8 @@ ALL_SPACES=(100 849)
 FOCUS_NEEDS=(100 877)
 # The button at the end of the agents' header in focus.
 NEW_AGENT=(245 614)
+# The first card of the project's agents.
+FIRST_AGENT=(80 680)
 # The focus button on the first space's card, shown under the pointer; the project's name in the header; and where the second
 # project of the list it opens is from the pointer.
 FOCUS_BUTTON=(243 165)
@@ -878,6 +880,60 @@ show_tab "$HOME_TAB"
   return 0
 }
 unit "the focus starts from a space's card, moves to another project from its name, and answers its key command" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_focus_change
+
+# repos_match <space> <space>: true when the window shared the same repository for both spaces.
+# shellcheck disable=SC2329 # called through wait_for
+repos_match() {
+  node -e '
+    const repos = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))["workspaces.space-repos"] ?? {};
+    process.exit(repos[process.argv[2]] !== undefined && repos[process.argv[2]] === repos[process.argv[3]] ? 0 : 1);
+  ' "$HERDR_APP_HOME/shared.json" "$1" "$2"
+}
+
+check_focus_worktree() {
+
+# --- A worktree of the project has a space of its own: in focus its agent is in the project's list, with its branch, and not in
+# the notice of other projects; a click on its card shows that space, and the list stays the same.
+local tree term answer
+git -C /work worktree add -q -b fix/worktree /work-fix || harness_fails "no worktree"
+printf '#!/bin/bash\nexec claude --permission-mode default "%s"\n' "$PERMISSION_PROMPT" > /tmp/claude-asks-here
+chmod +x /tmp/claude-asks-here
+# Opened from another folder, where a person then goes to the worktree and starts the agent: the project is told by where the
+# agent is, not by the folder Herdr keeps for the space.
+answer=$(app_do space.new '{"name":"tree","folder":"/tmp"}' 2>&1)
+term=$(echo "$answer" | field terminal)
+[ -n "$term" ] || harness_fails "space.new answered no terminal: $answer"
+wait_for "the worktree's space" 20 status_is "s.space !== \"$FIRST_SPACE\"" || harness_fails "no space for the worktree"
+sleep 2
+hc send "$term" -- "cd /work-fix && exec /tmp/claude-asks-here" > /dev/null 2>&1 || harness_fails "the agent's command was not typed"
+tree=$($H status | field space)
+app_do space.select "{\"id\":\"$FIRST_SPACE\"}" > /dev/null 2>&1
+wait_for "the first space again" 5 status_is "s.space === \"$FIRST_SPACE\"" || fails "space $FIRST_SPACE was not shown again"
+app_do workspaces.focus-space > /dev/null
+wait_for "the focus" 5 focus_flag_is true || { fails "the key command did not start the focus"; return 0; }
+wait_for "both spaces at one repository" 60 repos_match "$FIRST_SPACE" "$tree" || fails "the worktree's space is not known to be at the project's repository"
+point "${AWAY_POINT[@]}"
+sleep 5
+shot focus-worktree "the first space in focus, with the agent of its worktree in the list"
+click_at "${FIRST_AGENT[@]}"
+wait_for "the card to show the worktree's space" 10 status_is "s.space === \"$tree\"" || fails "a click on the first card did not show space $tree"
+focus_flag_is true || fails "a click on the card ended the focus"
+point "${AWAY_POINT[@]}"
+sleep 2
+shot focus-worktree-there "the worktree's space in focus, with the same agents"
+app_do chat.toggle > /dev/null 2>&1
+sleep 4
+shot focus-worktree-chat "the worktree's agent shown as a chat"
+# The chat's folder comes from the core; the space alone would say /tmp, which is in no repository.
+[ "$(hc get "$term" --json 2> /dev/null | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).foreground?.cwd')" = /work-fix ] || fails "the core does not say the folder of the terminal behind the chat"
+repos_match "$FIRST_SPACE" "$tree" || fails "the worktree's space left the project when its agent was shown as a chat"
+leave_focus || fails "the exit in the header did not end the focus"
+app_do space.close "{\"id\":\"$tree\"}" > /dev/null 2>&1
+app_do space.select "{\"id\":\"$FIRST_SPACE\"}" > /dev/null 2>&1
+show_tab "$HOME_TAB"
+  return 0
+}
+unit "in focus the agents of the project's worktrees are listed too, and a click shows their space" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_focus_worktree
 
 check_new_space_key() {
 

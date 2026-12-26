@@ -183,7 +183,14 @@ function tag(iconName: string, text: string): Element {
     .child(div().min_w(0).truncate().child(text));
 }
 
-/** The task card's last line, in the terminal's monospaced face: the space's badge and name, the machine and the branch, or the branch alone in a project's own list. */
+/**
+ * What tells a card's checkout from the others in a project's own list: its branch, else the name of a space that is not the one
+ * in focus; empty when there is nothing to tell.
+ */
+const checkoutOf = (scene: Scene, agent: AgentFact, branch: string | null | undefined): string =>
+  branch || (agent.space === scene.project ? "" : agent.space_name);
+
+/** The task card's last line, in the terminal's monospaced face: the space's badge and name, the machine and the branch, or the checkout alone in a project's own list. */
 function taskWhereRow(scene: Scene, agent: AgentFact, card: CardData): Element {
   const foot = cardFooter(agent.address, card.branch);
   const line = inMono(
@@ -196,14 +203,14 @@ function taskWhereRow(scene: Scene, agent: AgentFact, card: CardData): Element {
       .text_size(TYPE_SCALE.small)
       .text_color(scene.t.muted),
   );
-  // The header names the space and the status bar its machine, so a project's cards have the whole line for the branch.
+  // The header names the space and the status bar its machine, so a project's cards have the whole line for the checkout.
   if (scene.inProject)
     return line.child(svg(chromeIcon("git-branch")).size(TASK_LINE.tagIcon).flex_none()).child(
       div()
         .flex_1()
         .min_w(0)
         .truncate()
-        .child(foot.branch ?? ""),
+        .child(checkoutOf(scene, agent, foot.branch)),
     );
   return line
     .child(spaceBadge(card.fill, agent.space_name))
@@ -249,7 +256,9 @@ function taskCard(scene: Scene, agent: AgentFact, card: CardData): Element {
   )
     .child(heading)
     .child(taskLiveRow(scene, agent, card, color))
-    .when(!scene.inProject || Boolean(card.branch), (el) => el.child(taskWhereRow(scene, agent, card)));
+    .when(!scene.inProject || checkoutOf(scene, agent, card.branch) !== "", (el) =>
+      el.child(taskWhereRow(scene, agent, card)),
+    );
 }
 
 /**

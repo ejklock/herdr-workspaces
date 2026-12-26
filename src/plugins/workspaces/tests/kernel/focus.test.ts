@@ -42,8 +42,8 @@ describe("the agents of other spaces that need the person", () => {
 
   it("counts the blocked ones outside the project, and names the space they share", () => {
     const agents = [agent("a", "blocked", "s1"), agent("b", "working", "s2"), agent("c", "blocked", "s2")];
-    assert.deepEqual(needsElsewhere(agents, "s1"), { count: 1, place: "Space s2", space: "s2", pane: "p-c" });
-    assert.deepEqual(needsElsewhere([...agents, agent("d", "blocked", "s2")], "s1"), {
+    assert.deepEqual(needsElsewhere(agents, ["s1"]), { count: 1, place: "Space s2", space: "s2", pane: "p-c" });
+    assert.deepEqual(needsElsewhere([...agents, agent("d", "blocked", "s2")], ["s1"]), {
       count: 2,
       place: "Space s2",
       space: "s2",
@@ -53,17 +53,22 @@ describe("the agents of other spaces that need the person", () => {
 
   it("says how many spaces when they are in more than one", () => {
     const agents = [agent("c", "blocked", "s2"), agent("d", "blocked", "s3"), agent("e", "blocked", "s3")];
-    assert.deepEqual(needsElsewhere(agents, "s1"), { count: 3, place: "2 spaces", space: "s2", pane: "p-c" });
+    assert.deepEqual(needsElsewhere(agents, ["s1"]), { count: 3, place: "2 spaces", space: "s2", pane: "p-c" });
   });
 
   it("names the space alone when the first of them has no pane", () => {
     const parked = { ...agent("c", "blocked", "s2"), pane: null };
-    assert.deepEqual(needsElsewhere([parked], "s1"), { count: 1, place: "Space s2", space: "s2", pane: null });
+    assert.deepEqual(needsElsewhere([parked], ["s1"]), { count: 1, place: "Space s2", space: "s2", pane: null });
+  });
+
+  it("leaves out every space of the project", () => {
+    const agents = [agent("a", "blocked", "s1"), agent("c", "blocked", "s2"), agent("d", "blocked", "s3")];
+    assert.deepEqual(needsElsewhere(agents, ["s1", "s2"]), { count: 1, place: "Space s3", space: "s3", pane: "p-d" });
   });
 
   it("is none when only the project's own agent waits, or no agent does", () => {
-    assert.equal(needsElsewhere([agent("a", "blocked", "s1"), agent("b", "done", "s2")], "s1"), undefined);
-    assert.equal(needsElsewhere([], "s1"), undefined);
+    assert.equal(needsElsewhere([agent("a", "blocked", "s1"), agent("b", "done", "s2")], ["s1"]), undefined);
+    assert.equal(needsElsewhere([], ["s1"]), undefined);
   });
 });
 

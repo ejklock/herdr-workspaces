@@ -59,14 +59,15 @@ export type NeedsElsewhere = {
 };
 
 /**
- * The agents of other spaces that need the person, for the notice a project in focus shows.
+ * The agents of other projects that need the person, for the notice a project in focus shows.
  *
  * @param {readonly Agent[]} agents - Every agent of the window, the ones parked behind a chat pane included.
- * @param {string} project - The id of the space in focus.
+ * @param {readonly string[]} project - The ids of the spaces of the project in focus.
  * @returns {NeedsElsewhere | undefined} How many, where and which pane; undefined when none waits.
  */
-export function needsElsewhere(agents: readonly Agent[], project: string): NeedsElsewhere | undefined {
-  const waiting = agents.filter((agent) => agent.status === "blocked" && agent.space !== project);
+export function needsElsewhere(agents: readonly Agent[], project: readonly string[]): NeedsElsewhere | undefined {
+  const own = new Set(project);
+  const waiting = agents.filter((agent) => agent.status === "blocked" && !own.has(agent.space));
   const [first] = waiting;
   if (first === undefined) return undefined;
   const spaces = new Set(waiting.map((agent) => agent.space)).size;

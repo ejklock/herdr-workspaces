@@ -24,8 +24,8 @@ export const TICK_MS = 1000;
 export type AgentsHost = {
   /** The time now, in milliseconds. */
   now(): number;
-  /** The id of the space in focus; none while the window shows every space. */
-  project(): string | undefined;
+  /** The ids of the spaces of the project in focus, the shown one first; none while the window shows every space. */
+  project(): readonly string[] | undefined;
   look(): Look;
   layout(): Layout;
   /** The shared value that holds the sort. */
@@ -60,7 +60,7 @@ function storeSubscriptions(host: AgentsHost, model: Model): readonly Sub<Msg>[]
 
 /** The readings of the list: whether it is in use, and then what it draws from. */
 function listReadings(host: AgentsHost, model: Model): readonly Sub<Msg>[] {
-  const project = reading("project", host.project, (id): Msg => ({ type: "projectRead", project: id }));
+  const project = reading("project", host.project, (project): Msg => ({ type: "projectRead", project }));
   return inUse(model) ? [project, ...cardReadings(host, model)] : [project];
 }
 

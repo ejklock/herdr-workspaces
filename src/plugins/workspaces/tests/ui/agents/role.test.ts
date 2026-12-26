@@ -3,6 +3,8 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { ScriptedHost, type ElementNode } from "@herdr-ade/view-program/testing";
+import { PROJECT_FOCUS_KEY } from "#kernel/focus.ts";
+import { SPACE_REPOS_KEY } from "#kernel/project-spaces.ts";
 import { agent } from "./fixtures.ts";
 
 const HERDR = new URL("./herdr-world.ts", import.meta.url).href;
@@ -86,6 +88,20 @@ describe("the agents role in the sidebar", () => {
     twoMachines();
     const host = startRole();
     assert.deepEqual(listIds(host), ["sec-2", "ag-t1"]);
+  });
+
+  it("lists in focus the agents of every space at the shown one's repository", () => {
+    world.spaces = ["app", "fix", "site"].map((id) => ({
+      id,
+      name: id,
+      active: id === "app",
+      machine: null,
+      tabs: [],
+    }));
+    world.agents = ["app", "fix", "site"].map((space) => agent(`t-${space}`, "working", { space }));
+    world.shared[PROJECT_FOCUS_KEY] = true;
+    world.shared[SPACE_REPOS_KEY] = { app: "repo", fix: "repo", site: "other" };
+    assert.deepEqual(listIds(startRole({ focus: true })), ["sec-2", "ag-t-app", "ag-t-fix"]);
   });
 
   it("lists the agents of the workspace the window shows once it has read the workspace store", async () => {

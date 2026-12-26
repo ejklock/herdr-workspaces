@@ -13,8 +13,10 @@ import { NOT_FOLLOWING, type StoreFollow, type StoreFollowMsg } from "#ui/switch
 import { UNREAD_THEME, type Theme } from "#ui/switcher/workspace-look.ts";
 import type { OpenWindowCommand } from "#ui/window/command.ts";
 import type { NeedsElsewhere } from "#kernel/focus.ts";
+import type { Place } from "#kernel/project-spaces.ts";
 import type { FocusFacts } from "./focus.ts";
 import { railOf, type Rail } from "./rail.ts";
+import { NO_LOOKS, type LookAtRepoCommand, type LooksDue, type RepoLooked, type RepoLooks } from "./repos.ts";
 
 /** Which block of the layout this copy of the chrome draws. */
 export type ChromeVariant = "header" | "footer" | "brand";
@@ -30,8 +32,10 @@ export type ChromeModel = StoreFollow & {
   readonly rail: Rail;
   /** The project in focus and the blocks that follow it; none until they are read. */
   readonly focus: FocusFacts | undefined;
-  /** The agents of other spaces that need the person while a project is in focus; the footer alone reads them. */
+  /** The agents of other projects that need the person while a project is in focus; the footer alone reads them. */
   readonly needs: NeedsElsewhere | undefined;
+  /** The repositories of the spaces, which the header alone looks up. */
+  readonly repos: RepoLooks;
   /** Whether Herdr has an update staged for restart. */
   readonly updateReady: boolean;
   /** The id of the active workspace; null for Default. */
@@ -48,6 +52,10 @@ export type ChromeMsg =
   | { readonly type: "layoutRead"; readonly sidebarPx: number | undefined; readonly rail: Rail }
   | { readonly type: "focusRead"; readonly focus: FocusFacts }
   | { readonly type: "needsRead"; readonly needs: NeedsElsewhere | undefined }
+  /** Where the project in focus and the spaces with agents are; none out of focus. */
+  | { readonly type: "placesRead"; readonly places: readonly Place[] }
+  | RepoLooked
+  | LooksDue
   | { readonly type: "updateReadyRead"; readonly ready: boolean }
   | { readonly type: "activeRead"; readonly id: unknown }
   | { readonly type: "openRequestRead"; readonly request: unknown }
@@ -73,6 +81,7 @@ export type ChromeMsg =
 export type ChromeCommand =
   | HostCommand
   | FocusSpaceCommand
+  | LookAtRepoCommand
   | OpenWindowCommand
   | SettleStoreCommand
   | ToggleSidebarCommand;
@@ -97,6 +106,7 @@ export function init(props: unknown): readonly [ChromeModel, readonly ChromeComm
       rail: railOf(undefined),
       focus: undefined,
       needs: undefined,
+      repos: NO_LOOKS,
       updateReady: false,
       activeId: null,
       handledSeq: null,

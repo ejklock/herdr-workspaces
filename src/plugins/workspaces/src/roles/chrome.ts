@@ -23,6 +23,8 @@ import { focusSpaceAdapter } from "#adapters/project-focus.ts";
 import { settleStore } from "#adapters/settle-store.ts";
 import { followStoreFile } from "#adapters/store-source.ts";
 import type { Theme } from "#ui/switcher/workspace-look.ts";
+import { SPACE_REPOS_KEY, projectPlaces, projectSpaces, type Place } from "#kernel/project-spaces.ts";
+import { lookAtRepoAdapter } from "#adapters/repo.ts";
 import { openWorkspaceWindow } from "#adapters/open-window.ts";
 
 /** A block of the shown layout, as far as the chrome reads it. */
@@ -42,14 +44,24 @@ function readFocus(): FocusFacts {
   };
 }
 
-/** The agents of other spaces that need the person while a project is in focus. */
+/** Where the project in focus and the spaces with agents are; none out of focus, so the header then follows no pane. */
+function readPlaces(): readonly Place[] {
+  const all = spaces();
+  const project = focusedSpace(shared(PROJECT_FOCUS_KEY), all);
+  if (project === undefined) return [];
+  const work = { panes: panes(), chatPanes: shared(CHAT_PANES_SHARED) };
+  return projectPlaces(project.id, all, work, agents(), shared(SPACE_REPOS_KEY));
+}
+
+/** The agents of other projects that need the person while one is in focus. */
 function readNeeds(): NeedsElsewhere | undefined {
   const all = spaces();
   const project = focusedSpace(shared(PROJECT_FOCUS_KEY), all);
   if (project === undefined) return undefined;
   // `terminals()` lists plain records, each with the address and the state the rule reads.
   const live = terminals() as unknown as Parameters<typeof withChatAgents>[1];
-  return needsElsewhere(withChatAgents(agents(), live, panes(), all, shared(CHAT_PANES_SHARED)), project.id);
+  const every = withChatAgents(agents(), live, panes(), all, shared(CHAT_PANES_SHARED));
+  return needsElsewhere(every, projectSpaces(project.id, shared(SPACE_REPOS_KEY)));
 }
 
 const reads: ChromeReads = {
@@ -61,6 +73,7 @@ const reads: ChromeReads = {
     rail: railOf(block("sidebar-views")),
   }),
   focus: readFocus,
+  places: readPlaces,
   needs: readNeeds,
   updateReady: () => Boolean(updates().app.ready),
   activeId: () => shared(ACTIVE_KEY),
@@ -88,6 +101,7 @@ export default programDelegate("the chrome", (props, cx) =>
         ...hostAdapters,
         toggleSidebar: toggleSidebarAdapter,
         focusSpace: focusSpaceAdapter,
+        lookAtRepo: lookAtRepoAdapter,
         settleStore: async ({ store, path }) => ({
           type: "storeSettled" as const,
           store: await settleStore(store, path),
