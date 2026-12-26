@@ -592,6 +592,20 @@ describe("acting on the list", () => {
     assert.equal(byId(host, "space-focus-s1"), undefined);
   });
 
+  it("offers the focus on the shown space in the title, with the pointer anywhere", () => {
+    const { host, commands } = start({ spaces: [space("s1"), space("s2", { active: true })] });
+    fire(byId(host, "shown-space-focus"), "on_click");
+    host.settle();
+    assert.deepEqual(only(commands, "focusSpace"), [{ type: "focusSpace", space: "s2" }]);
+  });
+
+  it("offers no focus in the title when the list does not hold the shown space, nor in the narrow rail", () => {
+    const elsewhere = start({ spaces: [space("s1"), space("s2", { active: true, machine: "far" })] });
+    assert.equal(byId(elsewhere.host, "shown-space-focus"), undefined);
+    const rail = start({ narrow: true, spaces: [space("s1", { active: true })] });
+    assert.equal(byId(rail.host, "shown-space-focus"), undefined);
+  });
+
   it("selects a space from the narrow rail with one click", () => {
     const { host, commands } = start({ narrow: true, spaces: [space("s1")] });
     fire(byId(host, "space-s1"), "on_click");

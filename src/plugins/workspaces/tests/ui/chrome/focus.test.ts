@@ -4,13 +4,13 @@
 // | layout follows focus    | unit (update)          | focus on and off, sizes right, wrong and missing       | only a size that is wrong is asked for              |
 // | a size a person set     | unit (update)          | the agents block taller than the default               | it stays                                            |
 // | Spaces hidden in focus  | unit (update)          | the Spaces view shown, another view shown              | Files is selected, another view is left alone       |
-// | leaving                 | unit (update)          | the exit of the header and the footer; the switch off  | switch cleared; the header alone selects Spaces     |
+// | leaving                 | unit (update)          | the exit of the header; the switch off                 | switch cleared; the header alone selects Spaces     |
 // | the key command         | mounted                | the key out of focus, then in it, and another command  | on, then off, then nothing; the next one is awaited |
 // | changing project        | mounted                | a click on the project's name, wide and rail           | the popup that lists the projects                   |
 // | next view on the rail   | unit (update)          | the last view in focus                                 | wraps to Files, never to Spaces                     |
 // | drawn                   | mounted, scripted host | wide and rail                                          | the project, the exit and the views without Spaces  |
 // | its own window          | mounted, unit (update) | the window button; a window opened for a space         | the request for the project; that space in focus once |
-// | footer                  | mounted                | no agent waiting, one, several, the rail               | All spaces; the notice in place of Settings         |
+// | footer                  | mounted                | no agent waiting, one, several, the rail               | Settings; the notice in place of Add machine        |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { THEME } from "../switcher/rig.ts";
@@ -79,12 +79,10 @@ describe("the sidebar's layout follows the focus", () => {
 });
 
 describe("leaving the focus", () => {
-  it("only clears the switch, from the header and from the footer alike", () => {
-    for (const props of [{ header: true }, { footer: true }]) {
-      const commands = commandsOf(props, [layoutRead("files"), focusRead(PROJECT, 88, 240), { type: "focusLeft" }]);
-      const [cleared, ...others] = commands as [{ type: string; value: unknown }, ...object[]];
-      assert.deepEqual([cleared.type, cleared.value, others], ["setShared", null, []]);
-    }
+  it("only clears the switch", () => {
+    const read = [layoutRead("files"), focusRead(PROJECT, 88, 240), { type: "focusLeft" }];
+    const [cleared, ...others] = commandsOf({ header: true }, read) as [{ type: string; value: unknown }, ...object[]];
+    assert.deepEqual([cleared.type, cleared.value, others], ["setShared", null, []]);
   });
 
   it("shows Spaces once the header reads that the focus ended, whoever ended it, and never goes back to Files", () => {
@@ -196,22 +194,16 @@ describe("the footer while a project is in focus", () => {
   };
   const ONE = { count: 1, place: "se-gates", space: "s9", pane: "p9" };
 
-  it("offers every space again and Settings, and leaves the layout to the header", () => {
+  it("keeps the rows it has out of focus, and leaves the layout to the header", () => {
     const { host, seen } = footer();
-    assert.deepEqual(texts(host.drawn!), ["All spaces", "Settings"]);
+    assert.deepEqual(texts(host.drawn!), ["Settings", "Add machine"]);
     assert.deepEqual(seen, []);
-    click(byId(host.drawn!, "all-spaces"));
-    host.settle();
-    assert.deepEqual(
-      seen.map((command) => (command as { type: string }).type),
-      ["setShared"],
-    );
   });
 
-  it("tells of the agents of other spaces that need the person, in the blocked color, in place of Settings", () => {
-    assert.deepEqual(texts(footer(ONE).host.drawn!), ["All spaces", "1 agent needs you", "in se-gates"]);
+  it("tells of the agents of other spaces that need the person, in the blocked color, in place of Add machine", () => {
+    assert.deepEqual(texts(footer(ONE).host.drawn!), ["Settings", "1 agent needs you", "in se-gates"]);
     const several = footer({ count: 3, place: "2 spaces", space: "s9", pane: "p9" }).host.drawn!;
-    assert.deepEqual(texts(several), ["All spaces", "3 agents need you", "in 2 spaces"]);
+    assert.deepEqual(texts(several), ["Settings", "3 agents need you", "in 2 spaces"]);
     assert.deepEqual(callArgs(byId(several, "focus-needs"), "text_color"), [THEME.blocked]);
   });
 
@@ -232,7 +224,7 @@ describe("the footer while a project is in focus", () => {
   it("shows only the icons on the rail", () => {
     const { host } = footer(ONE, 44);
     assert.deepEqual(texts(host.drawn!), []);
-    assert.deepEqual(ids(host.drawn!), ["all-spaces", "focus-needs"]);
+    assert.deepEqual(ids(host.drawn!), ["settings", "focus-needs"]);
   });
 });
 

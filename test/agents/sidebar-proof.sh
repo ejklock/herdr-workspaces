@@ -68,9 +68,9 @@
 #     card style written into settings.json does not redraw the sidebar,
 #   - no row's "Focus on this space" puts its space in focus, the header in focus does not change the view, the exit does
 #     not end the focus, or the sidebar after the exits differs from the one before the focus,
-#   - the footer in focus does not go to the agent of another space that needs the person, or "All spaces" does not end it,
+#   - the footer in focus does not go to the agent of another space that needs the person,
 #   - in focus the "+" of the agents does not open Herdr's menu of a new tab,
-#   - the button on a space's card does not put it in focus, the list in the header does not move the focus to another
+#   - the button on a space's card, or the one in the title of the spaces, does not put it in focus, the list in the header does not move the focus to another
 #     project, by a click or by a typed name and Enter, or the key command does not end it and start it again,
 #   - the new-space command makes no space, or more than one, with Files, Changes or the spaces list shown,
 #   - after a restart of the app the window shows another space, or the sidebar is no longer the one in focus,
@@ -132,13 +132,14 @@ FOCUS_EXIT=(240 74)
 FOCUS_CHANGES=(110 108)
 # The button left of the exit, which gives the project a window of its own.
 FOCUS_WINDOW=(212 74)
-# The footer's two rows in focus: "All spaces", and the agents of other spaces that need the person.
-ALL_SPACES=(100 849)
+# The footer's second row in focus: the agents of other spaces that need the person.
 FOCUS_NEEDS=(100 877)
 # The button at the end of the agents' header in focus.
 NEW_AGENT=(245 614)
 # The first card of the project's agents.
 FIRST_AGENT=(80 680)
+# The button beside the + of the spaces' title, which puts the shown space in focus.
+SHOWN_FOCUS=(229 126)
 # The focus button on the first space's card, shown under the pointer; the project's name in the header; and where the second
 # project of the list it opens is from the pointer.
 FOCUS_BUTTON=(243 165)
@@ -882,8 +883,7 @@ focus_flag_is true || fails "a click on the notice ended the focus"
 point "${AWAY_POINT[@]}"
 sleep 1
 shot focus-needs-there "after a click on the notice: the first space in focus"
-click_at "${ALL_SPACES[@]}"
-wait_for "All spaces to end the focus" 5 focus_flag_is off || fails "All spaces in the footer did not end the focus"
+leave_focus || fails "the exit in the header did not end the focus after the notice"
 app_do tab.close "{\"id\":\"$asks_tab\"}" > /dev/null 2>&1
 show_tab "$HOME_TAB"
   return 0
@@ -912,6 +912,10 @@ check_focus_change() {
 
 # --- Changing project: the button on a card enters the focus, the name in the header moves it to another project, and the key
 # command ends it and starts it again. The command must arrive with the Spaces view hidden, as it is in focus, and shown.
+click_at "${SHOWN_FOCUS[@]}"
+wait_for "the title's button to turn the focus on" 5 focus_flag_is true || { fails "the button in the title of the spaces did not turn the focus on"; return 0; }
+status_is "s.space === \"$FIRST_SPACE\"" || fails "the button in the title of the spaces left space $FIRST_SPACE"
+leave_focus || { fails "the exit in the header did not end the focus of the title's button"; return 0; }
 point "${FOCUS_BUTTON[@]}"
 sleep 1
 shot focus-card "the pointer over the first space's card, with its focus button"
