@@ -195,7 +195,7 @@ export function pendingBefore(
  * @param {string} terminal - The terminal's address: `<machine>/<id>` on another machine, a bare id on this computer.
  * @returns {string | null} The machine's name, or null for this computer.
  */
-function machineOf(terminal: string): string | null {
+export function machineOf(terminal: string): string | null {
   const slash = terminal.lastIndexOf("/");
   return slash > 0 ? terminal.slice(0, slash) : null;
 }

@@ -108,6 +108,7 @@ describe("a look at the pane list", () => {
     unsaved: false,
     placed: [],
     machines: [{ name: null, layout: "ready" }],
+    now: T0,
     ...over,
   });
   const noChat = seenWith({ panes: PANES.slice(0, 2) });
@@ -185,6 +186,61 @@ describe("a look at the pane list", () => {
       const [next, asked] = update(model, msg);
       assert.equal(next, model);
       assert.deepEqual(asked, commands);
+    });
+});
+
+describe("a look at a chat pane no pair names", () => {
+  const strays = [row("c1", null, "chat-view"), row("dev/c2", null, "chat-view"), row("dev/c3", null, "chat-view")];
+  const looked = (
+    now = T0,
+    panes: readonly PaneRow[] = [...PANES.slice(0, 2), ...strays],
+    chats = new Map(),
+  ): ToggleMsg => ({
+    type: "looked",
+    seen: { panes, chats },
+    buttons: undefined,
+    unsaved: false,
+    placed: [],
+    machines: [{ name: null, layout: "ready" }],
+    now,
+  });
+  const read = (links: Readonly<Record<string, { terminal?: string }>>): ToggleMsg => ({
+    type: "linksRead",
+    links: new Map(Object.entries(links)),
+  });
+  const reads = [
+    { type: "links.read", machine: null, panes: ["c1"] },
+    { type: "links.read", machine: "dev", panes: ["dev/c2", "dev/c3"] },
+  ];
+
+  it("asks each machine once for its layout, and again a minute later while it is not told", () => {
+    const [asked, commands] = update(initialModel, looked());
+    assert.deepEqual(commands, reads);
+    const [still, none] = update(asked, looked(T0 + 59_999));
+    assert.equal(still, asked);
+    assert.deepEqual(none, []);
+    assert.deepEqual(update(asked, looked(T0 + 60_000))[1], reads);
+  });
+
+  it("asks at once for one that opened since", () => {
+    const asked = after(initialModel, looked());
+    const more = [...PANES.slice(0, 2), ...strays, row("c9", null, "chat-view")];
+    assert.deepEqual(update(asked, looked(T0 + 1, more))[1], [{ type: "links.read", machine: null, panes: ["c9"] }]);
+  });
+
+  it("ties the panes told, and asks no more for one that stands in for nothing", () => {
+    const told = after(initialModel, looked(), read({ c1: { terminal: "t7" }, "dev/c2": {}, "dev/c3": {} }));
+    assert.deepEqual(update(told, looked(T0 + 90_000))[1], [{ type: "chats.link", pairs: [["c1", "t7"]] }]);
+  });
+
+  for (const [name, model, msg] of [
+    ["a toggle runs", running, looked()],
+    ["every chat pane has its pair", initialModel, looked(T0, PANES, new Map([["c1", "t3"]]))],
+  ] as const)
+    it(`asks for nothing while ${name}`, () => {
+      const [next, commands] = update(model, msg);
+      assert.equal(next, model);
+      assert.deepEqual(commands, []);
     });
 });
 

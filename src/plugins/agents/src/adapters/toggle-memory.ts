@@ -91,6 +91,15 @@ export class ToggleMemory {
   }
 
   /**
+   * Keeps chat panes found again, beside the ones known.
+   *
+   * @param {readonly (readonly [string, string])[]} pairs - Each chat pane with the terminal it stands in for.
+   */
+  link(pairs: readonly (readonly [string, string])[]): void {
+    this.remember(new Map([...this.known, ...pairs]));
+  }
+
+  /**
    * The intents stored, but for those left to the next instance, each time ahead of the clock counted as the time it was
    * first found so.
    *

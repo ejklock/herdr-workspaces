@@ -23,6 +23,15 @@ const capped = (line: string): string =>
   line.length > MAX_ERROR_LINE ? `${line.slice(0, MAX_ERROR_LINE - 1)}…` : line;
 
 /**
+ * The line a chat pane whose pair was lost writes when it is found again.
+ *
+ * @param {string} pane - The chat pane's id.
+ * @param {string} terminal - The terminal it stands in for.
+ * @returns {string} The line.
+ */
+export const linkedLine = (pane: string, terminal: string): string => `chat pane ${pane} is tied to ${terminal} again`;
+
+/**
  * The message of a thrown value, on one line.
  *
  * @param {unknown} error - What was thrown.

@@ -1,5 +1,6 @@
 // What a press, a look and the end of a step do to the chat toggle's state. The steps themselves are decided by
 // `#chat/pane-swap.ts` and `#chat/toggle-intent.ts`. Pure: it imports no Herdr and no kit.
+import { foundAgain, strayChats } from "#chat/layout-links.ts";
 import {
   backTerminalOf,
   decide,
@@ -10,7 +11,7 @@ import {
   type PendingSwap,
   type Step,
 } from "#chat/pane-swap.ts";
-import { closedChats, decideRepair } from "#chat/toggle-intent.ts";
+import { closedChats, decideRepair, machineOf } from "#chat/toggle-intent.ts";
 import { claim, isHeld, progressed, released, type ToggleLock } from "#chat/toggle-lock.ts";
 import type { ToggleCommand, ToggleModel, ToggleMsg } from "./model.ts";
 
@@ -19,6 +20,9 @@ type Next = readonly [ToggleModel, readonly ToggleCommand[]];
 
 /** The command of the key: it turns the focused pane. */
 const TOGGLE = "toggle";
+
+/** How long a chat pane its layout did not tell of waits before it is asked for again. */
+const ASK_AGAIN_MS = 60_000;
 
 /** The model with another lock; the same model for the same lock, so nothing is drawn. */
 const withLock = (model: ToggleModel, lock: ToggleLock): ToggleModel =>
@@ -52,23 +56,50 @@ function started(
 }
 
 /**
- * A look at the pane list: the pane headers' buttons are shared when they changed, and the chat panes that were closed are
- * forgotten. None is while a toggle runs, nor while its machine lists no pane: it is so while the app restores its tabs
- * after a start, and forgetting then would drop every chat pane for good. An intent left to the next instance goes once
- * its terminal has a pane again.
+ * What the chat panes no pair names ask for: the layout of their machines, once a minute until it tells of them, and a pair
+ * for each it told of whose terminal has no place. It costs a pass over the panes when every chat pane has its pair.
  */
-function looked(
-  model: ToggleModel,
-  { seen: { panes, chats }, buttons, unsaved, placed, machines }: Of<"looked">,
-): Next {
+function strays(model: ToggleModel, { seen: { panes, chats }, now }: Of<"looked">): Next {
+  const alone = strayChats(panes, chats);
+  if (alone.length === 0) return [model, []];
   const commands: ToggleCommand[] = [];
+  const pairs = foundAgain(alone, { panes, chats, links: model.links });
+  if (pairs.length > 0) commands.push({ type: "chats.link", pairs });
+  const due = alone.filter((pane) => !model.links.has(pane) && (model.askAgainAt.get(pane) ?? now) <= now);
+  if (due.length === 0) return [model, commands];
+  const byMachine = new Map<string | null, string[]>();
+  for (const pane of due) {
+    const machine = machineOf(pane);
+    const asked = byMachine.get(machine);
+    if (asked === undefined) byMachine.set(machine, [pane]);
+    else asked.push(pane);
+  }
+  for (const [machine, asked] of byMachine) commands.push({ type: "links.read", machine, panes: asked });
+  const askAgainAt = new Map([...model.askAgainAt, ...due.map((pane) => [pane, now + ASK_AGAIN_MS] as const)]);
+  return [{ ...model, askAgainAt }, commands];
+}
+
+/**
+ * A look at the pane list: the pane headers' buttons are shared when they changed, and the chat panes that were closed are
+ * forgotten, and those no pair names are looked for. None is while a toggle runs, nor while its machine lists no pane: it is
+ * so while the app restores its tabs after a start, and forgetting then would drop every chat pane for good. An intent left
+ * to the next instance goes once its terminal has a pane again.
+ */
+function looked(model: ToggleModel, msg: Of<"looked">): Next {
+  const { seen, buttons, unsaved, placed, machines } = msg;
+  const { panes, chats } = seen;
+  const commands: ToggleCommand[] = [];
+  let next = model;
   if (!isHeld(model.lock) && panes.length > 0) {
     const gone = closedChats(chats, panes, machines);
     if (gone.length > 0 || unsaved) commands.push({ type: "chats.forget", panes: gone });
+    const [asked, wanted] = strays(model, msg);
+    next = asked;
+    commands.push(...wanted);
   }
   if (placed.length > 0) commands.push({ type: "intents.drop", terminals: placed });
   if (buttons !== undefined) commands.push({ type: "buttons.share", buttons });
-  return [model, commands];
+  return [next, commands];
 }
 
 /**
@@ -93,6 +124,7 @@ function intentsLooked(model: ToggleModel, msg: Of<"intentsLooked">): Next {
 
 /** The state once a toggle's steps are over: another may start, and the intents it left, if any, are looked at. */
 const ended = (model: ToggleModel, { id: over, intentsLeft }: Of<"ended">): ToggleModel => ({
+  ...model,
   lock: released(model.lock, over),
   runs: model.runs.filter(({ id }) => id !== over),
   repairDue: model.repairDue || intentsLeft,
@@ -112,6 +144,8 @@ export function update(model: ToggleModel, msg: ToggleMsg): Next {
       return [started(model, stepsOf(msg), msg), []];
     case "looked":
       return looked(model, msg);
+    case "linksRead":
+      return [msg.links.size === 0 ? model : { ...model, links: new Map([...model.links, ...msg.links]) }, []];
     case "intentsLooked":
       return intentsLooked(model, msg);
     case "progressed":
