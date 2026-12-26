@@ -49,7 +49,7 @@ const comeIntoFocus = (space: string | undefined): readonly ChromeCommand[] =>
     ? []
     : [
         { type: "setShared", key: WINDOW_SPACE_KEY, value: null },
-        { type: "focusSpace", space },
+        { type: "focusSpace", space, newWindow: true },
       ];
 
 /** The messages that carry a value Herdr holds into the model, and nothing else. */
