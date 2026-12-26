@@ -1,17 +1,9 @@
 // The context menu's model, its messages and its commands, and its starting state. Pure: no Herdr, no kit.
-import type { Store } from "#kernel/store.ts";
-import type { FocusSpaceCommand, HostCommand, OpenOverlayCommand, RunCommand } from "#ui/switcher/host-commands.ts";
+import type { SpaceRef, Store } from "#kernel/store.ts";
+import type { CloseThenCommand, HostCommand } from "#ui/switcher/host-commands.ts";
 import { NOT_FOLLOWING, type StoreFollow, type StoreFollowMsg } from "#ui/switcher/store-follow.ts";
 import { UNREAD_THEME, type Theme } from "#ui/switcher/workspace-look.ts";
-import {
-  menuItems,
-  type Checkout,
-  type MenuItem,
-  type MenuTarget,
-  type MenuTerminal,
-  type NamedSpace,
-  type Shortcut,
-} from "./items.ts";
+import { menuItems, type Checkout, type MenuItem, type MenuTarget, type MenuTerminal, type Shortcut } from "./items.ts";
 import type { StoreChange } from "./store-change.ts";
 
 /** Where a space is now: the folder of its first terminal, else where it was made, and the machine it runs on. */
@@ -27,14 +19,14 @@ export type CheckoutAnswer =
 export type MenuModel = StoreFollow & {
   /** The id of this menu's overlay, which choosing closes. */
   readonly overlay: string;
-  /** Which menu this is: "space", "workspace-move", "group-move", "group", "pane", "tab", "spaces-new", "projects", or none for the global one. */
+  /** Which menu this is: "space", "workspace-move", "group-move", "group", "pane", "tab", "spaces-new", or none for the global one. */
   readonly tab: string | undefined;
   readonly target: MenuTarget;
   readonly theme: Theme;
   /** The id of the active workspace; null for Default. */
   readonly activeId: string | null;
   /** Every space Herdr lists. */
-  readonly spaces: readonly NamedSpace[];
+  readonly spaces: readonly SpaceRef[];
   /** The live terminals; read only for the pane menu. */
   readonly terminals: readonly MenuTerminal[];
   readonly shortcuts: readonly Shortcut[];
@@ -55,7 +47,7 @@ export type MenuMsg =
   | StoreFollowMsg
   | { readonly type: "themeRead"; readonly theme: Theme }
   | { readonly type: "activeRead"; readonly id: unknown }
-  | { readonly type: "spacesRead"; readonly spaces: readonly NamedSpace[] }
+  | { readonly type: "spacesRead"; readonly spaces: readonly SpaceRef[] }
   | { readonly type: "terminalsRead"; readonly terminals: readonly MenuTerminal[] }
   | { readonly type: "inTabRead"; readonly inTab: boolean }
   | { readonly type: "shortcutsRead"; readonly shortcuts: readonly Shortcut[] }
@@ -90,18 +82,6 @@ export type LookAtCheckoutCommand = {
   readonly type: "lookAtCheckout";
   readonly folder: string;
   readonly on: string | null;
-};
-
-/**
- * Closes the menu's overlay and then does what an item chose: runs a Herdr action, opens another overlay or puts a space in focus. It is one command
- * because Herdr may end the view inside the close, which would drop a command that came after it in the list.
- */
-export type CloseThenCommand = {
-  readonly type: "closeThen";
-  /** The id of the overlay to close. */
-  readonly id: string;
-  /** What the item chose, done once the overlay is closed. */
-  readonly action: RunCommand | OpenOverlayCommand | FocusSpaceCommand;
 };
 
 /** What the menu asks of Herdr. */

@@ -2,6 +2,7 @@
 import { FOLDER_SPACE_REQUEST_KEY } from "#kernel/new-space.ts";
 import type { Store } from "#kernel/store.ts";
 import { nextWindowRequestSeq } from "#kernel/window.ts";
+import type { CloseThenCommand } from "#ui/switcher/host-commands.ts";
 import { OPEN_REQUEST_KEY } from "#ui/switcher/keys.ts";
 import { newSpaceCommand } from "#ui/switcher/new-space.ts";
 import { followStore, isStoreFollowMsg } from "#ui/switcher/store-follow.ts";
@@ -13,15 +14,7 @@ import {
   type ItemArgs,
   type MenuItem,
 } from "./items.ts";
-import {
-  itemsOf,
-  type CheckoutAnswer,
-  type CloseThenCommand,
-  type MenuCommand,
-  type MenuModel,
-  type MenuMsg,
-  type Place,
-} from "./model.ts";
+import { itemsOf, type CheckoutAnswer, type MenuCommand, type MenuModel, type MenuMsg, type Place } from "./model.ts";
 import { overlayFor } from "./overlays.ts";
 import type { StoreChange } from "./store-change.ts";
 

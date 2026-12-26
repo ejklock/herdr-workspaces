@@ -2,10 +2,11 @@
 // loop looks at each reading when the view is drawn and sends a message only when the value changed. The store it lists is
 // followed through `#ui/store-follow/program.ts`, which the workspace popup and the header chip use too.
 import { reading, type Program, type Sub } from "@herdr-ade/view-program";
+import type { SpaceRef } from "#kernel/store.ts";
 import { followSubscriptions, type StoreSource } from "#ui/store-follow/program.ts";
 import type { FollowReads } from "#ui/switcher/store-follow.ts";
 import type { Theme } from "#ui/switcher/workspace-look.ts";
-import type { MenuTerminal, NamedSpace, Shortcut } from "./items.ts";
+import type { MenuTerminal, Shortcut } from "./items.ts";
 import { init, type MenuCommand, type MenuModel, type MenuMsg, type Place } from "./model.ts";
 import { update } from "./update.ts";
 import { view, type MenuHandles } from "./view.ts";
@@ -15,8 +16,8 @@ export type MenuReads = FollowReads & {
   readonly theme: () => Theme;
   /** What the shared state holds for the active workspace. */
   readonly activeId: () => unknown;
-  /** Every space Herdr lists, with its name and the machine it runs on. */
-  readonly spaces: () => readonly NamedSpace[];
+  /** Every space Herdr lists, with the machine it runs on. */
+  readonly spaces: () => readonly SpaceRef[];
   /** The live terminals, for the pane menu. */
   readonly terminals: () => readonly MenuTerminal[];
   /** Whether a pane is one of a tab, not a block of the layout that shows a terminal. */

@@ -2,7 +2,6 @@
 export { menuProgram, type MenuReads } from "./program.ts";
 export type {
   CheckoutAnswer,
-  CloseThenCommand,
   LookAtCheckoutCommand,
   MenuCommand,
   MenuModel,

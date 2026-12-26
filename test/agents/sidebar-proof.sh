@@ -27,6 +27,7 @@
 #   focus-card.png              the pointer over a space's card, with its focus button
 #   focus-projects.png          the list of projects the name in the header opens
 #   focus-changed.png           another project in focus, chosen in that list
+#   focus-found.png             the list with the first project found by its typed name
 #   focus-key-off.png           after the key command: every space again
 #   focus-after-restart.png     the second space still in focus after the app quit and started again
 #   time-under-an-hour.png      the agent's card before that restart, its time in minutes
@@ -62,7 +63,7 @@
 #   - the footer in focus does not go to the agent of another space that needs the person, or "All spaces" does not end it,
 #   - in focus the "+" of the agents does not open Herdr's menu of a new tab,
 #   - the button on a space's card does not put it in focus, the list in the header does not move the focus to another
-#     project, or the key command does not end it and start it again,
+#     project, by a click or by a typed name and Enter, or the key command does not end it and start it again,
 #   - the new-space command makes no space, or more than one, with Files, Changes or the spaces list shown,
 #   - after a restart of the app the window shows another space, or the sidebar is no longer the one in focus,
 #   - the button beside the exit starts no second Herdr, or that window shows another space, is not in focus, or draws
@@ -127,7 +128,7 @@ NEW_AGENT=(245 614)
 # project of the list it opens is from the pointer.
 FOCUS_BUTTON=(243 165)
 FOCUS_NAME=(60 74)
-SECOND_PROJECT=(60 48)
+SECOND_PROJECT=(60 91)
 PERMISSION_PROMPT=$(node -p 'require("/agents/replies.json").requests.find(r => r.agent === "claude" && r.name === "permission").prompt')
 SIDEBAR_AREA=268x780+0+46
 # The last line of the agent's task card (space, machine and branch), which nothing above it may draw over; and the end of
@@ -848,6 +849,22 @@ focus_flag_is true || fails "changing project ended the focus"
 point "${AWAY_POINT[@]}"
 sleep 1
 shot focus-changed "the second project in focus, chosen in the list"
+click_at "${FOCUS_NAME[@]}"
+wait_for "the list of projects again" 5 status_is 's.overlays.length > 0' || fails "the project's name opened no list the second time"
+xdotool type --delay 60 "sideb"
+sleep 1
+import -window root "$SHOTS/focus-found.png"
+xdotool key Return
+wait_for "the project found to be shown" 5 status_is "s.space === \"$FIRST_SPACE\"" || { fails "a typed name and Enter did not show space $FIRST_SPACE"; xdotool key Escape; }
+focus_flag_is true || fails "choosing the project found ended the focus"
+# The keyboard starts on the other project; one arrow takes it to the shown one, which Enter only closes the list for.
+click_at "${FOCUS_NAME[@]}"
+wait_for "the list of projects a third time" 5 status_is 's.overlays.length > 0' || fails "the project's name opened no list the third time"
+xdotool key Down
+sleep 1
+xdotool key Return
+wait_for "Enter to close the list" 5 status_is 's.overlays.length === 0' || { fails "Enter after an arrow did not close the list"; xdotool key Escape; }
+status_is "s.space === \"$FIRST_SPACE\"" || fails "the arrow did not move the keyboard: Enter left space $FIRST_SPACE"
 app_do workspaces.focus-space > /dev/null
 wait_for "the key command to end the focus" 5 focus_flag_is off || { fails "the key command did not end the focus"; leave_focus; return 0; }
 point "${AWAY_POINT[@]}"

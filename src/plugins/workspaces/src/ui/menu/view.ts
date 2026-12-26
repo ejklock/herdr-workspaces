@@ -4,7 +4,6 @@ import { div, svg, type FocusHandle } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { TYPE_SCALE } from "@herdr-ade/look";
 import type { ViewCtx } from "@herdr-ade/view-program";
-import { PROJECTS_MENU } from "#kernel/focus.ts";
 import { DEFAULT_ICON } from "#kernel/store.ts";
 import { iconPath, workspaceColor, type Theme } from "#ui/switcher/workspace-look.ts";
 import { menuIcon, ruledAbove, shortcutOf, type MenuItem, type Shortcut } from "./items.ts";
@@ -14,7 +13,7 @@ import { itemsOf, type MenuModel, type MenuMsg } from "./model.ts";
 export type MenuHandles = { readonly focus: FocusHandle };
 
 /** The menus as long as what the person has, which scroll when they outgrow their popup. */
-const SCROLLED: ReadonlySet<string> = new Set(["workspace-move", "group-move", PROJECTS_MENU]);
+const SCROLLED: ReadonlySet<string> = new Set(["workspace-move", "group-move"]);
 
 type Send = ViewCtx<MenuMsg, MenuHandles>["dispatch"];
 

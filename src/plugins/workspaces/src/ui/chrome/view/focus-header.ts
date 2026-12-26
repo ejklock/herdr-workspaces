@@ -61,15 +61,7 @@ function railRows(t: Theme, model: ChromeModel, project: FocusedProject, send: S
     .gap(2)
     .items_center()
     .justify_center()
-    .child(
-      button(
-        t,
-        "focus-project",
-        badge(t, project),
-        () => send({ type: "projectsOpened", id: project.id }),
-        project.name,
-      ),
-    )
+    .child(button(t, "focus-project", badge(t, project), () => send({ type: "projectsOpened" }), project.name))
     .child(button(t, "focus-leave", icon("focus", 15), () => send({ type: "focusLeft" }), EXIT_TIP))
     .children(
       shown.map((view) =>
@@ -92,7 +84,7 @@ function wideRows(t: Theme, model: ChromeModel, project: FocusedProject, send: S
     .hover((s) => s.bg(t.hover))
     .cursor_pointer()
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-    .on_click(() => send({ type: "projectsOpened", id: project.id }))
+    .on_click(() => send({ type: "projectsOpened" }))
     .tooltip(PROJECTS_TIP)
     .child(badge(t, project))
     .child(div().min_w(0).truncate().text_size(TYPE_SCALE.base).child(project.name))

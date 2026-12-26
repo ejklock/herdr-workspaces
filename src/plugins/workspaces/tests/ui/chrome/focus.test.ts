@@ -150,7 +150,7 @@ describe("the header drawn in focus", () => {
       host.settle();
       const [{ type, spec }] = seen as [{ type: string; spec: { mod: string; kind: string; props: object } }];
       assert.deepEqual([type, spec.mod, spec.kind], ["openOverlay", "workspaces", "popup"]);
-      assert.deepEqual(spec.props, { role: "menu", tab: "projects", target: { id: "s1" } });
+      assert.deepEqual(spec.props, { role: "projects" });
     }
   });
 
