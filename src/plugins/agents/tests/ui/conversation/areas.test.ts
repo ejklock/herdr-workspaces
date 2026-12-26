@@ -3,7 +3,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import "./bench-mounted.ts";
-import { initialScroll } from "#ui/scroll/model.ts";
+import { initialScroll, type AreaStanding } from "#ui/scroll/model.ts";
+import { followArea } from "#ui/scroll/update.ts";
 import type { AreaLookParts } from "#ui/conversation/view/areas.ts";
 
 // Loaded once the stand-ins for the kit are registered, which a static import would come before.
@@ -34,6 +35,49 @@ const showing = (shown: string): AreaLookParts =>
 
 /** Where the look before found the main area, as a look now says it. */
 const before = (areas: Areas): unknown => areas.look(PARTS).area.before;
+
+/** Has the stand-in for a handle say it stands there. */
+const stand = (handle: unknown, { offset, viewport, content }: AreaStanding): unknown =>
+  Object.assign(handle as object, {
+    offset: () => ({ x: 0, y: offset }),
+    viewport_size: () => ({ width: 0, height: viewport }),
+    content_size: () => ({ width: 0, height: content }),
+  });
+
+/** Whether an area that followed its newest row goes on once a look finds it where the last of these has it, each other one the place a draw found it at after the look at the first. */
+function followsThrough(kind: "main" | "subAgent", [seen, ...stood]: readonly AreaStanding[]): boolean {
+  const areas = new ScrollAreas();
+  const look = () => (kind === "main" ? areas.look(PARTS).area : areas.look(showing("a")).subAgentArea);
+  const draw = (): void =>
+    kind === "main" ? areas.placeMain(initialScroll, 5, false) : areas.placeSubAgent(SUB_AGENT, 5, false);
+  draw();
+  if (seen !== undefined) stand(areas[kind], seen);
+  look();
+  for (const [at, place] of stood.entries()) {
+    stand(areas[kind], place);
+    if (at < stood.length - 1) draw();
+  }
+  return followArea(true, look(), false).pinned;
+}
+
+/** Where a chat stood as a message sent took the place of its "Sending…" row, before, at and after the draw, and as its group of calls unfolds (Herdr 0.1.21). */
+const SENT = { offset: 1640, viewport: 598, content: 2238 };
+const LANDED = { offset: 1556, viewport: 598, content: 2154 };
+const UNFOLDS = { offset: 1556, viewport: 598, content: 2169 };
+
+describe("an area that follows its newest row", () => {
+  for (const kind of ["main", "subAgent"] as const) {
+    it(`goes on as its content shrinks and grows between two looks, the ${kind} one`, () => {
+      assert.equal(followsThrough(kind, [SENT, LANDED, UNFOLDS]), true);
+    });
+
+    it(`stops as the person scrolls up, though draws come between the looks, the ${kind} one`, () => {
+      assert.equal(followsThrough(kind, [SENT, { ...SENT, offset: 1600 }, { ...SENT, offset: 1556 }]), false);
+      assert.equal(followsThrough(kind, [SENT, SENT, { ...SENT, offset: 1600 }]), false);
+      assert.equal(followsThrough(kind, [SENT, LANDED, { ...UNFOLDS, offset: 1500 }]), false);
+    });
+  }
+});
 
 describe("the scroll areas", () => {
   it("are taken nowhere by a draw that lacks blocks, and once by the next whole one", () => {

@@ -6,11 +6,11 @@
 // short of its end. No command moves the area. Pure: it imports no Herdr and no kit.
 import { subAgentsOf, type Turn } from "@herdr-ade/agent-port";
 import { landings } from "#chat-view/pending.ts";
+import { atEnd } from "#chat-view/scroll.ts";
 import type { SessionState } from "#chat-view/session.ts";
 import { sentRowKey } from "#ui/scroll/model.ts";
 import type {
   AreaLook,
-  AreaStanding,
   FollowAsks,
   ScrollCommand,
   ScrollIntent,
@@ -28,9 +28,6 @@ export type ScrollAround = {
   readonly session: SessionState;
   readonly subAgent: Pick<SubAgentModel, "pinned" | "shown">;
 };
-
-/** A view within this many pixels of the end is at the end, as the handle's own rule says. */
-const END_TOLERANCE = 1;
 
 /** A move up of less than this is the layout settling, not the person scrolling. */
 const MOVE_TOLERANCE = 0.5;
@@ -53,9 +50,6 @@ type Followed = {
   /** The top was reached: ask for earlier turns. */
   readonly askEarlier: boolean;
 };
-
-/** Whether the part of an area on screen reaches the end of its content. */
-const atEnd = ({ offset, viewport, content }: AreaStanding): boolean => offset + viewport >= content - END_TOLERANCE;
 
 /** An area that grew taller (the input card shrank) is moved up by the layout, not by the person. */
 const movedUp = ({ offset, viewport, before }: Pick<AreaLook, "offset" | "viewport" | "before">): boolean =>
