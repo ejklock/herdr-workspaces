@@ -267,6 +267,48 @@ describe("the agents list on the loop", () => {
   });
 });
 
+describe("the branch on an agent's card", () => {
+  const LONG = "feat/ek-branch-on-its-own-line-of-the-card";
+  /** The column that stacks the line the branch is on, and the texts of that line. */
+  const branchLine = (card: ElementNode) => {
+    const column = nodes(card).findLast((n) => n.tag === "v_flex" && texts(n).includes(LONG));
+    const line = column?.children.find((child) => texts(child).includes(LONG));
+    return line === undefined ? undefined : texts(line);
+  };
+  const heightOf = (card: ElementNode) => card.calls.find((c) => c.name === "h")?.args[0];
+
+  for (const cardStyle of ["task", "activity"] as const) {
+    const cards = () =>
+      start({}, (world) => {
+        world.layout = { ...layout, cardStyle };
+        world.fleet = { ...world.fleet, panes: [{ pane: "pane-a", tab: "tab-a", terminal: "a", branch: LONG }] };
+      }).host;
+
+    it(`has a line of its own, with its icon, in the ${cardStyle} style, so neither it nor the space's name is squeezed`, () => {
+      const card = byId(cards(), "ag-a");
+      assert.deepEqual(branchLine(card), [LONG]);
+      assert.ok(findNode(card, (n) => String(n.args?.[0]).includes("git-branch")));
+    });
+
+    it(`takes no line in the ${cardStyle} style when there is none`, () => {
+      const card = byId(cards(), "ag-b");
+      assert.equal(
+        findNode(card, (n) => String(n.args?.[0]).includes("git-branch")),
+        undefined,
+      );
+      assert.ok(texts(card).includes("default"), "the machine stays");
+    });
+  }
+
+  it("makes the activity card taller by its line, and leaves a card with no branch as it was", () => {
+    const { host } = start({}, (world) => {
+      world.layout = { ...layout, cardStyle: "activity" };
+      world.fleet = { ...world.fleet, panes: [{ pane: "pane-a", tab: "tab-a", terminal: "a", branch: LONG }] };
+    });
+    assert.deepEqual([heightOf(byId(host, "ag-a")), heightOf(byId(host, "ag-b"))], [130, 110]);
+  });
+});
+
 describe("the list while one project is in focus", () => {
   const twoSpaces =
     (...project: string[]) =>

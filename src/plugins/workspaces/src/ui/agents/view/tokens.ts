@@ -48,7 +48,7 @@ export const FOLD_BUTTON = { height: 18, padX: 3, gap: 3, radius: 4, iconSize: 1
 /** The task card's title: up to two lines, cut before the kit wraps it. */
 export const TASK_TITLE = { maxHeight: 36, lineHeight: "18px" } as const;
 
-/** The task card's live line and last line. */
+/** The task card's lines under its title. */
 export const TASK_LINE = {
   height: 16,
   gap: 6,
@@ -61,7 +61,7 @@ export const TASK_LINE = {
 /** The badge that carries a space's initials on a card. */
 export const BADGE = { size: 14, radius: 4, textColor: "#ffffff" } as const;
 
-/** The activity card: a card in soft relief with a header, a well for the live line, a footer and a bar. */
+/** The activity card: a card in soft relief with a header, a well for the live line, a footer and a bar; its height is the one with no branch. */
 export const ACTIVITY_CARD = {
   marginY: 3,
   height: 110,
@@ -81,7 +81,7 @@ export const ACTIVITY_CARD = {
   footerLeftGap: 5,
   footerTagGap: 4,
   machineMaxWidth: 72,
-  branchMaxWidth: 84,
+  branchGap: 4,
   footerIcon: 12,
   barHeight: 2,
   logoSize: 16,
