@@ -1,5 +1,5 @@
-// The sidebar's footer: Settings, with a dot when an update is ready, and Add machine. While a project is in focus: the way back
-// to every space, and the agents of other spaces that need the person, or Settings when none does.
+// The sidebar's footer: Settings, with a dot when an update is ready, and Add machine, which gives its place to the agents of
+// other spaces that need the person while a project is in focus.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { TYPE_SCALE, type Color } from "@herdr-ade/look";
@@ -45,19 +45,13 @@ function needsRow(model: ChromeModel, needs: NeedsElsewhere, send: Send) {
     );
 }
 
-/** The two rows: the window's own, or the ones of the project in focus. */
-function rows(model: ChromeModel, send: Send) {
-  const t = model.theme;
-  if (model.focus?.project === undefined)
-    return [
-      settingsRow(model, send),
-      row(model, "machine", "plus", "Add machine", t.dim, () => send({ type: "machineAddOpened" })),
-    ];
-  return [
-    row(model, "all-spaces", "layers", "All spaces", t.muted, () => send({ type: "focusLeft" })),
-    model.needs === undefined ? settingsRow(model, send) : needsRow(model, model.needs, send),
-  ];
-}
+/** The footer's two rows. */
+const rows = (model: ChromeModel, send: Send) => [
+  settingsRow(model, send),
+  model.focus?.project === undefined || model.needs === undefined
+    ? row(model, "machine", "plus", "Add machine", model.theme.dim, () => send({ type: "machineAddOpened" }))
+    : needsRow(model, model.needs, send),
+];
 
 /**
  * Draws the footer from the model.
