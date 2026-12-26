@@ -201,7 +201,8 @@ type WatchdogCount = { tickSeconds: number; missedTicks: number; slackSeconds: n
  * the ps-verified kill, through a finisher in a group of its own (the browser's group, the watchdog included, dies with
  * the kill, and the profile must still be removed), or, with no way to make a group, the profile is removed first and
  * the kill follows when the browser has a group (the kill takes the watchdog too), and the kill comes first when it has
- * not (the kill reads the browser's pid from the profile, and does not reach the watchdog). A group is killed only when
+ * not (the kill reads the browser's pid from the profile, and does not reach the watchdog); the profile is then removed
+ * again while it is still there, since the runner writes one last file once its browser is dead. A group is killed only when
  * one of its members holds the profile path, and the kill reaches every member of the group. An orphaned browser
  * therefore ends within `missedTicks + 1` ticks of awake time after its last beat.
  */
@@ -214,7 +215,8 @@ function watchdogScript({ tickSeconds, missedTicks, slackSeconds }: WatchdogCoun
     `elif [ "$kind" = group ]; then`,
     `  rm -rf "$d" >/dev/null 2>&1; kill_profile "$pid" "$kind" "$d"`,
     `else`,
-    `  kill_profile "$pid" "$kind" "$d"; rm -rf "$d" >/dev/null 2>&1`,
+    `  kill_profile "$pid" "$kind" "$d"`,
+    `  for i in 1 2 3 4 5; do rm -rf "$d" >/dev/null 2>&1; [ -e "$d" ] || break; sleep 0.1; done`,
     `fi`,
     `exit 0`,
   ];

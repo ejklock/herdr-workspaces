@@ -8,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -1123,6 +1124,35 @@ for (const shell of SHELLS) {
             () => holdingProfile(job.profile).length === 0,
             tickMs + 1500,
           );
+        },
+      );
+
+      it(
+        "leaves no profile of an ungrouped orphaned browser whose runner writes a last file during the removal",
+        {
+          skip:
+            shell.name === "dash" ? false : "this shell makes the group itself, through job control or its own setsid",
+        },
+        async () => {
+          const tmpDir = fresh("tmp");
+          const { job, path } = await watchedUngrouped(tmpDir);
+          const rm = join(path, "rm");
+          const real = `${rm}.real`;
+          await waitFor(
+            "the watchdog to take the starting beat",
+            () => !existsSync(join(job.profile, "herdr-alive")),
+            2 * tickMs + 1000,
+          );
+          renameSync(rm, real);
+          // The first removal finds the file the runner writes once its browser is dead, and so leaves the folder.
+          writeFileSync(rm, `#!/bin/sh\necho 137 >"$2/code.tmp"\nmv '${real}' '${rm}'\n`, { mode: 0o755 });
+          await waitFor("the first removal", () => !existsSync(real), (MISSED_TICKS + 1) * tickMs + 3000);
+          await waitFor(
+            "no process to hold the profile path",
+            () => holdingProfile(job.profile).length === 0,
+            tickMs + 1500,
+          );
+          assert.deepEqual(leftIn(tmpDir), []);
         },
       );
 
