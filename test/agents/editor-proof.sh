@@ -16,6 +16,7 @@
 #     holds the saved file
 #   - the file tree draws a row for a file created on disk
 #   - the search draws a match for a text typed in a file, and none for a text that is in no file
+#   - in a space opened from the folder above two projects, the search looks only in the one its terminal works in
 #   - the focus on a space brings back the file last open in it: the pane it is open in, though another tab was shown, and
 #     a tab of its own once that pane was closed
 # The pixel checks read the window at 1440x900: the sidebar's view buttons, the header's buttons and the list rows are at the
@@ -466,6 +467,35 @@ end_focus "$work"
 return 0
 }
 unit "the focus on a space brings back the file last open in it" --needs "a space opens on the scratch repository" check_last_file
+
+# type_search <text>: puts the text in the search field in place of what it holds.
+type_search() {
+  click_at "${SEARCH_FIELD[@]}"
+  sleep 0.5
+  xdotool key ctrl+a
+  xdotool type --delay 40 -- "$1"
+}
+
+check_search_project() {
+local above=/tmp/editor-above
+clear_dialogs
+mkdir -p "$above/mine" "$above/theirs"
+printf 'wordofmine\n' > "$above/mine/one.txt"
+printf 'wordoftheirs\n' > "$above/theirs/two.txt"
+app_do space.new "{\"name\":\"mine\",\"folder\":\"$above\",\"argv\":[\"bash\",\"-c\",\"cd $above/mine; exec sleep infinity\"]}" > /dev/null || fail "space.new answered an error"
+sleep 2
+click_at "${SEARCH_BUTTON[@]}"
+sleep 1
+type_search wordofmine
+wait_for "the search to draw the project's match" 30 matches_drawn "$MATCH_PIXELS" || fail "the search draws no match for a text of the project"
+shot search-in-the-project
+type_search wordoftheirs
+sleep 5
+shot search-not-in-the-next-project
+no_matches_drawn || fail "the search draws a match of the project beside the one the terminal works in"
+return 0
+}
+unit "the search looks only in the project the terminal works in" --needs "the search finds a typed text in a file" check_search_project
 
 check_no_errors() {
 status_is 's.errors.length === 0' || fail "the window reports errors: $($H status | tr -d '\n ' | cut -c1-400)"
