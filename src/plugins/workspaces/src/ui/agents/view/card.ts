@@ -172,15 +172,33 @@ function spaceBadge(fill: Color, name: string): Element {
     .child(monogram(name));
 }
 
-/** A short tag on the task card's last line: an icon and a text that is cut when it is long. */
-function tag(iconName: string, text: string): Element {
+/** The tag with the agent's machine on the task card: an icon and a name that is cut when it is long. */
+function machineTag(machine: { icon: string; name: string }): Element {
   return h_flex()
     .flex_none()
     .max_w(TASK_LINE.tagMaxWidth)
     .gap(TASK_LINE.tagGap)
     .items_center()
-    .child(svg(chromeIcon(iconName)).size(TASK_LINE.tagIcon).flex_none())
-    .child(div().min_w(0).truncate().child(text));
+    .child(svg(chromeIcon(machine.icon)).size(TASK_LINE.tagIcon).flex_none())
+    .child(div().min_w(0).truncate().child(machine.name));
+}
+
+/** The line a checkout has to itself, under the badge and the name of its space: the branch icon and as much of the text as fits the card. */
+function checkoutLine(text: string, gap: number): Element {
+  return h_flex()
+    .h(TASK_LINE.height)
+    .gap(gap)
+    .items_center()
+    .min_w(0)
+    .flex_none()
+    .child(
+      h_flex()
+        .w(BADGE.size)
+        .flex_none()
+        .justify_center()
+        .child(svg(chromeIcon("git-branch")).size(TASK_LINE.tagIcon).flex_none()),
+    )
+    .child(div().flex_1().min_w(0).truncate().child(text));
 }
 
 /**
@@ -190,29 +208,13 @@ function tag(iconName: string, text: string): Element {
 const checkoutOf = (scene: Scene, agent: AgentFact, branch: string | null | undefined): string =>
   branch || (agent.space === scene.project ? "" : agent.space_name);
 
-/** The task card's last line, in the terminal's monospaced face: the space's badge and name, the machine and the branch, or the checkout alone in a project's own list. */
-function taskWhereRow(scene: Scene, agent: AgentFact, card: CardData): Element {
-  const foot = cardFooter(agent.address, card.branch);
-  const line = inMono(
-    scene,
-    h_flex()
-      .h(TASK_LINE.height)
-      .gap(TASK_LINE.gap)
-      .items_center()
-      .min_w(0)
-      .text_size(TYPE_SCALE.small)
-      .text_color(scene.t.muted),
-  );
-  // The header names the space and the status bar its machine, so a project's cards have the whole line for the checkout.
-  if (scene.inProject)
-    return line.child(svg(chromeIcon("git-branch")).size(TASK_LINE.tagIcon).flex_none()).child(
-      div()
-        .flex_1()
-        .min_w(0)
-        .truncate()
-        .child(checkoutOf(scene, agent, foot.branch)),
-    );
-  return line
+/** The task card's line with the space's badge and name and the machine. */
+function taskWhereRow(agent: AgentFact, card: CardData): Element {
+  return h_flex()
+    .h(TASK_LINE.height)
+    .gap(TASK_LINE.gap)
+    .items_center()
+    .min_w(0)
     .child(spaceBadge(card.fill, agent.space_name))
     .child(
       div()
@@ -221,19 +223,26 @@ function taskWhereRow(scene: Scene, agent: AgentFact, card: CardData): Element {
         .truncate()
         .child(agent.space_name || ""),
     )
-    .child(tag(foot.machine.icon, foot.machine.name))
-    .when(Boolean(foot.branch), (el) => el.child(tag("git-branch", foot.branch ?? "")));
+    .child(machineTag(cardFooter(agent.address, card.branch).machine));
 }
 
+/** A line of the task card that says where the agent works, in the terminal's monospaced face. */
+const whereText = (scene: Scene, line: Element): Element =>
+  inMono(scene, line.text_size(TYPE_SCALE.small).text_color(scene.t.muted));
+
 /**
- * The task style: three lines with no status icon. The task's title leads, on up to two lines across the whole card (the
- * program's name once when no title is left); then the live line and the space, machine and branch. It shows what the
- * activity card shows, laid out otherwise.
+ * The task style, with no status icon. The task's title leads, on up to two lines across the whole card (the program's
+ * name once when no title is left); then the live line, the space and machine, and the branch when there is one. In a
+ * project's own list the header names the space and the status bar its machine, so its cards say only the checkout. It
+ * shows what the activity card shows, laid out otherwise.
  */
 function taskCard(scene: Scene, agent: AgentFact, card: CardData): Element {
   const { t } = scene;
   const color = tone(t, statusLook(agent.status).color, t.muted);
   const perLine = titleCharactersPerLine(scene.layout.sidebarWidth);
+  const checkout = scene.inProject
+    ? checkoutOf(scene, agent, card.branch)
+    : (cardFooter(agent.address, card.branch).branch ?? "");
   const heading = div()
     .w_full()
     .max_h(TASK_TITLE.maxHeight)
@@ -256,9 +265,8 @@ function taskCard(scene: Scene, agent: AgentFact, card: CardData): Element {
   )
     .child(heading)
     .child(taskLiveRow(scene, agent, card, color))
-    .when(!scene.inProject || checkoutOf(scene, agent, card.branch) !== "", (el) =>
-      el.child(taskWhereRow(scene, agent, card)),
-    );
+    .when(!scene.inProject, (el) => el.child(whereText(scene, taskWhereRow(agent, card))))
+    .when(checkout !== "", (el) => el.child(whereText(scene, checkoutLine(checkout, TASK_LINE.gap))));
 }
 
 /**
@@ -289,11 +297,11 @@ function activityBar(scene: Scene, agent: AgentFact, color: Color): Element {
     );
 }
 
-/** The activity card's footer: the space's badge and name, the time, the machine and the branch (the pin while the pointer is over the card). */
+/** The activity card's footer: the space's badge and name, the time and the machine (the pin while the pointer is over the card). */
 function activityFooter(scene: Scene, agent: AgentFact, card: CardData, color: Color): Element {
   const { t, dispatch } = scene;
   const { branch, elapsed, fill, isPinned } = card;
-  const foot = cardFooter(agent.address, branch);
+  const { machine } = cardFooter(agent.address, branch);
   const over = scene.hovered === agent.address;
   const reachesPane = cardTarget(agent).kind === "pane";
   return h_flex()
@@ -324,24 +332,8 @@ function activityFooter(scene: Scene, agent: AgentFact, card: CardData, color: C
         .max_w(ACTIVITY_CARD.machineMaxWidth)
         .gap(ACTIVITY_CARD.footerTagGap)
         .items_center()
-        .child(svg(chromeIcon(foot.machine.icon)).size(ACTIVITY_CARD.footerIcon).flex_none())
-        .child(div().min_w(0).truncate().child(foot.machine.name)),
-    )
-    .when(Boolean(foot.branch), (el) =>
-      el.child(
-        h_flex()
-          .flex_none()
-          .max_w(ACTIVITY_CARD.branchMaxWidth)
-          .gap(ACTIVITY_CARD.footerTagGap)
-          .items_center()
-          .child(svg(chromeIcon("git-branch")).size(ACTIVITY_CARD.footerIcon).flex_none())
-          .child(
-            div()
-              .min_w(0)
-              .truncate()
-              .child(foot.branch ?? ""),
-          ),
-      ),
+        .child(svg(chromeIcon(machine.icon)).size(ACTIVITY_CARD.footerIcon).flex_none())
+        .child(div().min_w(0).truncate().child(machine.name)),
     )
     .when(over && reachesPane, (el) => el.child(pinButton(t, agent, isPinned, dispatch)))
     .when(!over && isPinned, (el) =>
@@ -349,10 +341,11 @@ function activityFooter(scene: Scene, agent: AgentFact, card: CardData, color: C
     );
 }
 
-/** The activity style: a card in soft relief. Header: logo, title, status in a pill. A monospace well with the live line. Footer, and a thin bar at the bottom that runs while the agent works. */
+/** The activity style: a card in soft relief. Header: logo, title, status in a pill. A monospace well with the live line. Footer, the branch on its own line when there is one, and a thin bar at the bottom that runs while the agent works. */
 function activityCard(scene: Scene, agent: AgentFact, card: CardData): Element {
   const { t } = scene;
   const { title, live, subs } = card;
+  const branch = cardFooter(agent.address, card.branch).branch ?? "";
   const look = statusLook(agent.status);
   const color = tone(t, look.color, t.muted);
   const pic = programIcon(agent.program, ACTIVITY_CARD.logoSize, t.foreground);
@@ -387,7 +380,7 @@ function activityCard(scene: Scene, agent: AgentFact, card: CardData): Element {
     v_flex()
       .mt(ACTIVITY_CARD.marginY)
       .mb(ACTIVITY_CARD.marginY)
-      .h(ACTIVITY_CARD.height)
+      .h(ACTIVITY_CARD.height + (branch === "" ? 0 : ACTIVITY_CARD.branchGap + TASK_LINE.height))
       .p(ACTIVITY_CARD.pad)
       .gap(ACTIVITY_CARD.gap)
       .rounded(ACTIVITY_CARD.radius)
@@ -416,7 +409,15 @@ function activityCard(scene: Scene, agent: AgentFact, card: CardData): Element {
         .child(pill),
     )
     .child(well)
-    .child(activityFooter(scene, agent, card, color))
+    .child(
+      v_flex()
+        .flex_none()
+        .gap(ACTIVITY_CARD.branchGap)
+        .child(activityFooter(scene, agent, card, color))
+        .when(branch !== "", (el) =>
+          el.child(checkoutLine(branch, ACTIVITY_CARD.footerLeftGap).text_size(TYPE_SCALE.small).text_color(t.dim)),
+        ),
+    )
     .child(activityBar(scene, agent, color));
 }
 

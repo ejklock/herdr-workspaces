@@ -105,8 +105,8 @@ CARD_AREA=268x200+0+520
 # Where the task card's actions are (Chat, Terminal and Pin): at the right end of its live line, after the logo, in place
 # of the time (and the pin); the area stops short of the time's box, which ticks.
 ACTIONS_AREA=54x28+170+563
-# The activity card's bar, along the card's bottom edge.
-BAR_AREA=230x4+19+639
+# The activity card's bar, along the card's bottom edge, under the line of the branch.
+BAR_AREA=230x4+19+659
 # A style change moves a card's logo, ring, text and footer: far more than this many pixels of the card area, beyond the noise.
 STYLE_PIXELS=1000
 # The actions (a few 13 px icons) replace a few characters of time at the card's right edge.
@@ -154,7 +154,7 @@ SIDEBAR_AREA=268x780+0+46
 # The name of the first group of the agents list, which the light theme writes in blue for "Done" and in grey for "Idle".
 GROUP_AREA=34x14+14+523
 DONE_PIXELS=20
-# The last line of the agent's task card (space, machine and branch), which nothing above it may draw over; and the end of
+# The line of the agent's task card with its space and machine, which nothing above it may draw over; and the end of
 # the line above it, where the time is.
 WHERE_AREA=248x18+14+592
 TIME_AREA=60x16+190+573
