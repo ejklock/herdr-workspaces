@@ -14,29 +14,45 @@ export const foldArrow = (folded: boolean, color: Color): Element =>
     .flex_none()
     .text_color(color);
 
+/** What a field's box is drawn from. */
+export type FieldBox = {
+  readonly id: string;
+  /** The element that draws the field's text. */
+  readonly field: Element;
+  /** Whether the field has the keyboard. */
+  readonly focused: boolean;
+  /** The switches at the field's end, inside its box. */
+  readonly switches?: readonly Element[];
+};
+
 /**
- * A text field in its bordered box.
+ * A text field in its filled box, with its switches inside it; its border takes the accent while the field has the keyboard. At
+ * rest it has the dim text's color: the theme's own colors for borders reach a contrast of 1.3 and 2 to 1 on a dark panel, under
+ * the 3 to 1 a control's outline needs.
  *
- * @param {string} id - The box's id.
- * @param {Element} field - The element that draws the field's text.
+ * @param {FieldBox} box - The box's id, its field, whether it has the keyboard and its switches.
  * @param {Colors} t - The theme's colours.
  * @returns {Element} The box.
  */
-export function inputBox(id: string, field: Element, t: Colors): Element {
+export function inputBox({ id, field, focused, switches = [] }: FieldBox, t: Colors): Element {
   return div()
     .id(id)
-    .flex_1()
+    .w_full()
     .min_w(0)
-    .h(26)
-    .px(8)
+    .h(28)
+    .pl(8)
+    .pr(switches.length > 0 ? 3 : 8)
+    .gap(2)
     .flex()
     .items_center()
     .rounded(6)
+    .bg(t["raised"]!)
     .border_1()
-    .border_color(t["border"]!)
+    .border_color(focused ? t["accent"]! : t["dim"]!)
     .cursor_text()
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-    .child(field.h_full().text_size(12).text_color(t["foreground"]!));
+    .child(field.flex_1().min_w(0).h_full().text_size(12).text_color(t["foreground"]!))
+    .children([...switches]);
 }
 
 /**
@@ -63,17 +79,19 @@ export function toggle(
     .accessibility_label(title)
     .tooltip(title)
     .on_change(onChange)
-    .w(24)
-    .h(24)
+    .min_w(22)
+    .h(20)
+    .px(4)
+    .gap(3)
     .flex_none()
     .flex()
     .items_center()
     .justify_center()
-    .rounded(5)
+    .rounded(4)
     .text_size(11)
     .cursor_pointer()
     .when(on, (el) => el.bg(t["solid"]!).text_color(t["solid_foreground"]!))
-    .when(!on, (el) => el.text_color(t["muted"]!))
+    .when(!on, (el) => el.text_color(t["muted"]!).hover((style) => style.bg(t["hover"]!).text_color(t["foreground"]!)))
     .child(label);
 }
 
@@ -81,6 +99,8 @@ export function toggle(
 export type ActionButton = {
   readonly id: string;
   readonly label: string;
+  /** What it says to a reader of the screen and in its tooltip, when the label alone does not say it. */
+  readonly title?: string;
   readonly enabled: boolean;
   readonly onClick: () => void;
   /** Drawn in the solid colour while it is enabled. */
@@ -90,12 +110,17 @@ export type ActionButton = {
 /**
  * A text button, greyed and inert while it is not enabled.
  *
- * @param {ActionButton} button - Its id, label, state and what a click does.
+ * @param {ActionButton} button - Its id, label, title, state and what a click does.
  * @param {Colors} t - The theme's colours.
  * @returns {Element} The button.
  */
-export function actionButton({ id, label, enabled, onClick, solid = false }: ActionButton, t: Colors): Element {
+export function actionButton(
+  { id, label, title = label, enabled, onClick, solid = false }: ActionButton,
+  t: Colors,
+): Element {
   return Button.new(id)
+    .accessibility_label(title)
+    .tooltip(title)
     .h(24)
     .px(8)
     .flex_none()

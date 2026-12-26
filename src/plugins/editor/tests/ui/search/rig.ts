@@ -107,6 +107,12 @@ export function submit(host: ScriptedHost, id: string): void {
   host.settle();
 }
 
+/** Moves the keyboard into the field of the box with this id, or out of it. */
+export function focusField(host: ScriptedHost, id: string, on: boolean): void {
+  fieldIn(host, id).emit(on ? "focus" : "blur", {});
+  host.settle();
+}
+
 /** The context the host gives an event handler, as far as the panel uses it. */
 const eventContext = (host: ScriptedHost) => ({ notify: () => host.invalidate(), stop_propagation: () => {} });
 

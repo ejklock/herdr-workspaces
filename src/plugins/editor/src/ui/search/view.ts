@@ -6,7 +6,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { themeHexColors } from "@herdr-ade/look";
 import type { ViewCtx } from "@herdr-ade/view-program";
 import { rowsOf, type OptionName, type SearchModel, type SearchMsg } from "./model.ts";
-import { foldArrow, inputBox, toggle, type Colors } from "./view/controls.ts";
+import { inputBox, toggle, type Colors } from "./view/controls.ts";
 import type { SearchHandles } from "./view/handles.ts";
 import { replaceControls } from "./view/replace.ts";
 import { results } from "./view/results.ts";
@@ -26,33 +26,58 @@ function lineOf(model: SearchModel): string | undefined {
 }
 
 /** The query field with its three switches. */
-function queryLine(model: SearchModel, ctx: Ctx, t: Colors): Element {
-  return h_flex()
-    .gap(4)
-    .items_center()
-    .child(inputBox("search-query", ctx.handles.elements.query(), t))
-    .children(
-      OPTIONS.map(({ id, label, title, option }) =>
+const queryBox = (model: SearchModel, ctx: Ctx, t: Colors): Element =>
+  inputBox(
+    {
+      id: "search-query",
+      field: ctx.handles.elements.query(),
+      focused: model.focused === "query",
+      switches: OPTIONS.map(({ id, label, title, option }) =>
         toggle(id, label, title, model[option], (on) => ctx.dispatch({ type: "optionToggled", option, on }), t),
       ),
-    );
-}
+    },
+    t,
+  );
 
-/** The title and the toggle that opens the replace controls. */
-function titleLine(model: SearchModel, ctx: Ctx, t: Colors): Element {
+/** A field that narrows the files searched. */
+const globBox = (name: "include" | "exclude", model: SearchModel, ctx: Ctx, t: Colors): Element =>
+  inputBox({ id: `search-${name}`, field: ctx.handles.elements[name](), focused: model.focused === name }, t);
+
+/** The title bar, as the Files view has it: the title, the folder searched and the toggle that opens the replace controls. */
+function titleBar(model: SearchModel, ctx: Ctx, t: Colors): Element {
   return h_flex()
+    .h(42)
+    .flex_none()
+    .pl(14)
+    .pr(8)
+    .gap(8)
     .items_center()
-    .justify_between()
+    .border_b(1)
+    .border_color(t["border"]!)
     .child(div().font_semibold().child("Search"))
+    .child(
+      div()
+        .id("search-folder")
+        .flex_1()
+        .min_w(0)
+        .truncate()
+        .text_right()
+        .text_size(12)
+        .text_color(t["dim"]!)
+        .child(model.place?.root.split(/[\\/]/).pop() ?? ""),
+    )
     .child(
       toggle(
         "search-replace-toggle",
-        foldArrow(!model.replaceOpen, model.replaceOpen ? t["solid_foreground"]! : t["muted"]!),
+        "Replace",
         "Toggle Replace",
         model.replaceOpen,
         (open) => ctx.dispatch({ type: "replaceToggled", open }),
         t,
-      ),
+      )
+        .h(24)
+        .px(8)
+        .when(!model.replaceOpen, (el) => el.bg(t["raised"]!).text_color(t["foreground"]!)),
     );
 }
 
@@ -81,13 +106,13 @@ export function view(model: SearchModel, ctx: Ctx): Element {
     .text_color(t["foreground"]!)
     .text_size(13)
     .track_focus(ctx.handles.frame)
+    .child(titleBar(model, ctx, t))
     .child(
       v_flex()
         .flex_none()
-        .p(8)
+        .p(10)
         .gap(6)
-        .child(titleLine(model, ctx, t))
-        .child(queryLine(model, ctx, t))
+        .child(queryBox(model, ctx, t))
         .when(model.replaceOpen, (el) =>
           el.child(
             replaceControls(
@@ -96,8 +121,8 @@ export function view(model: SearchModel, ctx: Ctx): Element {
             ),
           ),
         )
-        .child(h_flex().child(inputBox("search-include", ctx.handles.elements.include(), t)))
-        .child(h_flex().child(inputBox("search-exclude", ctx.handles.elements.exclude(), t)))
+        .child(globBox("include", model, ctx, t))
+        .child(globBox("exclude", model, ctx, t))
         .when(summary !== undefined, (el) =>
           el.child(
             div()

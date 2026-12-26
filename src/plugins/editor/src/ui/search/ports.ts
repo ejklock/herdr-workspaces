@@ -2,10 +2,11 @@
 // text state and focus handle sit behind these ports, in `view/handles.ts`, so the program and its tests never load them.
 import type { FieldName, SearchMsg } from "./model.ts";
 
-/** What a text field tells the program: its text changed, or Enter was pressed in it. */
+/** What a text field tells the program: its text changed, Enter was pressed in it, or the keyboard came to it or left it. */
 export type FieldEvents = {
   readonly changed: (text: string) => void;
   readonly submitted: () => void;
+  readonly focused: (on: boolean) => void;
 };
 
 /** A retained text field, heard through its events. */
@@ -36,7 +37,7 @@ export type FieldsSource = {
 };
 
 /**
- * A source that sends a message for each change and each Enter of the panel's fields, in the order they happen. It stops with the
+ * A source that sends a message for each change, each Enter and each move of the keyboard of the panel's fields, in the order they happen. It stops with the
  * view.
  *
  * @param {() => SearchFields | undefined} fields - The view's fields, once the view made them.
@@ -53,6 +54,7 @@ export function fieldsSource(fields: () => SearchFields | undefined): FieldsSour
         held[field].listen({
           changed: (text) => send({ type: "fieldChanged", field, text }),
           submitted: () => send({ type: "fieldSubmitted", field }),
+          focused: (on) => send({ type: "fieldFocused", field, on }),
         }),
       );
       return () => {

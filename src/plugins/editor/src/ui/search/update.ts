@@ -242,6 +242,12 @@ function countsResolved(model: SearchModel, id: number, counts: ResultCounts, ta
     : unchanged(model);
 }
 
+/** The keyboard came to a field or left it. One field's leaving is heard after the next one took the keyboard, so it clears only itself. */
+function fieldFocused(model: SearchModel, field: FieldName, on: boolean): Step {
+  if ((model.focused === field) === on) return unchanged(model);
+  return [{ ...model, focused: on ? field : undefined }, []];
+}
+
 /** What each message does, by its type. */
 type Handlers = {
   readonly [Type in SearchMsg["type"]]: (model: SearchModel, msg: Extract<SearchMsg, { type: Type }>) => Step;
@@ -252,6 +258,7 @@ const HANDLERS: Handlers = {
   themeRead: (model, msg) => [{ ...model, theme: msg.theme }, []],
   fieldChanged: (model, msg) => fieldChanged(model, msg.field, msg.text),
   fieldSubmitted: (model, msg) => fieldSubmitted(model, msg.field),
+  fieldFocused: (model, msg) => fieldFocused(model, msg.field, msg.on),
   optionToggled: (model, msg) => changed(withOption(model, msg.option, msg.on)),
   preserveCaseToggled: (model, msg) => [{ ...model, preserveCase: msg.on, confirm: undefined }, []],
   replaceToggled: (model, msg) => [
