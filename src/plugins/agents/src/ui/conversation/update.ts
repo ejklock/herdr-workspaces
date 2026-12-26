@@ -17,6 +17,7 @@
 import { subAgentsOf } from "@herdr-ade/agent-port";
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
 import { statusOfTerminal, type TerminalProgram } from "#chat-view/state.ts";
+import { lookedTurn, type TurnsSeen } from "#chat/looked-turn.ts";
 import { withoutHighlight } from "#ui/composer/list-update.ts";
 import type { ComposerMsg } from "#ui/composer/model.ts";
 import { updateComposer } from "#ui/composer/update.ts";
@@ -294,7 +295,9 @@ function sameValues(a: Readonly<Record<string, unknown>>, b: Readonly<Record<str
 }
 
 const sameProgram = (a: TerminalProgram | undefined, b: TerminalProgram | undefined): boolean =>
-  a === undefined || b === undefined ? a === b : a.name === b.name && a.key === b.key && a.agent === b.agent;
+  a === undefined || b === undefined
+    ? a === b
+    : a.name === b.name && a.key === b.key && a.agent === b.agent && a.icon?.path === b.icon?.path;
 
 const sameRow = (a: SeenRow | undefined, b: SeenRow | undefined): boolean =>
   a === undefined || b === undefined
@@ -306,12 +309,16 @@ const sameAgent = (a: SeenAgent | undefined, b: SeenAgent | undefined): boolean 
     ? a === b
     : a.address === b.address && a.status === b.status && a.program.name === b.program.name;
 
-/** Whether two readings of the app, the branch apart, draw the same. */
+const sameTurns = (a: TurnsSeen, b: TurnsSeen): boolean =>
+  a.active === b.active && a.turn === b.turn && a.seen === b.seen;
+
+/** Whether two readings of the app, the branch apart, say the same. */
 function sameApp(a: Model["app"], b: Model["app"]): boolean {
   return (
     a.zoom === b.zoom &&
     a.mono === b.mono &&
     a.status === b.status &&
+    sameTurns(a.turns, b.turns) &&
     sameValues(a.options, b.options) &&
     sameValues(a.theme, b.theme) &&
     sameRow(a.row, b.row) &&
@@ -337,8 +344,17 @@ function machinesAfter(held: readonly string[] | undefined, listed: readonly str
 function appStep(model: Model, { branch: read, local: listed, ...app }: AppSeen): Step {
   const branch = read === undefined ? model.branch : read;
   const local = listed === undefined ? model.local : machinesAfter(model.local, listed);
+  const { looked, mark } = lookedTurn(model.lookedTurn, app.turns);
   const kept = branch === model.branch && local === model.local && sameApp(model.app, app);
-  return kept ? [model, []] : withKeyboardFrom(model, [{ ...model, app, branch, local }, []]);
+  if (kept && looked === model.lookedTurn) return [model, []];
+  const next = { ...model, app: kept ? model.app : app, branch, local, lookedTurn: looked };
+  return withKeyboardFrom(model, [next, markOf(model, mark)]);
+}
+
+/** Marks the turn as looked at. A pane opened for one sub-agent stands in for no terminal, so it marks none. */
+function markOf({ terminal, subAgent }: Model, turn: number | undefined): readonly Command[] {
+  if (turn === undefined || terminal === undefined || subAgent.pinned !== undefined) return [];
+  return [{ type: "app.markSeen", terminal, turn }];
 }
 
 /** What happened to the chat's place in the app, or what a command of the app answered; what is held keeps the model. */
@@ -434,13 +450,17 @@ function lookStep(model: Model, { pane, scroll, clocksDue, field, agent }: Extra
   const kept = leftItsPane(held, pane) ? wantEnded(held) : held;
   const [followed, commands] = scrollStep(landingAt(kept, pane.now), { type: "look", look: scroll });
   const [next] = subAgentStep(followed, { type: "look", area: scroll.subAgentArea });
-  const placed = next.onScreen === pane.onScreen ? next : { ...next, onScreen: pane.onScreen };
+  const placed = placedOnScreen(next, pane.onScreen);
   const [completed, lists] = field === undefined ? [placed, []] : menuStep(placed, field);
   const [watched, asks] = agent === undefined ? [completed, []] : agentStep(completed, agent);
   const [found, pages] = pinnedStep(watched);
   const settle: readonly Command[] = clocksDue ? [{ type: "clocks.settle" }] : [];
   return [found, [...asked, ...commands, ...lists, ...asks, ...pages, ...settle]];
 }
+
+/** The chat on screen or off it. One that leaves looks again at the turn once it is back, as Herdr does for a terminal. */
+const placedOnScreen = (model: Model, onScreen: boolean): Model =>
+  onScreen === model.onScreen ? model : { ...model, onScreen, lookedTurn: onScreen ? model.lookedTurn : undefined };
 
 /** A draw of a chat last seen off screen: back on it, the draw shows the agent's status as it is now, not as last watched. */
 function screenStep(model: Model, agent: AgentNow | undefined): Step {

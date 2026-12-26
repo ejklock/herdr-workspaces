@@ -785,6 +785,18 @@ button_drawn() {
   awk -v s="${spread:-0}" 'BEGIN { exit !(s > 0.03) }'
 }
 
+# claude_icon_drawn <png> <where> <area>: fails the run unless Claude Code's own icon is drawn in that part of the shot, told
+# by the pixels of its color (70 of them in the tab bar and in a pane's header, 14 px icons; none or 11 without the icon).
+claude_icon_drawn() {
+  local pixels
+  pixels=$(convert "$1[$3]" -alpha off -fuzz 8% -fill black +opaque '#D97757' -fill white +opaque black -format '%[fx:round(mean*w*h)]' info: 2> /dev/null)
+  if [ "${pixels:-0}" -lt 40 ]; then
+    echo "Claude Code's icon is not drawn in $2: ${pixels:-0} pixels of its color in $(basename "$1") (at least 40)" >&2
+    exit 1
+  fi
+  echo "drawn: Claude Code's icon in $2 ($pixels pixels of its color, $(basename "$1"))"
+}
+
 # shared_button_is <pane> <label>: true once the toggle shares that pane's button with that name ("" for none).
 shared_button_is() {
   probe_holds "((d.paneButtons || {})[\"$1\"] || { label: \"\" }).label === \"$2\""
@@ -818,7 +830,8 @@ no_button() {
 # (pane-header-claude-<theme>.png) and hovered (pane-header-hover-<theme>.png), clicks it and shots the chat pane in the
 # terminal's place with its own header button (pane-header-chat-<theme>.png), clicks that one and shots the terminal
 # back (pane-header-back-<theme>.png), then shots a plain shell's tab, whose header has no chat button
-# (pane-header-shell-<theme>.png). Each step checks what the toggle shares, what panes() lists and what is drawn.
+# (pane-header-shell-<theme>.png). Each step checks what the toggle shares, what panes() lists and what is drawn: Claude Code's
+# icon stays in its tab and in the pane's header while the chat is shown.
 pane_header_round() {
   local theme=$1 was_on pane chat shell_pane
   app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
@@ -833,6 +846,7 @@ pane_header_round() {
   shot "pane-header-claude-$theme"
   button_drawn "$SHOTS/pane-header-claude-$theme.png" || { echo "nothing is drawn at the right end of Claude Code's header ($theme)" >&2; exit 1; }
   echo "drawn: a button at the right end of Claude Code's header ($theme)"
+  claude_icon_drawn "$SHOTS/pane-header-claude-$theme.png" "its tab, its terminal shown ($theme)" "$TABS_AREA"
   at_chat "$CHAT_BUTTON_X" "$CHAT_BUTTON_Y"
   sleep 1.5
   shot "pane-header-hover-$theme"
@@ -846,6 +860,8 @@ pane_header_round() {
   settled_shot "$SHOTS/pane-header-chat-$theme.png"
   echo "shot: pane-header-chat-$theme.png"
   button_drawn "$SHOTS/pane-header-chat-$theme.png" || { echo "nothing is drawn at the right end of the chat pane's header ($theme)" >&2; exit 1; }
+  claude_icon_drawn "$SHOTS/pane-header-chat-$theme.png" "its tab, shown as a chat ($theme)" "$TABS_AREA"
+  claude_icon_drawn "$SHOTS/pane-header-chat-$theme.png" "the chat pane's header ($theme)" "$HEADER_AREA"
   click_header_button "Show terminal" "Claude Code's chat pane, $theme"
   wait_for "$CLAUDE_T back in its tab" 15 terminal_back_in "$CLAUDE_T" "$CLAUDE_TAB" || { panes_log "when the header's button did not give $CLAUDE_T back" "$CLAUDE_TAB"; exit 1; }
   wait_for "the chat to stop following Claude Code's transcript once its pane closed" 30 helper_stopped "$CHAT_SESSION"
@@ -889,6 +905,9 @@ check_header_buttons_light() {
 # 42 px tab bar and the 8 px above the pane's frame (Herdr 0.1.21).
 CHAT_BUTTON_X=$((WINDOW_W - 29))
 CHAT_BUTTON_Y=65
+# The first tabs, Claude Code's among them, and the left end of the pane's header, where its icon and name stand.
+TABS_AREA="400x42+268+0"
+HEADER_AREA="300x30+276+50"
 SHELL_TAB=
 SHELL_T=
 
@@ -1295,6 +1314,37 @@ area_pixels() {
   echo "${answer%%[ .]*}"
 }
 
+# tabs_moving: how many pixels of the first tabs, Claude Code's among them, changed over three shots taken one after another: a
+# spinner turns, a tab at rest does not.
+tabs_moving() {
+  local shot most=0 changed
+  $H shot /tmp/tabs-0.png > /dev/null
+  for shot in 1 2; do
+    sleep 0.3
+    $H shot "/tmp/tabs-$shot.png" > /dev/null
+    changed=$(area_pixels "/tmp/tabs-$((shot - 1)).png" "/tmp/tabs-$shot.png" "$TABS_AREA")
+    case $changed in
+      '' | *[!0-9]*) echo "the tabs of two shots could not be compared: $changed" >&2; return 1 ;;
+    esac
+    if [ "$changed" -gt "$most" ]; then most=$changed; fi
+  done
+  echo "$most"
+}
+
+# turns_of <terminal>: the turns its agent finished and the last one a person looked at, as the core has them, like "turn 3 seen 2"
+# (`hc ls --json` leaves the labels out).
+turns_of() {
+  hc get "$1" --json 2> /dev/null | node -e '
+    const { turn, labels } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+    console.log(`turn ${turn} seen ${labels?.["herdr.seen"]}`);
+  '
+}
+
+# turn_is_seen <terminal>: true once the last turn its agent finished is the last one a person looked at.
+turn_is_seen() {
+  [[ $(turns_of "$1") =~ ^turn\ ([0-9]+)\ seen\ ([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ]
+}
+
 # interrupts_above <transcript> <n>: true once the transcript records more than n interrupts.
 interrupts_above() {
   [ "$(grep -c 'Request interrupted by user' "$1" || true)" -gt "$2" ]
@@ -1460,6 +1510,13 @@ if ! wait_for "the card to show Stop while the agent works" 90 card_button "Stop
 fi
 card_shot "$SHOTS/card-working.png"
 running_pill_working "$SHOTS/card-idle.png" "$SHOTS/card-working.png"
+# The agent's tab says that it works although its terminal is parked behind the chat.
+SPINNING=$(tabs_moving)
+if [ "$SPINNING" -lt 5 ]; then
+  echo "the tab of the working agent shows no spinner while its chat is shown: $SPINNING pixels of the tabs changed over three shots" >&2
+  exit 1
+fi
+echo "tab: a spinner turns while the agent works, shown as a chat ($SPINNING pixels of the tabs changed)"
 timeout 90 python3 /agents/atspi.py press "Stop" 60
 if ! wait_for "Claude Code's transcript to record the interrupt" 60 grep -q 'Request interrupted by user' "$SECOND"; then
   echo "the transcript holds no interrupt after Stop was pressed" >&2
@@ -1497,6 +1554,18 @@ if [ "$NOTICE_BEFORE" -gt 0 ] || [ "$NOTICE_AFTER" -lt "$NOTICE_TEXT_ROWS" ]; th
 fi
 echo "chat: the interrupt is drawn as a notice $NOTICE_AFTER rows tall"
 card_shot "$SHOTS/card-after-stop.png"
+RESTING=$(tabs_moving)
+if [ "$RESTING" -gt 0 ]; then
+  echo "the tab of the agent still moves after its turn was stopped: $RESTING pixels of the tabs changed over three shots" >&2
+  exit 1
+fi
+echo "tab: no spinner once the turn was stopped"
+# The window has the focus and the chat is on screen, so the turn that ended there was looked at: the chat says so to the core.
+if ! wait_for "the chat to mark the turn that ended on screen as looked at" 15 turn_is_seen "$CLAUDE_T"; then
+  echo "the turn that ended in the chat on screen is still news: $(turns_of "$CLAUDE_T")" >&2
+  exit 1
+fi
+echo "core: the turn that ended in the chat on screen is marked as looked at ($(turns_of "$CLAUDE_T"))"
 if [ "$SWAP_IN_PIXELS" = true ]; then
   SEND_LOOKS_IDLE=$(area_pixels "$SHOTS/card-idle.png" "$SHOTS/card-after-stop.png" "$BUTTON_AREA")
   STOP_GONE=$(area_pixels "$SHOTS/card-working.png" "$SHOTS/card-after-stop.png" "$BUTTON_AREA")

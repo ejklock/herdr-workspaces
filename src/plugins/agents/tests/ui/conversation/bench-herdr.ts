@@ -227,17 +227,18 @@ export const settings = () => ({ ...appSettings });
 export const themeColors: Record<string, string> = { ...DEFAULT_THEME };
 export const theme = () => ({ ...themeColors });
 
-/** Puts the app's agent list, its known agent programs, its settings and its theme back as they were. */
+/** Puts the app's agent list, its known agent programs, its settings, its theme and its window's place back as they were. */
 export function resetAppFacts(): void {
   listedAgents.length = 0;
   knownPrograms.length = 0;
   Object.assign(appSettings, DEFAULT_SETTINGS);
+  Object.assign(shownWindow, { visible: true, active: false });
   for (const name of Object.keys(themeColors)) delete themeColors[name];
   Object.assign(themeColors, DEFAULT_THEME);
 }
-/** Whether the app presents its window, which a test sets. */
-export const shownWindow = { visible: true };
-export const window = () => ({ platform: "linux", visible: shownWindow.visible });
+/** Whether the app presents its window, and whether it is the one in front, which a test sets. */
+export const shownWindow = { visible: true, active: false };
+export const window = () => ({ platform: "linux", ...shownWindow });
 /** The spaces the app lists with their tabs, which a test sets; none by default, so every pane counts as on screen. */
 export const listedSpaces: { active: boolean; tabs: { id: string; active: boolean }[] }[] = [];
 export const spaces = () => listedSpaces;

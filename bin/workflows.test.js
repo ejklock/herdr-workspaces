@@ -219,6 +219,7 @@ test("the release job's install check requires each installed mod's one main.js,
     "mods/chat-view/main.js",
     "mods/usage/main.js",
     "mods/pane-header/main.js",
+    "mods/tab-bar/main.js",
     "mods/browser/main.js",
     "layouts/Workspaces.json",
   ]);

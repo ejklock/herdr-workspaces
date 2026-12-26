@@ -10,7 +10,11 @@ import type { ConversationHost } from "#ui/conversation/program.ts";
 import { update } from "#ui/conversation/update.ts";
 import { programDrawnBy } from "./resting-field.ts";
 
-const ROW = { address: "t1", status: "idle", program: { name: "Claude Code", key: "claude-code", agent: true } };
+const ROW = {
+  address: "t1",
+  status: "idle",
+  program: { name: "Claude Code", key: "claude-code", agent: true, icon: undefined },
+};
 const AGENT = { address: "t1", status: "working", program: { name: "Claude Code" } } as const;
 
 const SEEN: AppSeen = {
@@ -22,6 +26,7 @@ const SEEN: AppSeen = {
   row: ROW,
   agent: AGENT,
   status: "working",
+  turns: { active: true, turn: 3, seen: 3 },
   local: ["core", "lab"],
 };
 
@@ -30,6 +35,10 @@ const read = (model: Model, seen: AppSeen): Model => {
   assert.deepEqual(commands, []);
   return next;
 };
+
+/** What a reading of the app has the program ask of the host. */
+const askedBy = (model: Model, turns: AppSeen["turns"]): readonly Command[] =>
+  update(model, { type: "app", seen: { ...SEEN, turns } })[1];
 
 /** A model that already holds the reading `SEEN`. */
 const held = (): Model => read(initialModel, SEEN);
@@ -58,6 +67,7 @@ describe("a reading of the app that shows what the model holds", () => {
       row: undefined,
       agent: undefined,
       status: undefined,
+      turns: { active: false, turn: undefined, seen: undefined },
       local: undefined,
     };
     assert.strictEqual(read(initialModel, empty), initialModel);
@@ -77,6 +87,10 @@ const CHANGES: readonly Change[] = [
   ["the row's status", { row: { ...ROW, status: "blocked" } }],
   ["the row's program name", { row: { ...ROW, program: { ...ROW.program, name: "Pi" } } }],
   ["the row's program key", { row: { ...ROW, program: { ...ROW.program, key: "pi" } } }],
+  [
+    "the row's program icon",
+    { row: { ...ROW, program: { ...ROW.program, icon: { path: "agents/claude.svg", tint: false } } } },
+  ],
   ["whether the row's program is an agent", { row: { ...ROW, program: { ...ROW.program, agent: false } } }],
   ["a row that names no program", { row: { ...ROW, program: undefined } }],
   ["a terminal that is gone", { row: undefined }],
@@ -84,6 +98,9 @@ const CHANGES: readonly Change[] = [
   ["the agent's program name", { agent: { ...AGENT, program: { name: "Pi" } } }],
   ["an agent that is gone", { agent: undefined }],
   ["the status of the terminal", { status: "blocked" }],
+  ["a turn that ended", { turns: { active: true, turn: 4, seen: 3 } }],
+  ["a turn another client marked", { turns: { active: true, turn: 3, seen: 2 } }],
+  ["the window going behind another", { turns: { active: false, turn: 3, seen: 3 } }],
   ["a machine listed since", { local: ["core", "lab", "box"] }],
   ["a machine that is no longer listed", { local: ["core"] }],
 ];
@@ -294,5 +311,21 @@ describe("the branch of the terminal", () => {
     const next = read(model, { ...SEEN, branch: null });
     assert.notStrictEqual(next, model);
     assert.equal(next.branch, null);
+  });
+});
+
+describe("a reading with a turn nobody looked at", () => {
+  const ended = { active: true, turn: 4, seen: 3 };
+
+  it("marks it on the terminal the pane is for", () => {
+    const model = { ...held(), terminal: "box/t1" };
+    assert.deepEqual(askedBy(model, ended), [{ type: "app.markSeen", terminal: "box/t1", turn: 4 }]);
+  });
+
+  it("marks nothing for a pane that names no terminal, nor for one opened for a sub-agent", () => {
+    const model = held();
+    assert.deepEqual(askedBy(model, ended), []);
+    const pinned = { ...model, terminal: "t1", subAgent: { ...model.subAgent, pinned: "call-1" } };
+    assert.deepEqual(askedBy(pinned, ended), []);
   });
 });

@@ -1,3 +1,5 @@
+import type { ProgramIcon } from "#ui/program-icon.ts";
+
 export type Status = "working" | "blocked" | "done" | "idle";
 
 const STATUSES: ReadonlySet<string> = new Set<Status>(["working", "blocked", "done", "idle"]);
@@ -23,17 +25,24 @@ export type PaneRow = {
 
 /**
  * The part of one entry of the app's terminal list the chat view reads: its address, its finished turns, its status
- * word and its program. The list holds a terminal whether or not a pane shows it, so a parked terminal is found here.
+ * word, its program and its labels. The list holds a terminal whether or not a pane shows it, so a parked terminal is found here.
  */
-export type TerminalRow = { address: string; turn?: unknown; status?: unknown; program?: unknown };
+export type TerminalRow = {
+  address: string;
+  turn?: unknown;
+  status?: unknown;
+  program?: unknown;
+  labels?: unknown;
+};
 
 /** The program of a terminal row, as the program table names it. */
-export type TerminalProgram = { name: string; key: string; agent: boolean };
+export type TerminalProgram = { name: string; key: string; agent: boolean; icon: ProgramIcon | undefined };
 
 export type ChatState =
   | {
       kind: "unlinked";
       program: string;
+      icon: ProgramIcon | undefined;
       status: Status | undefined;
       headline: string;
       hint: string;
@@ -43,9 +52,10 @@ export type ChatState =
 
 const NO_AGENT: ChatState = { kind: "no-agent", headline: "No agent in this pane", action: "Terminal" };
 
-const unlinked = (program: string, status: Status | undefined): ChatState => ({
+const unlinked = (program: string, icon: ProgramIcon | undefined, status: Status | undefined): ChatState => ({
   kind: "unlinked",
   program,
+  icon,
   status,
   headline: "No conversation linked",
   hint: "Start or /resume the session once the chat's session hook is installed to link it.",
@@ -70,9 +80,10 @@ const statusOf = (word: unknown): Status | undefined =>
 export function programOf(row: TerminalRow): TerminalProgram | undefined {
   const program = row.program;
   if (typeof program !== "object" || program === null) return undefined;
-  const { name, key, agent } = program as Record<string, unknown>;
+  const { name, key, agent, icon, tint } = program as Record<string, unknown>;
   if (typeof name !== "string" || typeof key !== "string") return undefined;
-  return { name, key, agent: agent === true };
+  const drawn = typeof icon === "string" && icon !== "" ? { path: icon, tint: tint === true } : undefined;
+  return { name, key, agent: agent === true, icon: drawn };
 }
 
 /** The lists a terminal's status is read from. */
@@ -100,7 +111,8 @@ export type ChatInput = {
   /** The terminal the chat pane was opened for, from its props; undefined when the props name none. */
   terminal: string | undefined;
   agents: readonly Pick<AgentRow, "address" | "status" | "program">[];
-  terminals: readonly TerminalRow[];
+  /** Every terminal, its program already read with `programOf`. */
+  terminals: readonly { address: string; status?: unknown; program: TerminalProgram | undefined }[];
   /** Keys of the app's known agent programs. */
   agentPrograms: ReadonlySet<string>;
 };
@@ -120,9 +132,9 @@ export function chatStateOf({ terminal, agents, terminals, agentPrograms }: Chat
   const row = terminals.find((candidate) => candidate.address === terminal);
   if (row === undefined) return NO_AGENT;
   const agent = agents.find((candidate) => candidate.address === terminal);
-  if (agent !== undefined) return unlinked(agent.program.name, agent.status);
-  const program = programOf(row);
+  const { program } = row;
+  if (agent !== undefined) return unlinked(agent.program.name, program?.icon, agent.status);
   if (program !== undefined && (program.agent || agentPrograms.has(program.key)))
-    return unlinked(program.name, statusOf(row.status));
+    return unlinked(program.name, program.icon, statusOf(row.status));
   return NO_AGENT;
 }

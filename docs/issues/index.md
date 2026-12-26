@@ -97,3 +97,4 @@
 * [0090 — The projects list in focus shows who needs the person](0090-the-projects-list-in-focus-shows-who-needs-the-person.md) - closed
 * [0091 — An orphaned browser leaves no profile behind](0091-an-orphaned-browser-leaves-no-profile-behind.md) - closed
 * [0092 — A project in focus lists the agents of its worktrees](0092-a-project-in-focus-lists-the-agents-of-its-worktrees.md) - closed
+* [0093 — An agent shown as a chat keeps its icon, title and spinner](0093-an-agent-shown-as-a-chat-keeps-its-icon-title-and-spinner.md) - closed

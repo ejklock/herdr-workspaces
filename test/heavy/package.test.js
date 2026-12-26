@@ -53,7 +53,7 @@ const compiledFiles = {
     "editor-search/main.js",
     "editor-search/LICENSE-vscode.txt",
   ],
-  agents: ["chat/main.js", "chat-view/main.js", "usage/main.js", "pane-header/main.js"],
+  agents: ["chat/main.js", "chat-view/main.js", "usage/main.js", "pane-header/main.js", "tab-bar/main.js"],
   browser: ["browser/main.js"],
   workspaces: ["workspaces/main.js"],
 };
