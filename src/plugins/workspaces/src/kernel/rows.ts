@@ -1,7 +1,7 @@
 // The rows the sidebar draws: the agents and the terminals a workspace lists, the machine headers, the sections and the
 // folds of the spaces list, and the machine rule. Pure: it imports no Herdr, so it runs under Node.
 
-import { parseChatPanePairs } from "@herdr-ade/kernel";
+import { parseChatPanePairs, shownAgentStatus, type AgentStatus } from "@herdr-ade/kernel";
 import {
   activeWorkspace,
   coreNames,
@@ -48,6 +48,8 @@ export type TerminalRef = {
   address: string;
   state: string;
   status?: string;
+  /** How many turns its agent finished, when Herdr says it. */
+  turn?: unknown;
   report?: { app?: string };
   program?: unknown;
   title?: string;
@@ -58,7 +60,12 @@ export type TerminalRef = {
 export type MachineRow = { name?: string | null; target?: string; layout?: string };
 
 const CHAT_MOD = "chat-view";
-const AGENT_STATUSES: ReadonlySet<string> = new Set(["working", "blocked", "done", "idle"]);
+/** The words an agent reports its status with; a terminal that says another, or none, runs no agent the lists know. */
+const REPORTED_STATUSES: ReadonlySet<string> = new Set(["working", "blocked", "error", "done", "idle"]);
+
+/** The status `agents()` would give a live terminal's agent; undefined for one that has ended or runs no agent. */
+const statusOf = (terminal: TerminalRef | undefined): AgentStatus | undefined =>
+  terminal?.state === "live" && REPORTED_STATUSES.has(terminal.status ?? "") ? shownAgentStatus(terminal) : undefined;
 
 /**
  * The agents of the spaces `visibleSpaces` lists; an agent whose space is not among `spaces` is dropped.
@@ -116,13 +123,8 @@ function chatAgent(
 ): Agent | undefined {
   const pane = chatPaneOf(paneId, panes);
   const terminal = terminals.find((t) => t.address === address);
-  if (
-    pane === undefined ||
-    terminal === undefined ||
-    terminal.state !== "live" ||
-    !AGENT_STATUSES.has(terminal.status ?? "")
-  )
-    return undefined;
+  const status = statusOf(terminal);
+  if (pane === undefined || terminal === undefined || status === undefined) return undefined;
   const space = spaces.find((s) => s.tabs.some((tab) => tab.id === pane.tab));
   const tab = space?.tabs.find((t) => t.id === pane.tab);
   if (space === undefined || tab === undefined) return undefined;
@@ -134,7 +136,7 @@ function chatAgent(
     tab: tab.id,
     tab_index: tab.index,
     tab_name: tab.name,
-    status: terminal.status ?? "",
+    status,
     since: null,
     app: terminal.report?.app ?? null,
     program: terminal.program,

@@ -2,6 +2,7 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
+import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import { ScriptedHost, type ElementNode } from "@herdr-ade/view-program/testing";
 import { PROJECT_FOCUS_KEY } from "#kernel/focus.ts";
 import { SPACE_REPOS_KEY } from "#kernel/project-spaces.ts";
@@ -102,6 +103,21 @@ describe("the agents role in the sidebar", () => {
     world.shared[PROJECT_FOCUS_KEY] = true;
     world.shared[SPACE_REPOS_KEY] = { app: "repo", fix: "repo", site: "other" };
     assert.deepEqual(listIds(startRole({ focus: true })), ["sec-2", "ag-t-app", "ag-t-fix"]);
+  });
+
+  it("lists an agent shown as a chat as done until a person looks at its turn", () => {
+    twoMachines();
+    world.agents = [];
+    world.panes = [{ pane: "p9", mod: "chat-view", tab: "tab-1" }];
+    world.shared[CHAT_PANES_SHARED] = [["p9", "t1"]];
+    const ended = { address: "t1", state: "live", status: "done", turn: 4 };
+    world.terminals = [{ ...ended, labels: { "herdr.seen": "3" } }];
+    const host = startRole();
+    assert.deepEqual(listIds(host), ["sec-3", "ag-t1"]);
+    world.terminals = [{ ...ended, labels: { "herdr.seen": "4" } }];
+    host.invalidate();
+    host.settle();
+    assert.deepEqual(listIds(host), ["sec-1", "ag-t1"]);
   });
 
   it("lists the agents of the workspace the window shows once it has read the workspace store", async () => {

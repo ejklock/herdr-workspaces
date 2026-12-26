@@ -98,3 +98,4 @@
 * [0091 — An orphaned browser leaves no profile behind](0091-an-orphaned-browser-leaves-no-profile-behind.md) - closed
 * [0092 — A project in focus lists the agents of its worktrees](0092-a-project-in-focus-lists-the-agents-of-its-worktrees.md) - closed
 * [0093 — An agent shown as a chat keeps its icon, title and spinner](0093-an-agent-shown-as-a-chat-keeps-its-icon-title-and-spinner.md) - closed
+* [0094 — The card of an agent shown as a chat follows what the person saw](0094-the-card-of-an-agent-shown-as-a-chat-follows-what-the-person-saw.md) - closed
