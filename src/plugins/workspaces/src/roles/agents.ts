@@ -13,6 +13,7 @@ import { roleWarning, runHost, startWarningLog } from "#adapters/host.ts";
 import { spaceColors } from "#adapters/space-colors.ts";
 import { followWorkspaceStore } from "#adapters/store-source.ts";
 import { PROJECT_FOCUS_KEY, focusedSpace } from "#kernel/focus.ts";
+import { SPACE_REPOS_KEY, projectSpaces } from "#kernel/project-spaces.ts";
 import { cardStyleFromLayout } from "#kernel/card.ts";
 import { STORE_CACHE_KEY } from "#ui/switcher/keys.ts";
 import { storeFromShared } from "#kernel/store.ts";
@@ -83,12 +84,18 @@ function readStored(): Stored {
   };
 }
 
+/** The spaces of the project in focus, the shown one first. */
+function readProject(): readonly string[] | undefined {
+  const shown = focusedSpace(shared(PROJECT_FOCUS_KEY), spaces());
+  return shown && projectSpaces(shown.id, shared(SPACE_REPOS_KEY));
+}
+
 /** What the list reads, and what follows the workspace store's file. */
 const host: AgentsHost = {
   now: () => Date.now(),
   look: readLook,
   layout: readLayout,
-  project: () => focusedSpace(shared(PROJECT_FOCUS_KEY), spaces())?.id,
+  project: readProject,
   sort: () => shared("agents.sort"),
   fleet: readFleet,
   store: () => storeFromShared(shared(STORE_CACHE_KEY)),

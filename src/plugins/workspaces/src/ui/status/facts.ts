@@ -1,5 +1,6 @@
 // What the status bar shows, worked out from what Herdr lists. Pure: it imports no Herdr.
 import { focusedSpace } from "#kernel/focus.ts";
+import { projectSpaces } from "#kernel/project-spaces.ts";
 import { withChatAgents } from "#kernel/rows.ts";
 
 type Inputs = Parameters<typeof withChatAgents>;
@@ -34,6 +35,7 @@ export type StatusFacts = {
  * @param {readonly ListedSpace[]} spaces - What `spaces()` lists.
  * @param {unknown} chatPanes - What the chat toggle shares: which chat pane stands in for which parked terminal.
  * @param {unknown} focusFlag - What the shared state holds for the focus switch.
+ * @param {unknown} repos - What the shared state holds for the spaces' repositories.
  * @returns {StatusFacts} The active space's machine and branch, and the agents counted.
  */
 export function statusFacts(
@@ -43,11 +45,13 @@ export function statusFacts(
   spaces: readonly ListedSpace[],
   chatPanes: unknown,
   focusFlag: unknown,
+  repos: unknown,
 ): StatusFacts {
   const space = spaces.find((s) => s.active);
   const project = focusedSpace(focusFlag, spaces);
   const every = withChatAgents(agents, terminals, panes, spaces, chatPanes);
-  const list = project === undefined ? every : every.filter((agent) => agent.space === project.id);
+  const own = new Set(project && projectSpaces(project.id, repos));
+  const list = project === undefined ? every : every.filter((agent) => own.has(agent.space));
   return {
     project: project === undefined ? null : (project.name ?? null),
     machine: space?.machine ?? null,

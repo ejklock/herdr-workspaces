@@ -23,8 +23,8 @@ type World = {
   stored: Stored;
   now: number;
   cardsDrawn: boolean;
-  /** The id of the space in focus. */
-  project: string | undefined;
+  /** The ids of the spaces of the project in focus. */
+  project: readonly string[] | undefined;
   /** The shared copy of the store, which seeds the list until the file is read. */
   storeCache: Store;
 };
@@ -268,23 +268,25 @@ describe("the agents list on the loop", () => {
 });
 
 describe("the list while one project is in focus", () => {
-  const twoSpaces = (project: string | undefined) => (world: World) => {
-    world.project = project;
-    world.fleet = fleet(
-      [
-        agent("a", "blocked", { tab: "tab-a" }),
-        agent("x", "working", { space: "s2", space_name: "Two" }),
-        agent("y", "idle", { space: "s2", space_name: "Two" }),
-      ],
-      {
-        spaces: [
-          { id: "s1", name: "One", tabs },
-          { id: "s2", name: "Two", tabs: [] },
+  const twoSpaces =
+    (...project: string[]) =>
+    (world: World) => {
+      world.project = project.length === 0 ? undefined : project;
+      world.fleet = fleet(
+        [
+          agent("a", "blocked", { tab: "tab-a" }),
+          agent("x", "working", { space: "s2", space_name: "Two" }),
+          agent("y", "idle", { space: "s2", space_name: "Two" }),
         ],
-      },
-    );
-  };
-  const focusCopy = (project: string | undefined) => start({ role: "agents", focus: true }, twoSpaces(project));
+        {
+          spaces: [
+            { id: "s1", name: "One", tabs },
+            { id: "s2", name: "Two", tabs: [] },
+          ],
+        },
+      );
+    };
+  const focusCopy = (...project: string[]) => start({ role: "agents", focus: true }, twoSpaces(...project));
   const redraw = async ({ host }: { host: ScriptedHost }) => {
     host.invalidate();
     host.settle();
@@ -314,6 +316,36 @@ describe("the list while one project is in focus", () => {
     }
   });
 
+  it("lists the agents of every space of the project, and says where the ones of another space are", () => {
+    const { host } = start({ role: "agents", focus: true }, (world) => {
+      twoSpaces("s1", "s2")(world);
+      world.fleet = {
+        ...world.fleet,
+        panes: [{ pane: "pane-x", tab: "tab-1", terminal: "x", branch: "feat/focus" }],
+      };
+    });
+    assert.deepEqual(listIds(host), ["sec-4", "ag-a", "sec-2", "ag-x", "sec-1", "ag-y"]);
+    assert.ok(texts(byId(host, "ag-x")).includes("feat/focus"));
+    assert.ok(texts(byId(host, "ag-y")).includes("Two"), "a worktree's card with no branch names its space");
+    assert.ok(!texts(byId(host, "ag-a")).includes("One"), "the header names the shown space");
+  });
+
+  it("says no branch on a chat's card, since Herdr gives none and the one of its space may be of another tab", () => {
+    const { host } = start({ role: "agents", focus: true }, (world) => {
+      world.project = ["s1"];
+      world.fleet = fleet([], {
+        spaces: [{ id: "s1", name: "One", tabs, branch: "main" }],
+        panes: [
+          { pane: "p1", tab: "tab-b", terminal: "t1", branch: "main" },
+          { pane: "p9", tab: "tab-a", mod: "chat-view" },
+        ],
+        terminals: [{ address: "t9", state: "live", status: "working" }],
+        chatPanes: [["p9", "t9"]],
+      });
+    });
+    assert.ok(!texts(byId(host, "ag-t9")).includes("main"));
+  });
+
   it("starts an agent from Herdr's menu of new tabs", async () => {
     const list = focusCopy("s2");
     click(byId(list.host, "ag-new"));
@@ -334,20 +366,20 @@ describe("the list while one project is in focus", () => {
   });
 
   it("has no new button in the list of every space", () => {
-    const { host } = start({ role: "agents" }, twoSpaces(undefined));
+    const { host } = start({ role: "agents" }, twoSpaces());
     assert.ok(!nodes(root(host)).map(idOf).includes("ag-new"));
   });
 
   it("lists another project's agents when the project changes", async () => {
     const list = focusCopy("s2");
-    list.world.project = "s1";
+    list.world.project = ["s1"];
     await redraw(list);
     assert.deepEqual(listIds(list.host), ["sec-4", "ag-a"]);
     assert.deepEqual(list.commands.at(-1), { type: "setAgentOrder", addresses: ["a"] });
   });
 
   it("draws nothing and asks for nothing in the copy that is not in use", async () => {
-    for (const list of [focusCopy(undefined), start({ role: "agents" }, twoSpaces("s2"))]) {
+    for (const list of [focusCopy(), start({ role: "agents" }, twoSpaces("s2"))]) {
       await list.host.idle();
       assert.equal(typeof list.host.drawn, "string");
       assert.deepEqual(list.commands, []);
@@ -356,8 +388,8 @@ describe("the list while one project is in focus", () => {
   });
 
   it("reads the pins again when it comes back into use, so a pin the other copy made is kept", async () => {
-    const list = start({ role: "agents" }, twoSpaces(undefined));
-    list.world.project = "s2";
+    const list = start({ role: "agents" }, twoSpaces());
+    list.world.project = ["s2"];
     await redraw(list);
     assert.equal(typeof list.host.drawn, "string");
     assert.equal(list.stops(), 1);

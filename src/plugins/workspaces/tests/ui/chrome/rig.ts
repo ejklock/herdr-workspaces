@@ -40,6 +40,7 @@ export function hostState() {
     focus: { project: undefined, headerPx: undefined, agentsPx: undefined } as FocusState,
     /** Gives the header the next key command; set while it waits for one. */
     press: undefined as ((name: string) => void) | undefined,
+    places: [] as object[],
     needs: undefined as { count: number; place: string; space: string; pane: string | null } | undefined,
     homes: HOMES as typeof HOMES & { sharedHome: unknown },
   };
@@ -62,6 +63,7 @@ export function chromeOver(state = hostState()) {
     panels: () => state.panels,
     storeCache: () => state.storeCache,
     focus: () => state.focus,
+    places: () => state.places,
     needs: () => state.needs,
     nextCommand: () =>
       new Promise<string>((resolve) => {

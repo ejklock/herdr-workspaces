@@ -96,3 +96,4 @@
 * [0089 — A project in focus opens in a window of its own](0089-a-project-in-focus-opens-in-a-window-of-its-own.md) - closed
 * [0090 — The projects list in focus shows who needs the person](0090-the-projects-list-in-focus-shows-who-needs-the-person.md) - closed
 * [0091 — An orphaned browser leaves no profile behind](0091-an-orphaned-browser-leaves-no-profile-behind.md) - closed
+* [0092 — A project in focus lists the agents of its worktrees](0092-a-project-in-focus-lists-the-agents-of-its-worktrees.md) - closed

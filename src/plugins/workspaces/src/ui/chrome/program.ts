@@ -6,9 +6,11 @@ import { followSubscriptions, type StoreSource } from "#ui/store-follow/program.
 import type { FollowReads } from "#ui/switcher/store-follow.ts";
 import type { Theme } from "#ui/switcher/workspace-look.ts";
 import type { NeedsElsewhere } from "#kernel/focus.ts";
+import type { Place } from "#kernel/project-spaces.ts";
 import type { FocusFacts } from "./focus.ts";
 import { init, type ChromeCommand, type ChromeModel, type ChromeMsg } from "./model.ts";
 import type { LayoutFacts } from "./rail.ts";
+import { LOOK_AGAIN_MS, looksWait } from "./repos.ts";
 import { update } from "./update.ts";
 import { view } from "./view/index.ts";
 
@@ -21,7 +23,9 @@ export type ChromeReads = FollowReads & {
   readonly layout: () => LayoutFacts;
   /** The project in focus, and the height of the blocks that follow it. */
   readonly focus: () => FocusFacts;
-  /** The agents of other spaces that need the person; none while no project is in focus. */
+  /** Where the project in focus and the spaces with agents are; none while no project is in focus. */
+  readonly places: () => readonly Place[];
+  /** The agents of other projects that need the person; none while no project is in focus. */
   readonly needs: () => NeedsElsewhere | undefined;
   /** Whether Herdr has an update staged for restart. */
   readonly updateReady: () => boolean;
@@ -61,6 +65,14 @@ const keyCommands = (next: ChromeReads["nextCommand"]): Sub<ChromeMsg> => ({
   },
 });
 
+/** Makes the looks at repositories that failed again, while one waits. */
+const LOOK_AGAIN: Sub<ChromeMsg> = {
+  key: "look-again",
+  kind: "tick",
+  ms: LOOK_AGAIN_MS,
+  toMsg: () => ({ type: "looksDue" }),
+};
+
 /**
  * The chrome's subscriptions.
  *
@@ -80,10 +92,12 @@ function subscriptionsOf(reads: ChromeReads, source: StoreSource): (model: Chrom
         return [
           ...shared,
           focus,
+          reading("places", reads.places, (places): ChromeMsg => ({ type: "placesRead", places })),
           reading("active", reads.activeId, (id): ChromeMsg => ({ type: "activeRead", id })),
           reading("open-request", reads.openRequest, (request): ChromeMsg => ({ type: "openRequestRead", request })),
           reading("window-space", reads.windowSpace, (space): ChromeMsg => ({ type: "windowSpaceRead", space })),
           reading("panels", reads.panels, (value): ChromeMsg => ({ type: "panelsRead", value })),
+          ...(looksWait(model.repos) ? [LOOK_AGAIN] : []),
           keyCommands(reads.nextCommand),
           ...followSubscriptions(model, reads, source),
         ];

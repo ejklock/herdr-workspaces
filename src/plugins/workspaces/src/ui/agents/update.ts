@@ -102,7 +102,7 @@ const UNREAD = {
 } as const satisfies Partial<Model>;
 
 /** Takes in the project in focus: another project lists its agents; a copy that comes into or goes out of use starts unread. */
-function takeProject(model: Model, project: string | undefined): Step {
+function takeProject(model: Model, project: readonly string[] | undefined): Step {
   const next = { ...model, project };
   return inUse(next) === inUse(model) ? rederive(next) : [{ ...next, ...UNREAD }, []];
 }

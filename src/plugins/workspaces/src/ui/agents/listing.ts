@@ -231,8 +231,8 @@ function groupsOf(
 export type Inputs = {
   fleet: Fleet;
   store: Store;
-  /** The space whose agents alone are listed; none for the agents of every listed space. */
-  project: string | undefined;
+  /** The spaces whose agents alone are listed, the shown one first; none for the agents of every listed space. */
+  project: readonly string[] | undefined;
   sort: SortId;
   pins: readonly string[];
   changed: Readonly<Record<string, Mark>>;
@@ -261,10 +261,11 @@ export function everyAgent(fleet: Fleet): { every: readonly AgentFact[]; listed:
  */
 export function derive({ fleet, store, project, sort, pins, changed, held }: Inputs): Derived {
   const { every, listed } = everyAgent(fleet);
+  const own = new Set(project);
   const visible =
     project === undefined
       ? visibleAgents(store, fleet.active, every, fleet.spaces)
-      : every.filter((agent) => agent.space === project);
+      : every.filter((agent) => own.has(agent.space));
   const subs = new Map(visible.map((a) => [a.address, tree(fleet.terminals, a.address)]));
   const urgency = new Map(
     visible.map((a) => [

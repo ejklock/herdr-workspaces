@@ -15,6 +15,7 @@ import { switcherHeight } from "#ui/switcher/workspace-look.ts";
 import { layoutFor, selectView, viewsOf } from "./focus.ts";
 import { PANELS_KEY } from "./keys.ts";
 import type { ChromeCommand, ChromeModel, ChromeMsg } from "./model.ts";
+import { lookAgain, takePlaces, takeRepo, type RepoLooks } from "./repos.ts";
 
 /** The `seq` of a shared request, 0 when it holds no finite one. */
 function seqOf(request: unknown): number {
@@ -77,6 +78,30 @@ function readValue(model: ChromeModel, msg: ValueMsg): ChromeModel {
     case "activeRead":
       return { ...model, activeId: typeof msg.id === "string" ? msg.id : null };
   }
+}
+
+/** The messages about the repositories the spaces are at. */
+type LookMsg = Extract<ChromeMsg, { type: "placesRead" | "repoLooked" | "looksDue" }>;
+
+const isLook = (msg: { readonly type: string }): msg is LookMsg =>
+  msg.type === "placesRead" || msg.type === "repoLooked" || msg.type === "looksDue";
+
+/** What is known of the repositories after a message about them, with the looks to make and what to share. */
+function look(looks: RepoLooks, msg: LookMsg): ReturnType<typeof takePlaces> {
+  switch (msg.type) {
+    case "placesRead":
+      return takePlaces(looks, msg.places);
+    case "repoLooked":
+      return takeRepo(looks, msg);
+    case "looksDue":
+      return lookAgain(looks);
+  }
+}
+
+/** The model after a message about the repositories. */
+function lookedAt(model: ChromeModel, msg: LookMsg): readonly [ChromeModel, readonly ChromeCommand[]] {
+  const [repos, commands] = look(model.repos, msg);
+  return [{ ...model, repos }, commands];
 }
 
 /** The messages a click sends. */
@@ -202,6 +227,15 @@ function observed(model: ChromeModel, msg: ValueMsg): readonly [ChromeModel, rea
   return [next, [...(ended ? [selectView(SPACES_VIEW)] : []), ...layoutFor(next.focus, next.rail)]];
 }
 
+/** What the messages that come in groups do: the clicks, the looks at repositories and the values Herdr holds. */
+function otherwise(
+  model: ChromeModel,
+  msg: ClickMsg | LookMsg | ValueMsg,
+): readonly [ChromeModel, readonly ChromeCommand[]] {
+  if (isClick(msg)) return [model, clickCommands(model, msg)];
+  return isLook(msg) ? lookedAt(model, msg) : observed(model, msg);
+}
+
 /**
  * The model after one message and the commands it asks for.
  *
@@ -224,6 +258,6 @@ export function update(model: ChromeModel, msg: ChromeMsg): readonly [ChromeMode
     case "storeSettled":
       return [model, [newSpaceCommand(msg.store, model.activeId)]];
     default:
-      return isClick(msg) ? [model, clickCommands(model, msg)] : observed(model, msg);
+      return otherwise(model, msg);
   }
 }

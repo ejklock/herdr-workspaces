@@ -13,6 +13,7 @@
 // | brand toggle               | a click on the sidebar toggle                               | width and flag kept, the sidebar resized to the rail |
 // | footer                     | a click on Settings                                         | Herdr is asked for the settings                      |
 // | status                     | agents, one blocked; a click on the shortcut                | the count; the palette is asked for                  |
+// | a project's worktree       | two spaces at one repository, one blocked agent in the other | the look, the shared value, the count, no notice     |
 // | switcher                   | a click on a workspace                                      | the active key is set and the popup's overlay closed |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -28,6 +29,7 @@ const { default: Switcher } = await import("#roles/switcher.ts");
 
 const { WINDOW_SPACE_KEY } = await import("#kernel/window.ts");
 const { PROJECT_FOCUS_KEY } = await import("#kernel/focus.ts");
+const { SPACE_REPOS_KEY } = await import("#kernel/project-spaces.ts");
 
 const STORE_FILE = "/users/me/.config/herdr-app/workspaces/workspaces.json";
 
@@ -278,6 +280,145 @@ describe("the status role", () => {
     click(byId(host.drawn!, "palette"));
     await host.idle();
     assert.deepEqual(called("run"), [["app.palette", undefined]]);
+  });
+});
+
+describe("a project in focus whose worktree is another space", () => {
+  const space = (id: string, folder: string, active = false) => ({
+    id,
+    name: id,
+    active,
+    machine: null,
+    branch: null,
+    folder,
+    tabs: [{ id: `tab-${id}`, index: 1, name: "1" }],
+  });
+  const agent = (address: string, status: string, at: string) => ({
+    address,
+    pane: `p-${address}`,
+    space: at,
+    space_name: at,
+    tab: `tab-${at}`,
+    status,
+  });
+  /** The looks at git; the header also makes the store's folder. */
+  const gitLooks = () => called("exec").filter(([command]) => command === "git");
+  const gitSays = (folders: Record<string, string>) => {
+    stub.state.execAnswer = (_command, _args, options) => {
+      const repo = folders[(options as { cwd: string }).cwd];
+      return repo === undefined
+        ? { code: 128, stdout: "", stderr: "fatal: not a git repository" }
+        : { code: 0, stdout: `${repo}\n`, stderr: "" };
+    };
+  };
+
+  beforeEach(() => {
+    stub.state.shared[PROJECT_FOCUS_KEY] = true;
+    stub.state.spaces = [space("app", "/w/app", true), space("fix", "/w/fix"), space("site", "/w/site")];
+    stub.state.agents = [agent("t1", "working", "app"), agent("t2", "blocked", "fix"), agent("t3", "idle", "site")];
+  });
+
+  it("is found by the header, and then counted by the status bar and left out of the footer's notice", async () => {
+    assert.ok(
+      texts(mountRole(Chrome, { footer: true }).drawn!)
+        .join(" ")
+        .includes("fix"),
+      "told of before it is known",
+    );
+    gitSays({ "/w/app": "/w/app/.git", "/w/fix": "/w/app/.git" });
+    await mountRole(Chrome, { header: true }).idle();
+    const looks = gitLooks();
+    assert.deepEqual(looks[0], [
+      "git",
+      ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+      { cwd: "/w/app", on: null, timeout: 10_000 },
+    ]);
+    assert.equal(looks.length, 3);
+    const repo = JSON.stringify([null, "/w/app/.git"]);
+    assert.deepEqual(stub.state.shared[SPACE_REPOS_KEY], { app: repo, fix: repo });
+    const status = texts(mountRole(Status, {}).drawn!);
+    assert.ok(status.includes("2 agents here") && status.includes("· 1 needs you"), status.join(" | "));
+    assert.ok(
+      !texts(mountRole(Chrome, { footer: true }).drawn!)
+        .join(" ")
+        .includes("fix"),
+    );
+  });
+
+  it("is not looked for out of focus", async () => {
+    stub.state.shared[PROJECT_FOCUS_KEY] = null;
+    await mountRole(Chrome, { header: true }).idle();
+    assert.deepEqual(gitLooks(), []);
+  });
+
+  /** What is shared for the three spaces after the header looked, over what an earlier run shared. */
+  const sharedAfter = async (answer: () => { code: number; stdout: string; stderr: string }) => {
+    stub.state.shared[SPACE_REPOS_KEY] = { app: "old", fix: "old", site: "old" };
+    stub.state.panes = ["app", "fix", "site"].map((id) => ({ pane: `p-${id}`, tab: `tab-${id}`, cwd: `/w/${id}` }));
+    stub.state.execAnswer = answer;
+    await mountRole(Chrome, { header: true }).idle();
+    assert.equal(gitLooks().length, 3);
+    return stub.state.shared[SPACE_REPOS_KEY];
+  };
+
+  it("keeps what was known when git cannot start or cannot tell", async () => {
+    const old = { app: "old", fix: "old", site: "old" };
+    const cannotStart = () => {
+      throw new Error("not installed");
+    };
+    assert.deepEqual(await sharedAfter(cannotStart), old);
+    stub.reset();
+    stub.state.layout = LAYOUT;
+    stub.state.shared[PROJECT_FOCUS_KEY] = true;
+    stub.state.spaces = [space("app", "/w/app", true), space("fix", "/w/fix"), space("site", "/w/site")];
+    stub.state.agents = [agent("t2", "blocked", "fix"), agent("t3", "idle", "site")];
+    const unsafe = () => ({ code: 128, stdout: "", stderr: "fatal: detected dubious ownership in repository" });
+    assert.deepEqual(await sharedAfter(unsafe), old);
+  });
+
+  it("names no repository for a folder in none", async () => {
+    const none = () => ({ code: 128, stdout: "", stderr: "fatal: not a git repository" });
+    assert.deepEqual(await sharedAfter(none), {});
+  });
+
+  it("is told for an agent shown as a chat by the folder its terminal works in", async () => {
+    stub.state.shared["chat.panes"] = [["p-t2", "t2"]];
+    stub.state.panes = [{ pane: "p-t2", tab: "tab-fix", mod: "chat-view" }];
+    stub.state.agents = [agent("t1", "working", "app")];
+    stub.state.hcAnswer = ([, address]) => ({
+      code: 0,
+      stdout: JSON.stringify({ address, cwd: "/tmp", foreground: { cwd: "/w/tree" } }),
+      stderr: "",
+    });
+    gitSays({ "/w/app": "/w/app/.git", "/w/tree": "/w/app/.git" });
+    await mountRole(Chrome, { header: true }).idle();
+    const repo = JSON.stringify([null, "/w/app/.git"]);
+    assert.deepEqual(stub.state.shared[SPACE_REPOS_KEY], { app: repo, fix: repo });
+    assert.deepEqual(called("hc"), [[["get", "t2", "--json"]]]);
+  });
+
+  it("keeps what was known of a chat when the core does not say its folder", async () => {
+    const answers = [
+      { code: 1, stdout: "", stderr: "no such terminal" },
+      { code: 0, stdout: "not JSON", stderr: "" },
+      { code: 0, stdout: '{"cwd":"/tmp","foreground":null}', stderr: "" },
+    ];
+    for (const answer of answers) {
+      stub.state.shared["chat.panes"] = [["p-t2", "t2"]];
+      stub.state.shared[SPACE_REPOS_KEY] = { fix: "old" };
+      stub.state.panes = [{ pane: "p-t2", tab: "tab-fix", mod: "chat-view" }];
+      stub.state.agents = [];
+      stub.state.hcAnswer = () => answer;
+      gitSays({ "/w/app": "/w/app/.git" });
+      await mountRole(Chrome, { header: true }).idle();
+      const repo = JSON.stringify([null, "/w/app/.git"]);
+      assert.deepEqual(stub.state.shared[SPACE_REPOS_KEY], { app: repo, fix: "old" });
+    }
+  });
+
+  it("does not take one short answer of an old git for one repository", async () => {
+    const old = () => ({ code: 0, stdout: "--path-format=absolute\n.git\n", stderr: "" });
+    assert.deepEqual(await sharedAfter(old), {});
   });
 });
 
