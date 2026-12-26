@@ -481,6 +481,32 @@ describe("sending the helper to another machine", () => {
     assert.equal(fake.reads.length, 1);
   });
 
+  it("starts from the binary other runners found on this computer, asking and reading nothing", async () => {
+    const fake = fakeHost({ exec: () => ok("out") });
+    const found = {};
+    const run = () => createHelperRunners(fake.host, found).runnerFor(local).run(["x"], OPTIONS);
+    await run();
+    assert.equal(ranStdout(await run()), "out");
+    assert.deepEqual([fake.probes.length, fake.reads.length, fake.execs.length], [1, 1, 2]);
+    assert.equal(fake.execs[1]?.command, `${BINARIES}/${LINUX_X64}/reader-helper`);
+  });
+
+  it("looks for the binary again after one that could not be started", async () => {
+    let gone = true;
+    const fake = fakeHost({
+      exec: () => {
+        if (gone) throw new Error("spawn ENOENT");
+        return ok("out");
+      },
+    });
+    const found = {};
+    const run = () => createHelperRunners(fake.host, found).runnerFor(local).run([], OPTIONS);
+    assert.match(failedMessage(await run()), /ENOENT/);
+    gone = false;
+    assert.equal(ranStdout(await run()), "out");
+    assert.equal(fake.reads.length, 2);
+  });
+
   it("checks again instead of sending when another run's send finished after this run's check began", async () => {
     let first = true;
     let release = () => {};

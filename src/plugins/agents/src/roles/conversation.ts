@@ -30,7 +30,7 @@ import {
 } from "herdr";
 import { LogWriter } from "@herdr-ade/kernel";
 import { ownContext, startProgram, type ProgramCopy } from "@herdr-ade/view-program";
-import { createHelperRunners } from "#helper/runner.ts";
+import { createHelperRunners, type FoundHere } from "#helper/runner.ts";
 import { adapterChooser } from "#adapters/registry.ts";
 import { SystemClipboard } from "#adapters/clipboard.ts";
 import {
@@ -122,6 +122,9 @@ let sendKeyBound = false;
  * the shared composer reads where a terminal runs with no pane to ask.
  */
 let localHere: ReadonlySet<string> | undefined;
+
+/** Where the first chat pane found the reader helper on this computer, so that a later one asks for no system and CPU. */
+const helperHere: FoundHere = {};
 
 /** The machines last listed as running on this computer, as a list of their own; undefined until a listing answered. */
 const listedHere = (): readonly string[] | undefined => localHere && [...localHere];
@@ -285,7 +288,7 @@ export default class ChatView extends View {
       return;
     }
     const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
-    const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
+    const runners = createHelperRunners({ exec, hc, appHome, readTextFile }, helperHere);
     const link = linkSession({ hc, adapterFor: adapterChooser(runners, clock, exec), exec, clock });
     const images = linkImages({ runners, exec, writeTextFile, appHome, token: uniqueName, sleep: clock.sleep });
     const field = makeComposerField(fieldPlaceholder({ queueable: false, mode: "steer" }, "", ""), FIELD_MAX_ROWS);
