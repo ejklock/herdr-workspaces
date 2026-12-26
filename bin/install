@@ -101,7 +101,7 @@ check_layout() {
   check_layout_file "$layout_target" && check_layout_file "$earlier_layout"
 }
 
-# The sidebar's Files, Changes and Search view blocks, the tab bar and the panes' header each name one mod and Herdr has no fallback, so the choice is made at install; the Search block has no shipped mod and is left out without the editor, and the chat toggle block, the usage block and the chat host block are left out without the agents plugin. The chat toggle and chat host blocks take no room: the toggle hears the chat.toggle key and the chat buttons, and the chat host is the hidden copy of the chat view that sends a queued message when no chat pane is open; the chat view panes have no block: the toggle splits them into a tab. The panes' header is the agents plugin's pane-header, its clone of Herdr's pane header with the chat button, and Herdr's own pane without the plugin.
+# The sidebar's Files, Changes and Search view blocks, the tab bar and the panes' header each name one mod and Herdr has no fallback, so the choice is made at install; the Search block has no shipped mod and is left out without the editor, and the chat toggle block, the usage block and the chat host block are left out without the agents plugin. The chat toggle and chat host blocks take no room: the toggle hears the chat.toggle key and the chat buttons, and the chat host is the hidden copy of the chat view that sends a queued message when no chat pane is open; the chat view panes have no block: the toggle splits them into a tab. The panes' header is the agents plugin's pane-header, its clone of Herdr's pane header with the chat button, and Herdr's own pane without the plugin. The tab bar is the agents plugin's tab-bar, its clone of Herdr's tabs that names an agent shown as a chat, and Herdr's own tabs without the plugin; an auto-tabs folder in the app home wins over both.
 # Only the block's own "mod" value is rewritten; the anchor must match exactly once, and an unreadable
 # source counts as no match.
 source_layout="$repo/layouts/Workspaces.json"
@@ -173,6 +173,7 @@ copy_layout() {
     search_mod=editor-search
   fi
   tabs_mod="tabs"
+  if [ "$with_agents" = 1 ]; then tabs_mod=tab-bar; fi
   if [ -d "$home/mods/auto-tabs" ]; then tabs_mod=auto-tabs; fi
   header_mod=pane
   if [ "$with_agents" = 1 ]; then header_mod=pane-header; fi

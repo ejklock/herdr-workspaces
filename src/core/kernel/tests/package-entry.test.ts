@@ -7,11 +7,13 @@ const EXPORTS = new Set([
   "CHAT_PANES_SHARED",
   "LAST_FILES_SHARED",
   "LogWriter",
+  "agentTurnsOf",
   "joinedLastFiles",
   "lastFileOf",
   "localMachines",
   "machineToReach",
   "parseChatPanePairs",
+  "shownAgentStatus",
   "withLastFile",
   "withoutLastFile",
 ]);

@@ -2,6 +2,7 @@
 // Pure: it imports no Herdr and no kit (the session's and the app's types are type-only), so it runs under Node.
 import { Disclosure } from "#chat-view/rows.ts";
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
+import type { TurnsSeen } from "#chat/looked-turn.ts";
 import type { AgentRow, Status, StatusLists, TerminalProgram } from "#chat-view/state.ts";
 import {
   initialComposer,
@@ -77,6 +78,8 @@ export type AppSeen = {
   readonly agent: SeenAgent | undefined;
   /** The terminal's status, as its agent, else its pane, else the terminal list reports it. */
   readonly status: Status | undefined;
+  /** The turns of the terminal's agent, and whether the window is the active one. */
+  readonly turns: TurnsSeen;
   /** The machines that run on this computer, as last listed by any pane; undefined until a listing answered. */
   readonly local: readonly string[] | undefined;
 };
@@ -120,6 +123,8 @@ export type Model = {
   readonly terminal: string | undefined;
   /** The last reading of what the drawing shows of the app, without the branch and the machines, which are held apart. */
   readonly app: Omit<AppSeen, "branch" | "local">;
+  /** The turn of the agent the person looked at since this chat came to the front; undefined for none. */
+  readonly lookedTurn: number | undefined;
   /** The branch last read from a pane that showed the terminal, which a parked terminal keeps; null until one named it. */
   readonly branch: string | null;
   /** Whether the window runs on macOS, which says how the key held with Enter is written. */
@@ -233,13 +238,15 @@ export type AppMsg =
 
 /**
  * What the program asks of the app: the wait before the content's entrance, the agent programs Herdr knows, the machines
- * that run on this computer, and the chat toggle to turn this chat pane back into its terminal, which the command names
+ * that run on this computer, the mark on a turn the person looked at, and the chat toggle to turn this chat pane back into its terminal, which the command names
  * since the pane that has the focus when the click lands is not always this one.
  */
 export type AppCommand =
   | { readonly type: "app.enter" }
   | { readonly type: "app.programs" }
   | { readonly type: "app.machines" }
+  /** Marks a turn of the terminal's agent as looked at, for every client of its core. */
+  | { readonly type: "app.markSeen"; readonly terminal: string; readonly turn: number }
   | { readonly type: "app.backToTerminal"; readonly terminal: string };
 
 /** What reaches the root program. */
@@ -337,7 +344,17 @@ export const initialModel: Model = {
   keyboardLanding: undefined,
   disclosure: new Disclosure(),
   terminal: undefined,
-  app: { options: {}, theme: {}, zoom: 1, mono: "", row: undefined, agent: undefined, status: undefined },
+  app: {
+    options: {},
+    theme: {},
+    zoom: 1,
+    mono: "",
+    row: undefined,
+    agent: undefined,
+    status: undefined,
+    turns: { active: false, turn: undefined, seen: undefined },
+  },
+  lookedTurn: undefined,
   branch: null,
   macOS: false,
   laidOut: false,

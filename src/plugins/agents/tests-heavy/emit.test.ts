@@ -26,6 +26,7 @@ const mods: Record<string, string> = {
   "chat-view": "chat-view",
   usage: "usage",
   "pane-header": "pane-header",
+  "tab-bar": "tab-bar",
 };
 // What Herdr's mod runtime provides: the only imports a bundle keeps.
 const HOST_MODULES = new Set(["herdr", "gpui-kit", "gpui-base"]);

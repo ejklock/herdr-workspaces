@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   chatStateOf,
+  programOf,
   statusOfTerminal,
   type AgentRow,
   type PaneRow,
@@ -45,7 +46,13 @@ const stateOf = (
   agents: readonly AgentRow[],
   terminals: readonly TerminalRow[],
   agentPrograms: readonly string[] = [],
-) => chatStateOf({ terminal: shown, agents, terminals, agentPrograms: new Set(agentPrograms) });
+) =>
+  chatStateOf({
+    terminal: shown,
+    agents,
+    terminals: terminals.map((row) => ({ ...row, program: programOf(row) })),
+    agentPrograms: new Set(agentPrograms),
+  });
 
 const NO_AGENT = { kind: "no-agent", headline: "No agent in this pane", action: "Terminal" };
 const HINT = "Start or /resume the session once the chat's session hook is installed to link it.";
@@ -55,6 +62,7 @@ describe("the state a chat view shows for the terminal its props name", () => {
     assert.deepEqual(stateOf("t3", [agent()], [claudeTerminal()]), {
       kind: "unlinked",
       program: "Claude Code",
+      icon: undefined,
       status: "working",
       headline: "No conversation linked",
       hint: HINT,
@@ -106,11 +114,22 @@ describe("the state a chat view shows for an agent that sends no status report",
     assert.deepEqual(state, {
       kind: "unlinked",
       program: "Claude Code",
+      icon: undefined,
       status: "idle",
       headline: "No conversation linked",
       hint: HINT,
       action: "Terminal",
     });
+  });
+
+  it("carries the icon the terminal list has for the program, whether or not its agent reports", () => {
+    const icon = { path: "icons/claude.svg", tint: false };
+    const row = claudeTerminal();
+    const listed = { ...row, program: { ...(row.program as object), icon: icon.path, tint: icon.tint } };
+    for (const agents of [[], [agent()]]) {
+      const state = stateOf("t3", agents, [listed]);
+      assert.deepEqual(state.kind === "unlinked" ? state.icon : state.kind, icon);
+    }
   });
 
   it("carries no status when the terminal's status is not one an agent reports", () => {
@@ -153,6 +172,7 @@ describe("the state a chat view shows for an agent on a workspace core or anothe
     assert.deepEqual(state, {
       kind: "unlinked",
       program: "Claude Code",
+      icon: undefined,
       status: "working",
       headline: "No conversation linked",
       hint: HINT,

@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["src/tab-bar/**/*.ts", "src/mods/tab-bar/**/*.ts"]
+}

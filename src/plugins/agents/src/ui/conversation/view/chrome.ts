@@ -9,6 +9,7 @@ import type { SessionState } from "#chat-view/session.ts";
 import type { ChatState, Status } from "#chat-view/state.ts";
 import type { ColumnWidth } from "#kernel/options.ts";
 import type { Model, Msg } from "#ui/conversation/model.ts";
+import { drawProgramIcon, type ProgramIcon } from "#ui/program-icon.ts";
 
 /** The space between the chat's sides and what it draws. */
 export const SIDE_PADDING = 16;
@@ -21,6 +22,7 @@ const LABEL_TEXT = 12;
 const BUTTON_HEIGHT = 28;
 const JUMP_HEIGHT = 32;
 const JUMP_BOTTOM = 16;
+const ROBOT: ProgramIcon = { path: "mods/chat-view/bot.svg", tint: true };
 const FINDING_HEADLINE = "Finding the conversation…";
 
 type Unlinked = Extract<ChatState, { kind: "unlinked" }>;
@@ -186,12 +188,12 @@ export function drawLatest({ palette, send }: ChromeEnv, { scroll }: Pick<Model,
     );
 }
 
-/** The agent's name, with its status when it reports one. */
-function agentRow({ status, program }: Unlinked, palette: Palette): Element {
+/** The agent's icon and name, with its status when it reports one; a robot stands for a program Herdr has no icon for. */
+function agentRow({ status, program, icon }: Unlinked, palette: Palette): Element {
   const row = h_flex()
     .items_center()
     .gap(8)
-    .child(svg("mods/chat-view/bot.svg").size(16).text_color(palette.get("muted")));
+    .child(drawProgramIcon(icon ?? ROBOT, 16, palette.get("muted")));
   if (status !== undefined) row.child(statusDot(status, palette));
   row.child(div().text_size(BODY_TEXT).font_medium().child(program));
   if (status !== undefined) row.child(div().text_size(LABEL_TEXT).text_color(palette.get("dim")).child(status));

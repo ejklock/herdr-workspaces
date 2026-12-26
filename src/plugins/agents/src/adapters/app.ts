@@ -13,7 +13,7 @@ export type AppDeps = {
   readonly sleep: (ms: number) => Promise<void>;
   /** The agent programs in Herdr's program table. */
   readonly knownAgents: () => Promise<readonly { readonly key: string }[]>;
-  readonly hc: (args: string[]) => Promise<{ readonly code: number; readonly stdout: string }>;
+  readonly hc: (args: string[]) => Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }>;
   /** Keeps the machines that run on this computer where what is outside the program reads them. */
   readonly keepLocal: (local: ReadonlySet<string>) => void;
   /** Asks for the draw whose reading of the app takes the machines just kept. */
@@ -67,6 +67,10 @@ export function appAdapters(deps: AppDeps): Adapters<AppCommand, Msg> {
         // A chat that cannot be asked takes the machines at its next draw.
       }
       return toApp({ type: "machines" });
+    },
+    "app.markSeen": async ({ terminal, turn }) => {
+      const { code, stderr } = await deps.hc(["label", terminal, `herdr.seen=${turn}`]);
+      if (code !== 0) throw new Error(`hc label ended with ${code}: ${stderr.trim()}`);
     },
     "app.backToTerminal": ({ terminal }) => {
       deps.run(backCommand(terminal));

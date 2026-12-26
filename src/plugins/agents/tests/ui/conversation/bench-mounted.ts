@@ -76,6 +76,7 @@ export const {
   knownPrograms,
   appSettings,
   terminals,
+  shownWindow,
 } = await import("./bench-herdr.ts");
 export { drawingSends, keyboard };
 export const { links } = await import("./bench-session-link.ts");

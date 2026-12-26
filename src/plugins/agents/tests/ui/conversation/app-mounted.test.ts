@@ -13,13 +13,16 @@ import {
   drawnOnce,
   drawnUntil,
   knownPrograms,
+  hcCalls,
   layOut,
   listedAgents,
   listedPanes,
   listTerminals,
   program,
   resetBench,
+  shownWindow,
   terminals,
+  start,
   transcript,
 } from "./bench-mounted.ts";
 import {
@@ -47,10 +50,14 @@ const { appSeen } = terminalReads({
   settings: host.settings,
   layoutOptions: host.layoutOptions,
   theme: host.theme,
+  window: host.window,
   local: () => undefined,
 });
 
 afterEach(resetBench);
+
+/** How long a chat takes to see that it left the screen. */
+const NOTICED_MS = 400;
 
 /** How long the draws a change asks for are counted. */
 const WATCHED_MS = 600;
@@ -242,6 +249,111 @@ describe("the agent programs the app knows", () => {
     assert.ok(says(drawn(chat.view, chat.cx), "Setting Up"));
   });
 });
+
+/** The turns the chat marked as looked at, in the order it did. */
+const marked = (): string[][] => hcCalls.filter((call) => call[0] === "label");
+
+/** Says how many turns the agent of the terminal finished and which one the core has as looked at. */
+function turnsOf(terminal: string, turn: number, seen: number): void {
+  listTerminals([terminal], "done", turn);
+  const [row] = terminals() as { labels?: unknown }[];
+  assert.ok(row !== undefined);
+  row.labels = { "herdr.seen": String(seen) };
+}
+
+describe("a turn that ends while its chat is drawn", () => {
+  it("is marked as looked at once, by the label every client shares, while the window is in front", async () => {
+    const chat = await openChat();
+    shownWindow.active = true;
+    turnsOf(chat.terminal, 4, 3);
+    await frame(chat);
+    await quiet(chat);
+    await frame(chat);
+    assert.deepEqual(marked(), [["label", chat.terminal, "herdr.seen=4"]]);
+    turnsOf(chat.terminal, 5, 4);
+    await frame(chat);
+    await quiet(chat);
+    assert.deepEqual(marked().slice(1), [["label", chat.terminal, "herdr.seen=5"]]);
+  });
+
+  it("is marked by a chat opened over it, as each is after the app starts again", async () => {
+    const terminal = freshTerminal();
+    shownWindow.active = true;
+    turnsOf(terminal, 4, 3);
+    transcript.lines = longTranscript(2);
+    const chat = await opened(begin(terminal));
+    await quiet(chat);
+    assert.deepEqual(marked(), [["label", terminal, "herdr.seen=4"]]);
+  });
+
+  it("is not marked by a pane opened for one of the agent's sub-agents", async () => {
+    const terminal = freshTerminal();
+    shownWindow.active = true;
+    turnsOf(terminal, 4, 3);
+    transcript.lines = longTranscript(2);
+    const { view, cx } = start({ terminal, subAgent: "call-1" });
+    layOut(view, cx);
+    await drawnFor(view, cx, 5);
+    assert.deepEqual(marked(), []);
+  });
+
+  it("is marked once however many times the core refuses it, until the chat is shown again", async () => {
+    program.answers = (args) => (args[0] === "label" ? { code: 1, stdout: "", stderr: "gone" } : undefined);
+    const chat = await openChat();
+    shownWindow.active = true;
+    turnsOf(chat.terminal, 4, 3);
+    for (let draw = 0; draw < 4; draw += 1) await frame(chat);
+    await quiet(chat);
+    assert.equal(marked().length, 1);
+    shownWindow.visible = false;
+    await new Promise((resolve) => setTimeout(resolve, NOTICED_MS));
+    shownWindow.visible = true;
+    await frame(chat);
+    await quiet(chat);
+    assert.equal(marked().length, 2);
+  });
+
+  it("is left as news while another window is in front, and marked once this one is", async () => {
+    const chat = await openChat();
+    turnsOf(chat.terminal, 4, 3);
+    await frame(chat);
+    await quiet(chat);
+    assert.deepEqual(marked(), []);
+    shownWindow.active = true;
+    await frame(chat);
+    await quiet(chat);
+    assert.deepEqual(marked(), [["label", chat.terminal, "herdr.seen=4"]]);
+  });
+});
+
+describe("the agent named while no conversation is linked", () => {
+  /** Draws a chat with no conversation over a program with that icon, and gives the pictures of its lines. */
+  async function pictures(icon: string | null): Promise<string[]> {
+    const terminal = freshTerminal();
+    listTerminals([terminal]);
+    const [row] = terminals() as { program: unknown }[];
+    assert.ok(row !== undefined);
+    row.program = { name: "Setting Up", key: "setup", agent: true, icon, tint: false };
+    const chat = begin(terminal);
+    await drawnUntil(chat.view, chat.cx, () => says(drawn(chat.view, chat.cx), "Setting Up"));
+    return picturesOf(drawn(chat.view, chat.cx));
+  }
+
+  it("has its own icon", async () => {
+    assert.ok((await pictures("icons/setup.svg")).includes("icons/setup.svg"));
+  });
+
+  it("has the robot when Herdr knows no icon for its program", async () => {
+    assert.ok((await pictures(null)).includes("mods/chat-view/bot.svg"));
+  });
+});
+
+/** The path of every icon and picture under an element. */
+function picturesOf(node: ElementNode | string): string[] {
+  if (typeof node === "string") return [];
+  const own = node.tag === "svg" || node.tag === "image" ? [String(node.args?.[0])] : [];
+  return [...own, ...node.children.flatMap(picturesOf)];
+}
 
 describe("the machines that run on this computer", () => {
   it("are those last read for a second chat, before its own listing answers", async () => {

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copies this plugin's built chat, chat-view, usage and pane-header mods from build/agents/mods at the repository root
+# Copies this plugin's built chat, chat-view, usage, pane-header and tab-bar mods from build/agents/mods at the repository root
 # into a Herdr app home, each mod's bundle as its folder's one main.js; bin/plugin/install-files at the repository root
 # does the copy and says what it refuses. Rerun after each build.
 # It also copies the reader helper the plugin sends to the agent's machine: each binary under
@@ -209,11 +209,12 @@ verify_helper "$home_arg" || exit 1
 
 sh "$root/bin/plugin/install-files" "$plugin" --offer-check \
   --from "$root/build/agents/mods" \
-  --built "chat/main.js chat-view/main.js usage/main.js pane-header/main.js" \
+  --built "chat/main.js chat-view/main.js usage/main.js pane-header/main.js tab-bar/main.js" \
   --mod "chat" \
   --mod "chat-view" \
   --mod "usage" \
   --mod "pane-header" \
+  --mod "tab-bar" \
   -- "$@"
 
 if [ "$check_only" = 1 ]; then exit 0; fi
