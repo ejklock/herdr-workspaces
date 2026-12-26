@@ -29,6 +29,19 @@ export type ToggleSidebarCommand = { readonly type: "toggleSidebar" };
 /** Puts a space in focus, with the file last open in it; no space means the one the window shows. */
 export type FocusSpaceCommand = { readonly type: "focusSpace"; readonly space?: string };
 
+/**
+ * Closes a popup's overlay and then does what was chosen in it: runs a Herdr action, opens another overlay or puts a space in
+ * focus. It is one command because Herdr may end the view inside the close, which would drop a command that came after it in
+ * the list.
+ */
+export type CloseThenCommand = {
+  readonly type: "closeThen";
+  /** The id of the overlay to close. */
+  readonly id: string;
+  /** What was chosen, done once the overlay is closed. */
+  readonly action: RunCommand | OpenOverlayCommand | FocusSpaceCommand;
+};
+
 /** Reads the store file when the followed store holds no workspace yet, and answers with the store to make a space against. */
 export type SettleStoreCommand = { readonly type: "settleStore"; readonly store: Store; readonly path: string };
 

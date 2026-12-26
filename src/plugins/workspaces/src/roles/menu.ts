@@ -3,9 +3,9 @@
 // functions and its commands run through the host interpreter.
 import { appHome, home, keys, panes, shared, spaces, terminals, theme, window } from "herdr";
 import { programDelegate, startProgram, type Adapters } from "@herdr-ade/view-program";
+import { closeThenAdapter } from "#adapters/close-then.ts";
 import { roleWarning, runHost } from "#adapters/host.ts";
 import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
-import { focusSpaceAdapter } from "#adapters/project-focus.ts";
 import { settleStore } from "#adapters/settle-store.ts";
 import { changeStoreFile, storeFile } from "#adapters/store-file.ts";
 import { followStoreFile } from "#adapters/store-source.ts";
@@ -50,7 +50,7 @@ function placeOf(spaceId: string): Place | undefined {
 const reads: MenuReads = {
   theme: () => theme() as Theme,
   activeId: () => shared(ACTIVE_KEY),
-  spaces: () => spaces().map((s) => ({ id: s.id, name: s.name, machine: s.machine })),
+  spaces: () => spaces().map((s) => ({ id: s.id, machine: s.machine })),
   terminals: () => terminals().map(terminalFacts),
   inTab: (pane) => panes().some((p) => p.pane === pane),
   shortcuts: () =>
@@ -110,14 +110,7 @@ async function clearSpaceLabel(terminal: string): Promise<string | undefined> {
 
 const adapters: Adapters<MenuCommand, MenuMsg> = {
   ...hostAdapters,
-  // Herdr may end the view inside the close, so the action follows it in the same call, not as a command of its own.
-  closeThen: (command) => {
-    hostAdapters.closeOverlay({ type: "closeOverlay", id: command.id });
-    const { action } = command;
-    if (action.type === "run") hostAdapters.run(action);
-    else if (action.type === "openOverlay") hostAdapters.openOverlay(action);
-    else focusSpaceAdapter(action);
-  },
+  closeThen: closeThenAdapter,
   notifyError: (command) => {
     runHost({ verb: "notify", notice: { title: command.title, body: command.body, level: "error" } });
   },

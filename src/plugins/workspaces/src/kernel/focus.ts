@@ -11,9 +11,6 @@ export const PROJECT_FOCUS_KEY = "workspaces.project-focus";
  */
 export const FOCUS_COMMAND = "focus-space";
 
-/** The menu that lists the projects the focus can move to, by the `tab` its popup is opened with. */
-export const PROJECTS_MENU = "projects";
-
 /**
  * The space in focus. It is always the one the window shows, so the files, the changes and the tabs, which follow that
  * space, never disagree with it.

@@ -1,5 +1,5 @@
 // What a message does to the window chrome's model, and the commands it asks for. Pure: no Herdr, no kit.
-import { FOCUS_COMMAND, PROJECTS_MENU, PROJECT_FOCUS_KEY, type NeedsElsewhere } from "#kernel/focus.ts";
+import { FOCUS_COMMAND, PROJECT_FOCUS_KEY, type NeedsElsewhere } from "#kernel/focus.ts";
 import {
   SPACES_VIEW,
   WINDOW_SPACE_KEY,
@@ -132,6 +132,10 @@ const PLAIN_CLICKS = {
   settingsOpened: { type: "run", name: "app.settings" },
   machineAddOpened: { type: "run", name: "mod.open", args: { name: "machine-add" } },
   focusLeft: LEAVE_FOCUS,
+  projectsOpened: {
+    type: "openOverlay",
+    spec: { mod: "workspaces", kind: "popup", width: 300, height: 400, props: { role: "projects" } },
+  },
 } satisfies Record<string, ChromeCommand>;
 
 /** What a click asks of Herdr. */
@@ -147,19 +151,6 @@ function clickCommands(model: ChromeModel, msg: ClickMsg): readonly ChromeComman
             width: 260,
             height: switcherHeight(model.store),
             props: { role: "switcher" },
-          },
-        },
-      ];
-    case "projectsOpened":
-      return [
-        {
-          type: "openOverlay",
-          spec: {
-            mod: "workspaces",
-            kind: "popup",
-            width: 240,
-            height: 360,
-            props: { role: "menu", tab: PROJECTS_MENU, target: { id: msg.id } },
           },
         },
       ];

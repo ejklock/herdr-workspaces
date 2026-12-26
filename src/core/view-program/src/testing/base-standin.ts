@@ -72,6 +72,9 @@ export const VirtualListScrollHandle = {
   },
 };
 
+/** The handle of a plain scroll area, recorded as a virtual list's is; its rows have no alignment to choose, so each scroll is "top". */
+export const ScrollHandle = VirtualListScrollHandle;
+
 /**
  * The scroll handles the stand-in made since the last `forgetScrollHandles`, in the order they were made.
  *
