@@ -10,6 +10,8 @@ An `editor` mod for the Herdr desktop app: a pane that shows one text file, from
 - `editor-diff`: a side-by-side diff pane of one file, HEAD against the working tree, or a file shown read-only at a match with the match highlighted.
 - `editor-search`: the left sidebar's Search view: it searches the folder the Files view shows with ripgrep (`rg`, which must be installed on the machine the space lives on) as you type, with match case, whole word and regular expression toggles and include and exclude globs, lists the matches by file, and opens a clicked match in `editor-diff`. With `--without editor` the installed layout has no Search block.
 
+The Files, Changes and Search views show the folder of the pane in focus. For an agent shown as a chat it is the one its chat shares under `chat.folders`, where the agent works; until the chat has shared one, it is the folder its terminal was opened in, which is all Herdr's list of terminals knows (`src/kernel/focused-place.ts`).
+
 ## Safety
 
 - A save writes with `writeTextFile(target, text, expected)`, where `expected` is the text last read or saved. A file changed on disk is never overwritten silently: the pane shows a conflict bar with Reload and Overwrite.

@@ -32,6 +32,7 @@ import { LogWriter } from "@herdr-ade/kernel";
 import { ownContext, startProgram, type ProgramCopy } from "@herdr-ade/view-program";
 import { createHelperRunners, type FoundHere } from "#helper/runner.ts";
 import { adapterChooser } from "#adapters/registry.ts";
+import { folderTeller } from "#adapters/chat-folders.ts";
 import { SystemClipboard } from "#adapters/clipboard.ts";
 import {
   composerAdapters,
@@ -289,7 +290,13 @@ export default class ChatView extends View {
     }
     const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
     const runners = createHelperRunners({ exec, hc, appHome, readTextFile }, helperHere);
-    const link = linkSession({ hc, adapterFor: adapterChooser(runners, clock, exec), exec, clock });
+    const worksIn = folderTeller({
+      shared: sharedValue,
+      setShared,
+      terminals: reads.rows,
+      report: (message) => log.write("chat-view", message),
+    });
+    const link = linkSession({ hc, adapterFor: adapterChooser(runners, clock, exec), exec, clock, worksIn });
     const images = linkImages({ runners, exec, writeTextFile, appHome, token: uniqueName, sleep: clock.sleep });
     const field = makeComposerField(fieldPlaceholder({ queueable: false, mode: "steer" }, "", ""), FIELD_MAX_ROWS);
     const macOS = window()?.platform === "macos";

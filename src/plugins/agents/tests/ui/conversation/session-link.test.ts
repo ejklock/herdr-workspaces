@@ -37,6 +37,7 @@ function failingLink(adapterFor: () => SessionAdapter | undefined = () => adapte
     adapterFor,
     exec,
     clock,
+    worksIn: () => undefined,
   });
 }
 
@@ -169,6 +170,7 @@ describe("the command that tells the session what the chat sees", () => {
       }),
       exec,
       clock,
+      worksIn: () => undefined,
     });
     const { observe: tell } = conversationAdapters(link);
     tell({ type: "observe", shown, open: ["t1"] });

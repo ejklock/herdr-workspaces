@@ -6,6 +6,7 @@
 // The proofs' clock is the test's: only `Date` is mocked, and the timers that drive the looks stay real.
 import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
+import { CHAT_FOLDERS_SHARED, parseChatFolders } from "@herdr-ade/kernel";
 import { findNode } from "@herdr-ade/view-program/testing";
 import {
   drawn,
@@ -46,11 +47,7 @@ const chatPane = (pane: string) => ({ pane, terminal: null, tab: "tab", mod: "ch
 const claims = (): Record<string, string> => (sharedValues.get(CLAIMS) ?? {}) as Record<string, string>;
 
 /** The claims of every write so far, in order. */
-const written = (): unknown[] =>
-  sharedWrites.map(({ key, value }) => {
-    assert.equal(key, CLAIMS);
-    return value;
-  });
+const written = (): unknown[] => sharedWrites.flatMap(({ key, value }) => (key === CLAIMS ? [value] : []));
 
 /** The token that claims the pane; fails while none does. */
 function holder(pane: string): string {
@@ -89,6 +86,20 @@ function clickChat(chat: Chat): void {
   const root = findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "chat-root");
   handlerOf(root, "on_mouse_down")({}, chat.cx);
 }
+
+describe("what a chat shares of where its agent works", () => {
+  it("is the folder Herdr told, for each terminal shown, written once while no agent moves", async () => {
+    const copy = twoCopies("p1", "p2");
+    const both = [copy(0), copy(1)];
+    for (const { view, cx } of both) layOut(view, cx);
+    await looked(...both);
+    await looked(...both);
+    const told = sharedWrites.filter(({ key }) => key === CHAT_FOLDERS_SHARED);
+    assert.equal(told.length, 2);
+    const folders = parseChatFolders(sharedValues.get(CHAT_FOLDERS_SHARED));
+    assert.deepEqual([...folders.values()], ["/work", "/work"]);
+  });
+});
 
 describe("the pane each copy of the chat claims", () => {
   it("is its own for each of two copies on two panes, with one write per change and none on a look that changes nothing", async () => {

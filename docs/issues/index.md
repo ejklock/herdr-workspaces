@@ -99,3 +99,4 @@
 * [0092 — A project in focus lists the agents of its worktrees](0092-a-project-in-focus-lists-the-agents-of-its-worktrees.md) - closed
 * [0093 — An agent shown as a chat keeps its icon, title and spinner](0093-an-agent-shown-as-a-chat-keeps-its-icon-title-and-spinner.md) - closed
 * [0094 — The card of an agent shown as a chat follows what the person saw](0094-the-card-of-an-agent-shown-as-a-chat-follows-what-the-person-saw.md) - closed
+* [0095 — Files, Changes and Search follow the agent shown as a chat](0095-files-changes-and-search-follow-the-agent-shown-as-a-chat.md) - closed

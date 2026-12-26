@@ -3,6 +3,7 @@
 // | Case                    | Scenario                                                          | Asserts                                                     |
 // | a terminal pane         | it has the focus                                                  | the pane, the focus and the space as Herdr gives them; no terminal read |
 // | a chat pane             | paired with a terminal, on this computer and on another machine   | reads as that terminal: its address and folder, no mod      |
+// | a chat whose agent moved | the chat told the folder its agent works in, not the one the shell was opened in | reads the folder told, in focus and beside an editor; another terminal's counts for nothing |
 // | a chat with no terminal | its terminal closed, has no folder, or the shared value is broken | stays a mod pane                                            |
 // | a mod pane              | a folder in its tab, only in another tab of the space, only in another space | the space's folder is the nearest; else the one Herdr keeps |
 // | nothing                 | no focus and no space                                             | nothing                                                     |
@@ -27,6 +28,7 @@ const reads = (over: Partial<PlaceReads>): PlaceReads => ({
   panes: [],
   spaces: [OTHER, SPACE],
   chatPanes: undefined,
+  chatFolders: undefined,
   terminals: () => [],
   ...over,
 });
@@ -69,8 +71,32 @@ describe("a chat pane with the focus", () => {
     });
   }
 
+  /** The chat of a terminal opened in /home, with what the chats told of where their agents work. */
+  const placeWith = (chatFolders: unknown, cwd: string | null = "/home") =>
+    focusedPlace(
+      reads({
+        focus: on("c1"),
+        panes: [chat],
+        chatPanes: [["c1", "box/7"]],
+        chatFolders,
+        terminals: () => [{ address: "box/7", cwd }],
+      }),
+    );
+
+  it("reads the folder its agent works in, not the one the terminal was opened in", () => {
+    const got = placeWith([["box/7", "/home/project"]]);
+    assert.deepEqual(got.focus, { space: "A", pane: "c1", terminal: "box/7", cwd: "/home/project" });
+    assert.deepEqual(got.pane, { pane: "c1", cwd: "/home/project" });
+    assert.equal(placeWith([["box/7", "/home/project"]], null).pane?.cwd, "/home/project");
+  });
+
+  it("reads the terminal's own folder while no folder was told for it", () => {
+    for (const told of [undefined, "box/7", [["7", "/other"]], [["box/7", ""]], [["box/7", 4]]])
+      assert.equal(placeWith(told).pane?.cwd, "/home", JSON.stringify(told));
+  });
+
   const unpaired: [string, Partial<PlaceReads>][] = [
-    ["its terminal closed", { chatPanes: [["c1", "7"]], terminals: () => [] }],
+    ["its terminal closed", { chatPanes: [["c1", "7"]], chatFolders: [["7", "/project"]], terminals: () => [] }],
     ["its terminal has no folder", { chatPanes: [["c1", "7"]], terminals: () => [{ address: "7", cwd: null }] }],
     ["no pair names it", { chatPanes: [["c2", "7"]], terminals: () => [{ address: "7", cwd: "/project" }] }],
     ["the shared value is no list", { chatPanes: "c1", terminals: () => [{ address: "7", cwd: "/project" }] }],
@@ -102,6 +128,8 @@ describe("another mod's pane with the focus", () => {
     const panes = [editor, { pane: "c1", mod: "chat-view", tab: "t1" }];
     const terminals = () => [{ address: "7", cwd: "/project" }];
     assert.equal(folderWith({ panes, chatPanes: [["c1", "7"]], terminals }), "/project");
+    const chatFolders = [["7", "/project/worktree"]];
+    assert.equal(folderWith({ panes, chatPanes: [["c1", "7"]], chatFolders, terminals }), "/project/worktree");
   });
 
   it("keeps the space's own folder when no pane of the space has one", () => {

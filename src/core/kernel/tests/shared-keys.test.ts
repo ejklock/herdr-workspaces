@@ -1,11 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  CHAT_FOLDERS_SHARED,
   CHAT_PANES_SHARED,
   LAST_FILES_SHARED,
   joinedLastFiles,
   lastFileOf,
+  parseChatFolders,
   parseChatPanePairs,
+  withChatFolder,
   withLastFile,
   withoutLastFile,
 } from "@herdr-ade/kernel";
@@ -64,6 +67,47 @@ describe("the shared key that lists the chat panes", () => {
         ["p1", "t1"],
       ],
     );
+  });
+});
+
+describe("the shared key that lists where the agent behind each chat works", () => {
+  const every = () => true;
+
+  it("is the name the chat view writes and the editor's sidebar views read", () => {
+    assert.equal(CHAT_FOLDERS_SHARED, "chat.folders");
+  });
+
+  it("gives back the folder of each terminal, the last one told", () => {
+    const one = withChatFolder(undefined, "t1", "/a", every);
+    const two = withChatFolder(one, "box/t1", "/b", every);
+    const moved = withChatFolder(two, "t1", "/c", every);
+    assert.deepEqual([...parseChatFolders(moved)].sort(), [
+      ["box/t1", "/b"],
+      ["t1", "/c"],
+    ]);
+  });
+
+  it("changes nothing for a folder already told", () => {
+    assert.equal(withChatFolder([["t1", "/a"]], "t1", "/a", every), undefined);
+  });
+
+  it("forgets the terminals that are closed as another folder is told", () => {
+    const value = [
+      ["gone", "/x"],
+      ["t2", "/b"],
+    ];
+    assert.deepEqual(
+      withChatFolder(value, "t1", "/a", (terminal) => terminal === "t2"),
+      [
+        ["t2", "/b"],
+        ["t1", "/a"],
+      ],
+    );
+  });
+
+  it("reads none from a value that is no list, and drops each entry that is not two texts", () => {
+    for (const value of [undefined, null, 3, "t1", {}, { t1: "/a" }]) assert.equal(parseChatFolders(value).size, 0);
+    assert.deepEqual([...parseChatFolders([["t1"], ["t2", 4], null, ["t3", "/c"]])], [["t3", "/c"]]);
   });
 });
 

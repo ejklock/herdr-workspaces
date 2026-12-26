@@ -40,6 +40,7 @@
 #   remove-before.png           a terminal in a tab of its own, before "Remove from space"
 #   remove-menu.png             its pane's menu
 #   remove-after.png            after "Remove from space": its tab gone, the terminal under Unplaced
+#   chat-files.png              the Files view of an agent shown as a chat, its shell opened in another folder
 # Each of these is a check of the run's report (/out/report.md) that fails with its message and the shot it left; a check that
 # waits on another is skipped when it fails. The run fails when
 #   - the window reports errors at the end,
@@ -73,6 +74,7 @@
 #     another sidebar than the first one (an agent shown as a chat goes missing); or the button starts a third,
 #   - a time over an hour in an agent's card draws over the line below it,
 #   - "Remove from space" leaves the terminal in a pane, ends it, or keeps its space label,
+#   - the Files view of an agent shown as a chat lists the folder its shell was opened in, not the one the agent works in,
 # The dark shots are set up by writing settings.json, never by Settings > Look: a Settings dialog opened after an outside
 # write of settings.json took no click and did not close (seen twice on Herdr 0.1.21; the cause is not proven).
 #   - the harness's own setup breaks (no X display, the layout or the agents plugin does not install or load, the app does
@@ -110,6 +112,9 @@ BAR_PIXELS=40
 # and on the menu's card style row, under its heading.
 CARD_POINT=(134 577)
 AWAY_POINT=(900 500)
+# The sidebar's Files view button, and the first row of the editor's Files view.
+FILES_BUTTON=(186 77)
+FIRST_FILE=(70 173)
 MENU_BUTTON=(245 495)
 CHAT_ACTION=(201 577)
 STYLE_ROW=(298 643)
@@ -1195,6 +1200,46 @@ echo "time: $ticked pixels of the time differ, and $over of the line below it"
   return 0
 }
 unit "a time over an hour stays on its line in the agent's card" --needs "the focus outlives a restart of the window" check_time_over_an_hour
+
+# shared_holds <expression>: true when the JavaScript expression holds for the window's shared values `s`.
+# shellcheck disable=SC2329 # called through wait_for
+shared_holds() {
+  node -e 'const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit(eval(process.argv[2]) ? 0 : 1)' "$HERDR_APP_HOME/shared.json" "$1"
+}
+
+check_chat_files() {
+
+# --- The Files view of an agent shown as a chat lists the folder the agent works in, not the one its shell was opened in. Each
+# folder holds one file, so the only row says which is listed, and a click on it opens that file. The editor is installed only
+# here: its views take the place of Herdr's own in the sidebar.
+local term answer
+mkdir -p /tmp/opened-here /work-fix/only
+printf 'wrong\n' > /tmp/opened-here/wrong.txt
+printf 'right\n' > /work-fix/only/right.txt
+sh "$COPY/bin/install" "$HERDR_APP_HOME" > /tmp/install-editor.log 2>&1 || { tail -20 /tmp/install-editor.log >&2; harness_fails "the editor did not install"; }
+app_do layout.switch '{"name":"Workspaces"}' > /dev/null
+wait_for "the Workspaces layout with the editor" 30 status_is 's.layout === "Workspaces" && s.errors.length === 0' || harness_fails "the layout did not load with the editor"
+answer=$(app_do space.new '{"name":"moved","folder":"/tmp/opened-here"}' 2>&1)
+term=$(echo "$answer" | field terminal)
+[ -n "$term" ] || harness_fails "space.new answered no terminal: $answer"
+wait_for "the space of the moved agent" 20 status_is "s.space !== \"$FIRST_SPACE\"" || harness_fails "no space for the moved agent"
+sleep 2
+hc send "$term" -- "cd /work-fix/only && exec /tmp/claude-asks-here" > /dev/null 2>&1 || harness_fails "the agent's command was not typed"
+wait_for "the agent to run" 60 bash -c "hc get $term --json | grep -q '\"name\": *\"claude\"'" || harness_fails "no agent runs in $term"
+app_do chat.toggle > /dev/null 2>&1
+# The probe that lists the panes ended with the restart above, so the pairs the toggle shares tell that the chat is open.
+wait_for "a chat pane in the place of $term" 20 shared_holds "s['chat.panes']?.some(([, t]) => t === '$term')" || harness_fails "the chat did not open"
+wait_for "the chat to share its agent's folder" 20 shared_holds "s['chat.folders']?.some(([t, f]) => t === '$term' && f === '/work-fix/only')" || fails "the chat shared $(node -p 'JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))["chat.folders"])' "$HERDR_APP_HOME/shared.json"), not the folder of $term's agent"
+click_at "${FILES_BUTTON[@]}"
+point "${AWAY_POINT[@]}"
+sleep 3
+shot chat-files "the files of an agent shown as a chat, its shell opened in another folder"
+click_at "${FIRST_FILE[@]}"
+wait_for "the file to open" 15 shared_holds "Object.values(s['editor.last-files'] ?? {}).length > 0" || fails "a click on the first file opened none"
+shared_holds "Object.values(s['editor.last-files'] ?? {}).some(({ path }) => path === '/work-fix/only/right.txt')" || fails "the Files view lists $(node -p 'Object.values(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))["editor.last-files"] ?? {}).map(f => f.path).join()' "$HERDR_APP_HOME/shared.json"), not the folder the agent works in"
+  return 0
+}
+unit "the Files view of an agent shown as a chat lists the folder the agent works in" --needs "in focus the agents of the project's worktrees are listed too, and a click shows their space" check_chat_files
 
 check_no_errors() {
 

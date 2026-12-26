@@ -51,6 +51,8 @@ export type SessionDeps = {
   /** Herdr's `exec`, which lists the shown terminal's folder on its machine. */
   exec: Exec;
   clock: Clock;
+  /** Called each time Herdr told the folder the shown terminal's agent works in, whether or not it moved; must not throw. */
+  worksIn(terminal: string, folder: string): void;
   /** Called when what `state()` says changed because of something that finished; never from `observe` itself. */
   changed(): void;
 };
@@ -479,6 +481,8 @@ export class ChatSession {
       turn: answer.turn,
       ...(answer.launch === undefined ? {} : { launch: answer.launch }),
     };
+    const folder = this.folder();
+    if (folder !== undefined) this.deps.worksIn(shown.terminal, folder);
     await this.bind(generation, refresh);
   }
 

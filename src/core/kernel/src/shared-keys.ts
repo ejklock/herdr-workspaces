@@ -1,3 +1,13 @@
+/** The entries of a shared value that are a pair of two texts, in order; none when it is missing or is not a list. */
+function textPairs(value: unknown): [string, string][] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: unknown): [string, string][] =>
+    Array.isArray(entry) && entry.length === 2 && typeof entry[0] === "string" && typeof entry[1] === "string"
+      ? [[entry[0], entry[1]]]
+      : [],
+  );
+}
+
 /** The shared key that lists the chat panes the chat toggle opened as [chat pane, terminal] pairs; the workspaces sidebar and the chat view read it. */
 export const CHAT_PANES_SHARED = "chat.panes";
 
@@ -10,13 +20,42 @@ export type ChatPanePair = readonly [chatPane: string, terminal: string];
  * @param {unknown} value - What `shared(CHAT_PANES_SHARED)` returned.
  * @returns {ChatPanePair[]} Each entry that is a pair of two texts, in order; none when the value is missing or is not a list.
  */
-export function parseChatPanePairs(value: unknown): ChatPanePair[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((entry: unknown): ChatPanePair[] =>
-    Array.isArray(entry) && entry.length === 2 && typeof entry[0] === "string" && typeof entry[1] === "string"
-      ? [[entry[0], entry[1]]]
-      : [],
-  );
+export const parseChatPanePairs = (value: unknown): ChatPanePair[] => textPairs(value);
+
+/**
+ * The shared key that lists where the agent behind each chat works, as [terminal, folder] pairs; the chat view writes it and the editor's
+ * sidebar views read it. Herdr's own `cwd` of a terminal is the folder it was opened in and never moves; only `hc get` tells the running
+ * program's, in `foreground.cwd` (hc 0.1.23), and the chat asks for it already.
+ */
+export const CHAT_FOLDERS_SHARED = "chat.folders";
+
+/**
+ * The folder each terminal's agent works in, as a read of `CHAT_FOLDERS_SHARED` holds it.
+ *
+ * @param {unknown} value - What `shared(CHAT_FOLDERS_SHARED)` returned.
+ * @returns {Map<string, string>} The folder by terminal; empty when the value is missing or is not a list.
+ */
+export const parseChatFolders = (value: unknown): Map<string, string> => new Map(textPairs(value));
+
+/**
+ * The shared value after a chat learned where its terminal's agent works.
+ *
+ * @param {unknown} value - What `shared(CHAT_FOLDERS_SHARED)` returned.
+ * @param {string} terminal - The terminal's address.
+ * @param {string} folder - The folder its agent works in.
+ * @param {(terminal: string) => boolean} isOpen - Whether another terminal still exists; one that does not is forgotten.
+ * @returns {[string, string][] | undefined} The value to share; undefined when it holds that folder already.
+ */
+export function withChatFolder(
+  value: unknown,
+  terminal: string,
+  folder: string,
+  isOpen: (terminal: string) => boolean,
+): [string, string][] | undefined {
+  const folders = parseChatFolders(value);
+  if (folders.get(terminal) === folder) return undefined;
+  folders.delete(terminal);
+  return [...[...folders].filter(([other]) => isOpen(other)), [terminal, folder]];
 }
 
 /** The shared key that holds the file each space last opened in the editor; the editor writes it and the workspaces sidebar reads it. */

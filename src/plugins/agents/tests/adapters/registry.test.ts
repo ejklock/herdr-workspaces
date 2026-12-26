@@ -332,6 +332,7 @@ describe("the session adapter the chat view chooses for Pi", () => {
       adapterFor: (key) => (key === "pi" ? real : undefined),
       exec: noExec,
       clock: asleep,
+      worksIn: () => undefined,
       changed: () => undefined,
     });
     const shown = { terminal: "box/t4", machine: "box", local: false, programKey: "pi", turn: 0 };
