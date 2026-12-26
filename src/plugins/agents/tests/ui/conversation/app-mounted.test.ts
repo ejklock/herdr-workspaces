@@ -181,11 +181,16 @@ function findFonts(node: ElementNode | string | undefined): unknown[] {
   return [...own, ...node.children.flatMap(findFonts)];
 }
 
-/** Opens the first row of the conversation that opens, and gives its id with the frame that draws its content. */
+/**
+ * Opens the first row of the conversation that opens, and gives its id with the frame that draws its content. The
+ * conversation is drawn to its end first: a row has no height of its own while the conversation still opens.
+ */
 async function openedRow(chat: Chat): Promise<readonly [string, ElementNode]> {
-  const before = await frame(chat);
   const toggles = (node: ElementNode): boolean =>
     /-(header|toggle)$/.test(String(idOf(node) ?? "")) && node.calls.some((call) => call.name === "on_click");
+  await drawnUntil(chat.view, chat.cx, () => findNode(drawn(chat.view, chat.cx), toggles) !== undefined);
+  await quiet(chat);
+  const before = await frame(chat);
   const header = findNode(before, toggles);
   const row = String(idOf(header as ElementNode)).replace(/-(header|toggle)$/, "");
   if (byId(before, `${row}-content`) === undefined) handlerOf(header, "on_click")({}, chat.cx);
