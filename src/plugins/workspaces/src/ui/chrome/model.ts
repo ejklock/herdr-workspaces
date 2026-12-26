@@ -66,7 +66,7 @@ export type ChromeMsg =
   | { readonly type: "focusLeft" }
   | { readonly type: "keyCommand"; readonly name: string }
   | { readonly type: "storeSettled"; readonly store: Store }
-  | { readonly type: "projectsOpened"; readonly id: string }
+  | { readonly type: "projectsOpened" }
   | { readonly type: "needsOpened"; readonly needs: NeedsElsewhere };
 
 /** What the chrome asks of Herdr. */
