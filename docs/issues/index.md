@@ -22,7 +22,6 @@
 * [0063 — The workspaces plugin keeps the sidebar and stops holding what other plugins own](0063-the-workspaces-plugin-keeps-the-sidebar-and-stops-holding-what-other-plugins-own.md) - open
 * [0064 — Google's Antigravity CLI gets a chat and usage through its own adapter](0064-google-s-antigravity-cli-gets-a-chat-and-usage-through-its-own-adapter.md) - open
 * [0066 — Agents shown as chats keep their space when the app restarts](0066-agents-shown-as-chats-keep-their-space-when-the-app-restarts.md) - open
-* [0100 — A chat whose link was lost finds its agent again](0100-a-chat-whose-link-was-lost-finds-its-agent-again.md) - open
 
 ## Closed
 
@@ -105,3 +104,4 @@
 * [0097 — The branch has a line of its own on an agent's card](0097-the-branch-has-a-line-of-its-own-on-an-agent-s-card.md) - closed
 * [0098 — The focus has a button in the title of the spaces](0098-the-focus-has-a-button-in-the-title-of-the-spaces.md) - closed
 * [0099 — The Search view is easier to read](0099-the-search-view-is-easier-to-read.md) - closed
+* [0100 — A chat whose link was lost finds its agent again](0100-a-chat-whose-link-was-lost-finds-its-agent-again.md) - closed

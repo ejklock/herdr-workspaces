@@ -2,7 +2,7 @@
 type: Issue
 title: A chat whose link was lost finds its agent again
 description: An app whose files lost which agent a chat stands for left the agent unplaced; the link is now read again from the layout Herdr's core holds.
-status: open
+status: closed
 timestamp: 2026-12-26T17:08:36Z
 ---
 
